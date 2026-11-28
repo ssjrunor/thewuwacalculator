@@ -208,7 +208,14 @@ function makeLevelScale(options: {
       skillTypeBuff.resShred +
       skillBuffs.resShred
 
+  const resIgnore = attributeAll.resIgnore + attrElement.resIgnore + skillTypeAll.resIgnore
+      + skillTypeBuff.resIgnore + skillBuffs.resIgnore
+
   const defIgnore =
+      finalStats.defIgnore +
+      attributeAll.defIgnore +
+      attrElement.defIgnore +
+      skillTypeAll.defIgnore +
       skillTypeBuff.defIgnore +
       skillBuffs.defIgnore
 
@@ -228,7 +235,7 @@ function makeLevelScale(options: {
       skillTypeBuff.dmgVuln +
       skillBuffs.dmgVuln
 
-  const enemyResVl = ignoresEnemy ? 0 : baseRes - resShred
+  const enemyResVl = ignoresEnemy ? 0 : baseRes - resShred - resIgnore
   const resMult = (!ignoresEnemy && baseRes === 100)
       ? 0
       : (ignoresEnemy ? 1 : resistMult(enemyResVl))
