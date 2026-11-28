@@ -56,6 +56,7 @@ const baseStatBuff = z.lazy(() => z.strictObject({
 // shared modifier buff shape
 const modBuffSchm = z.lazy(() => z.strictObject({
   resShred: z.number(),
+  resIgnore: z._default(z.number(), 0),
   dmgBonus: z.number(),
   amplify: z.number(),
   defIgnore: z.number(),

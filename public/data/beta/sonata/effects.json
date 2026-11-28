@@ -669,6 +669,54 @@
         "trigger": "Triggered by using Outro Skill.",
         "description": "Triggering Outro Skill deals an additional 480% Havoc DMG and grants the incoming Resonator 15% Havoc DMG Bonus for 15s."
       }
+    ],
+    "skills": [
+      {
+        "id": "echoSet:12:midnight-veil",
+        "label": "Midnight Veil: Outro Burst",
+        "tab": "outroSkill",
+        "sectionTitle": "Sonata Effect: Midnight Veil",
+        "skillType": [
+          "outroSkill"
+        ],
+        "archetype": "skillDamage",
+        "aggregationType": "damage",
+        "element": "havoc",
+        "multiplier": 4.8,
+        "flat": 0,
+        "scaling": {
+          "atk": 1,
+          "hp": 0,
+          "def": 0,
+          "energyRegen": 0
+        },
+        "visible": true,
+        "hits": [
+          {
+            "count": 1,
+            "multiplier": 4.8
+          }
+        ],
+        "hitTable": [
+          {
+            "count": 1,
+            "values": [
+              4.8
+            ]
+          }
+        ]
+      }
+    ],
+    "features": [
+      {
+        "id": "damage:echoSet:12:midnight-veil",
+        "label": "Midnight Veil: Outro Burst",
+        "source": {
+          "type": "echoSet",
+          "id": "12"
+        },
+        "skillId": "echoSet:12:midnight-veil"
+      }
     ]
   },
   {
@@ -1064,21 +1112,13 @@
     "name": "Law of Harmony",
     "setMax": 3,
     "desc": {
-      "threePiece": "Casting Echo Skill grants 30% Heavy Attack DMG Bonus to the caster for 4s. Additionally, all Resonators in the team gain 4% Echo Skill DMG Bonus for 30s, stacking up to 4 times."
+      "threePiece": "Casting Echo Skill grants 30% Heavy Attack DMG Bonus to the caster for 4s. Additionally, all Resonators in the team gain 4% Echo Skill DMG Bonus for 30s, stacking up to 4 times. Echoes of the same name can only trigger this effect once. The record is cleared when the effect expires. At 4 stacks, casting Echo Skill again resets the duration."
     },
     "twoPiece": null,
     "fivePiece": null,
     "states": {
       "lawOfHarmony3p": {
         "perStack": [
-          {
-            "value": 30,
-            "path": [
-              "skillType",
-              "heavyAtk",
-              "dmgBonus"
-            ]
-          },
           {
             "value": 4,
             "path": [
@@ -1091,14 +1131,6 @@
         ],
         "max": [
           {
-            "value": 30,
-            "path": [
-              "skillType",
-              "heavyAtk",
-              "dmgBonus"
-            ]
-          },
-          {
             "value": 16,
             "path": [
               "skillType",
@@ -1108,14 +1140,32 @@
             "targetScope": "teamWide"
           }
         ]
+      },
+      "lawOfHarmonyHeavy3p": {
+        "max": [
+          {
+            "value": 30,
+            "path": [
+              "skillType",
+              "heavyAtk",
+              "dmgBonus"
+            ]
+          }
+        ]
       }
     },
     "parts": [
       {
-        "key": "lawOfHarmony3p",
-        "label": "3pc Echo/Heavy Buff",
+        "key": "lawOfHarmonyHeavy3p",
+        "label": "3pc Heavy DMG Bonus",
         "trigger": "Triggered by casting Echo Skill.",
-        "description": "Casting Echo Skill grants the caster 30% Heavy Attack DMG Bonus for 4s. It also grants all Resonators 4% Echo Skill DMG Bonus, stacking up to 4 times."
+        "description": "Casting Echo Skill grants the caster 30% Heavy Attack DMG Bonus for 4s."
+      },
+      {
+        "key": "lawOfHarmony3p",
+        "label": "3pc Echo DMG Stacks",
+        "trigger": "Triggered by casting Echo Skill.",
+        "description": "Casting Echo Skill grants all Resonators in the team 4% Echo Skill DMG Bonus for 30s, stacking up to 4 times. Echoes of the same name can only trigger this effect once. The record is cleared when the effect expires. At 4 stacks, casting Echo Skill again resets the duration."
       }
     ]
   },
