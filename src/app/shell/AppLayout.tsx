@@ -28,11 +28,13 @@ import { usePageTrck } from '@/app/hooks/usePageTracking'
 import { useSeoMeta } from '@/app/hooks/useSeoMeta'
 import { useShellTheme } from '@/app/shell/useShellTheme'
 import { GlobalHosts } from '@/app/shell/GlobalHosts'
+import { onStaleBuild } from '@/shared/lib/staleBuild'
 import { hasMobileRoute, useMobileUi } from '@/shared/responsive/mobileUi'
 
 const CHNGTSTSTORE = 'seen-changelog-version'
 const RosterColumn = lazy(async () => ({ default: (await import('@/modules/simulation/api/roster')).RosterColumn }))
 let chngTstShwn = false
+let staleTstShwn = false
 
 // preserve the canonical simulation-route ordering used by chrome navigation.
 const SIMULATION_ROUTE_IDS: SimulationPageId[] = SIMULATION_PAGES.map((page) => page.id)
@@ -108,6 +110,18 @@ function AppLayoutContent() {
       },
     })
   }, [rtChrmMenu.actions, showToast, updateToast])
+
+  // a deploy removes this tab's chunks and workers, so ask for a reload once.
+  useEffect(() => onStaleBuild(() => {
+    if (staleTstShwn) return
+    staleTstShwn = true
+    showToast({
+      content: 'App updated. Reload to continue.',
+      variant: 'warning',
+      duration: 0,
+      action: { label: 'Reload', onClick: () => window.location.reload() },
+    })
+  }), [showToast])
 
   const isSimulation = isSimulationRoute(location.pathname)
   const surface = useSimulationSurface()

@@ -48,6 +48,7 @@ function cloneFnlStts(finalStats: FinalStats): FinalStats {
       healing: { ...finalStats.skillType.healing },
       shield: { ...finalStats.skillType.shield },
       tuneRupture: { ...finalStats.skillType.tuneRupture },
+      tuneConcord: { ...finalStats.skillType.tuneConcord },
       hack: { ...finalStats.skillType.hack },
     },
   }

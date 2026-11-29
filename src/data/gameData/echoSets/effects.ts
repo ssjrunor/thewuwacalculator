@@ -64,6 +64,7 @@ export interface SetDef {
     id: string
     label: string
     operations: EffectOp[]
+    description?: string
     condition: CondExpr
     stage?: EffectDef['stage']
     targetScope?: EffectDef['targetScope']
@@ -578,7 +579,7 @@ function mkSetPkg(def: SetDef): SrcPkg {
         effect.operations,
         andCond(setGte(def.id, pieceReq), effect.condition),
         effect.targetScope,
-        undefined,
+        effect.description,
         effect.stage,
       ),
     )

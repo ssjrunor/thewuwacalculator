@@ -208,6 +208,7 @@ export interface EditorStep extends EditorNodeBase {
   tag?: string
   /** the authored feature, so the step can be swapped for a neighbouring one */
   featureId?: string
+  automaticTuneResponse?: boolean
 
   color?: string
   /** semantic category that separates damage from healing and shielding. */

@@ -159,6 +159,7 @@ function fmtSkllSclrL(field: string): string {
     fixedDmg: 'Fixed DMG',
     offTune: 'Off-Tune',
     directOffTune: 'Off-Tune Level',
+    skillFinalDmg: 'Final DMG',
     skillHealingBonus: 'Healing Bonus',
     skillShieldBonus: 'Shield Bonus',
     tuneRuptureCritRate: 'Tune Rupture Crit Rate',
@@ -314,6 +315,10 @@ function targetUsesTopStat(target: SkillStateSummaryTarget, stat: string): boole
     )
   }
 
+  if (target.skill.archetype === 'tuneConcord') {
+    return stat === 'tuneBreakBoost' || stat === 'finalDmg' || stat === 'dmgVuln'
+  }
+
   if (target.skill.archetype === 'healing') {
     return stat === 'healingBonus' || (stat === 'energyRegen' && Boolean(target.skill.scaling?.energyRegen))
   }
@@ -340,6 +345,10 @@ function targetUsesTopStat(target: SkillStateSummaryTarget, stat: string): boole
 }
 
 function targetUsesAttributeMod(target: SkillStateSummaryTarget, mod: string): boolean {
+  if (target.skill.archetype === 'tuneConcord') {
+    return mod === 'dmgVuln'
+  }
+
   if (isSkillDamageFormula(target)) {
     return (
         mod === 'resShred' ||
@@ -366,6 +375,10 @@ function targetUsesSkillTypeMod(
     target: SkillStateSummaryTarget,
     operation: Extract<EffectOperation, { type: 'add_skilltype_mod' }>,
 ): boolean {
+  if (target.skill.archetype === 'tuneConcord') {
+    return operation.mod === 'dmgVuln' && skllTypeMtchs(operation.skillType, target, true)
+  }
+
   if (isSkillDamageFormula(target)) {
     return skllTypeMtchs(operation.skillType, target, true)
   }
@@ -404,6 +417,10 @@ function targetUsesSkillTypeMod(
 }
 
 function targetUsesSkillMod(target: SkillStateSummaryTarget, mod: string): boolean {
+  if (target.skill.archetype === 'tuneConcord') {
+    return mod === 'dmgVuln'
+  }
+
   if (isSkillDamageFormula(target)) {
     return true
   }
@@ -422,7 +439,7 @@ function targetUsesSkillScalar(target: SkillStateSummaryTarget, field: string): 
   }
 
   if (isSkillDamageFormula(target)) {
-    return field === 'fixedDmg'
+    return field === 'fixedDmg' || field === 'skillFinalDmg'
   }
 
   if (target.skill.archetype === 'healing') {

@@ -5,6 +5,7 @@
                for per-job gpu dispatch metadata.
 */
 
+import { lucielleErBonuses } from '@/engine/search/score/lucielle'
 import type { ResRuntime } from '@/domain/entities/runtime.ts'
 import type { SkillDef } from '@/domain/entities/stats.ts'
 import type { CompTargetSkill } from '@/engine/search/context/compiled.ts'
@@ -237,6 +238,7 @@ function normPckdCtx(options: {
   dmgBonus: number
   critRate: number
   critDmg: number
+  finalDmg: number
 } {
   const { compiled, skill, toggles } = options
   const toggle0 = (toggles & 1) !== 0
@@ -247,6 +249,16 @@ function normPckdCtx(options: {
   let dmgBonus = compiled.statDmgBonus
   let critRate = compiled.statCritRate
   let critDmg = compiled.statCritDmg
+  let finalDmg = compiled.statFinalDmg
+
+  // Remove the equipped build’s ER bonus so candidates use their own total ER.
+  if (compiled.characterId === 1513 && compiled.archetype === ARCH_DAMAGE) {
+    const er = lucielleErBonuses(compiled.statFinEr, toggles, compiled.sequence)
+    finalAtk -= compiled.baseAtk * er.atkPct / 100
+    critRate -= er.critRate
+    critDmg -= er.critDmg
+    finalDmg -= er.finalDmg
+  }
 
   if (isLilyErCritSkill(compiled.characterId, skill.id)) {
     const excess = lilyExcessEr(compiled.statFinEr)
@@ -306,6 +318,7 @@ function normPckdCtx(options: {
     dmgBonus,
     critRate,
     critDmg,
+    finalDmg,
   }
 }
 
@@ -401,7 +414,7 @@ export function packTargetCtx(options: {
 
   const ttlHitScl = compiled.hitScale > 0 ? compiled.hitScale : compiled.multiplier
   const ttlHitCnt = Math.max(1, compiled.hitCount || 1)
-  const toggles = mkSpecTggl(runtime, compiled.characterId)
+  const toggles = (compiled.lucielleToggles ?? mkSpecTggl(runtime, compiled.characterId))
     | (isLilyErCritSkill(compiled.characterId, skill.id) || compiled.reflectingShadows ? 1 : 0)
   const skillId = encSkllId({
     label: skill.label,
@@ -430,16 +443,13 @@ export function packTargetCtx(options: {
   let pckdMplf = 1 + (compiled.statAmp / 100)
   let pckdCritRate = normalized.critRate / 100
   let pckdCritDmg = normalized.critDmg / 100
-  let packedAux0 = 1 + (compiled.statFinalDmg / 100)
+  let packedAux0 = 1 + (normalized.finalDmg / 100)
 
   // archetype-specific packing adjusts how the execution backend interprets multiplier terms
   switch (archetype) {
     case ARCH_TUNE:
     case ARCH_HACK:
-      pckdMltp =
-          compiled.hitScale *
-          getTuneLevel(compiled.level) *
-          getEnemyMaxOffTune(compiled.enemyClass)
+      pckdMltp = compiled.hitScale * getTuneLevel(compiled.level) * getEnemyMaxOffTune(compiled.enemyClass)
       pckdFlatDmg = 0
       pckdDmgBns = 1 + (compiled.statDmgBonus / 100)
       pckdMplf = 1 + (compiled.statAmp / 100)

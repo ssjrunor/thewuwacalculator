@@ -63,6 +63,7 @@ import {
   type TgtJobSpec,
 } from '@/engine/optimizer/workers/targetGpu.ts'
 import { logOptimizer } from '@/engine/optimizer/config/log.ts'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 
 function hasShrdRryBf(): boolean {
   return typeof SharedArrayBuffer !== 'undefined'
@@ -368,6 +369,7 @@ async function runThryBtcWr(
         }
 
         const onError = (event: ErrorEvent) => {
+          if (!event.message) void checkStaleBuild()
           producerError = new Error(event.message || 'Theory producer worker failed unexpectedly')
           wake()
         }

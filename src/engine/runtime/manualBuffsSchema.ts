@@ -43,6 +43,7 @@ const skillTypeSchema = z.lazy(() => z.enum([
   'shield',
   'tuneRupture',
   'hack',
+  'tuneConcord',
 ]))
 
 // preserve imported and persisted buffs written before the finalDmg rename.
@@ -177,6 +178,7 @@ const mnlModSchm = z.lazy(() => z.union([
       'fixedDmg',
       'offTune',
       'directOffTune',
+      'skillFinalDmg',
       'skillHealingBonus',
       'skillShieldBonus',
       'tuneRuptureCritRate',

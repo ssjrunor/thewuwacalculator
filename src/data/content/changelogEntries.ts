@@ -1340,6 +1340,20 @@ export const curChngEnts: ChngRcrd[] = [
     ],
     shortDesc: `3.8 release update`,
   },
+  {
+    id: '2026-11-29-4.0.0-beta',
+    date: '29/11/2026',
+    patchVersion: '4.0.0 beta',
+    entries: [
+      {
+        type: 'paragraph',
+        content: `
+          <strong>4.0.0 beta data</strong> is now included. Which includes <strong>Cowgirl cat lady</strong> and <strong>Red vampire lady</strong>, their weapons, echoes and enemies.
+        `,
+      }
+    ],
+    shortDesc: `4.0.0 beta update (,; ⩌ ;,)`,
+  },
 ]
 
 export const ltstCurChngE =

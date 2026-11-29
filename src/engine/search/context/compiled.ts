@@ -3,6 +3,7 @@
   description: packs combat context data for optimizer scoring.
 */
 
+import { lucielleErToggles } from '@/engine/search/score/lucielle'
 import type { EnemyProfile } from '@/domain/entities/appState.ts'
 import { ATTR_ENEMY_RES, isNoEnemy } from '@/domain/entities/appState.ts'
 import type {
@@ -40,6 +41,7 @@ import { getNegEffectDef } from '@/engine/gameData/negativeEffects.ts'
 export interface CompTargetSkill {
   archetype: number
   reflectingShadows?: boolean
+  lucielleToggles?: number
   characterId: number
   sequence: number
   level: number
@@ -152,6 +154,7 @@ export function mapSkillArch(archetype: SkillArch): number {
     case 'shield':
       return ARCH_SHIELD
     case 'tuneRupture':
+    case 'tuneConcord':
       return ARCH_TUNE
     case 'hack':
       return ARCH_HACK
@@ -395,6 +398,17 @@ export function makeOptContext(options: {
 
   // override the shared defaults for archetypes with custom damage rules
   switch (skill.archetype) {
+    case 'tuneConcord': {
+      resMult = 1
+      defMult = 1
+      sttcCritRate = 0
+      sttcCritDmg = 100
+      sttcDmgBns = 0
+      sttcMplf = 0
+      statFinalDmg = finalStats.finalDmg
+      break
+    }
+
     case 'tuneRupture': {
       const buckets = makeLevelScale({
         finalStats,
@@ -494,6 +508,9 @@ export function makeOptContext(options: {
 
     statFinAtk: direct.finalAtk,
     reflectingShadows,
+    lucielleToggles: resonatorId === '1513'
+      ? lucielleErToggles(runtime, skill.id, (options.activeResonatorId ?? runtime.id) === runtime.id)
+      : undefined,
     statFinHp: direct.finalHp,
     statFinDef: direct.finalDef,
     statFinEr: direct.finalER,

@@ -12,10 +12,10 @@ import { useAppStore } from '@/application/state'
 import { groupUid } from '@/modules/simulation/features/echoes/lib/playerIdentity.ts'
 import { getEchoById } from '@/data/catalog/echoCatalogService'
 import { getSbstStepP } from '@/data/gameData/catalog/echoStats.ts'
+import { getRelevantStatKeys } from '@/engine/evaluation/echoScoring'
 import { getSntSetIco } from '@/data/gameData/catalog/sonataSets'
-import { getWeightObj } from '@/data/scoring/charStatWeights'
 import { cmptEchoCrit, cmptEchoCritAll, cmptBldCritGr, getCvToneColor, getScrTone } from '@/modules/simulation/features/echoes/lib/metric.ts'
-import { useEchoScores } from '@/application/hooks/useEchoScoringRevision.ts'
+import { useEchoScores, useEchoScoringRevision } from '@/application/hooks/useEchoScoringRevision.ts'
 import {
   formatCompactNum,
   formatStatKeyLabel,
@@ -61,13 +61,17 @@ export interface RelStats {
 }
 
 export function makeRelStats(charId: string): RelStats {
-  const rel: RelStats = { keys: new Set(), fams: new Set() }
-  for (const [key, weight] of Object.entries(getWeightObj(charId))) {
-    if (weight <= 0) continue
-    rel.keys.add(key)
-    rel.fams.add(statFamily(key))
-  }
-  return rel
+  const keys = getRelevantStatKeys(charId)
+  return { keys, fams: new Set([...keys].map(statFamily)) }
+}
+
+// relevance follows the active scoring reference, so recompute when it changes.
+export function useRelStats(charId: string): RelStats {
+  const revision = useEchoScoringRevision(charId)
+  return useMemo(() => {
+    void revision
+    return makeRelStats(charId)
+  }, [charId, revision])
 }
 
 // separate legal roll-step position from normalized quality tone.
@@ -386,7 +390,7 @@ export const ShowcaseBuild = memo(function ShowcaseBuild({
   const slots = useMemo(() => Array.from({ length: 5 }, (_, slot) => echoes[slot] ?? null), [echoes])
   const fill = score != null ? Math.max(2, Math.min(100, score / 2)) : 0
   const { total: totalCv, tone: totalCvTone } = loadoutCv(slots, blank)
-  const relStats = useMemo(() => makeRelStats(charId), [charId])
+  const relStats = useRelStats(charId)
   const echoScores = useEchoScores(charId, slots)
   const showRel = !hideRelStats
   const buildByKey = buildTotalsByKey(buildStatsView)

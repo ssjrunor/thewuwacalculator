@@ -49,6 +49,7 @@ import type {
   OffTuneTrace,
   SkillAggType,
   SkillDef,
+  TuneShifting,
 } from '@/domain/entities/stats'
 import type { EnemyProfile } from '@/domain/entities/appState'
 import {
@@ -307,6 +308,8 @@ interface RotationExec {
   formulaRegisters: Float64Array
   /** enemy off-tune accumulated since the last authored tune break entry. */
   offTune: number
+  /** latest Shifting applied by an executed hit, consumed by the next break. */
+  tuneShifting: TuneShifting | null
   /** execution-order cooldown state following the latest tune break */
   offTuneSeal: OffTuneSealState
 
@@ -836,7 +839,7 @@ function slcSkllForFe(skill: SkillDef, feature: FeatDef): SkillDef {
   const hitIndex = damageEntry?.hitIndex ?? feature.hitIndex
   const hit = skill.hits[hitIndex]
   if (!hit) {
-    return skill
+    return skill.tuneShifting ? { ...skill, tuneShifting: undefined } : skill
   }
 
   const hitTblEnt = skill.hitTable?.[hitIndex]
@@ -854,6 +857,10 @@ function slcSkllForFe(skill: SkillDef, feature: FeatDef): SkillDef {
       : {}),
     multiplier: hit.multiplier,
     hits: [{ ...hit, count: 1 }],
+    ...(skill.tuneShifting ? {
+      tuneShifting: skill.tuneShifting.filter((application) =>
+        !application.hitIndices || application.hitIndices.includes(hitIndex)),
+    } : {}),
     hitTable: hitTblEnt ? [{
       ...hitTblEnt,
       count: 1,
@@ -1080,6 +1087,7 @@ function mkRotStt(
     numericTeam,
     formulaRegisters: new Float64Array(ROT_FORMULA_STAT_DEFS.length),
     offTune: 0,
+    tuneShifting: null,
     offTuneSeal: makeOffTuneSealState(),
     rslvRtCch: {},
     mtrlGrphVrsn: -1,
@@ -1481,6 +1489,7 @@ function mergeScopedRotRslt(
     appendAll(state.nspcNtrs, scopedState.nspcNtrs)
   }
   state.offTune = scopedState.offTune
+  state.tuneShifting = scopedState.tuneShifting
   state.offTuneSeal = scopedState.offTuneSeal
 
   return state
@@ -1562,11 +1571,13 @@ function mergePtmBodyOverlay(
   )
   const activeChanged = !Object.is(setupState.overlay.activeResonatorId, resultState.overlay.activeResonatorId)
   const offTuneChanged = !Object.is(setupState.offTune, resultState.offTune)
+  const tuneShiftingChanged = setupState.tuneShifting !== resultState.tuneShifting
   const offTuneSealChanged = setupState.offTuneSeal !== resultState.offTuneSeal
   const hasChanges =
     routeChanges.routes.length > 0 || routeChanges.rotationTargetMode !== null ||
     activeChanged ||
     offTuneChanged ||
+    tuneShiftingChanged ||
     offTuneSealChanged ||
     Object.keys(runtimeChanges).length > 0 ||
     Object.keys(routingChanges).length > 0 ||
@@ -1641,6 +1652,7 @@ function mergePtmBodyOverlay(
     }
     state.formulaRegisters = formulaRegisters
     state.offTune = resultState.offTune
+    if (tuneShiftingChanged) state.tuneShifting = resultState.tuneShifting
     state.offTuneSeal = resultState.offTuneSeal
     state.overlay.version += 1
     state.overlay.runtimeVersion += hasRuntimeChanges ? 1 : 0
@@ -1655,6 +1667,7 @@ function mergePtmBodyOverlay(
     numericTeam,
     formulaRegisters,
     offTune: resultState.offTune,
+    tuneShifting: tuneShiftingChanged ? resultState.tuneShifting : state.tuneShifting,
     offTuneSeal: resultState.offTuneSeal,
     overlay: {
       ...state.overlay,
@@ -2845,7 +2858,7 @@ function resolveRotationSkill(
   const runtimesById = getRslvRtLkp(state)
   // read the member's runtime from the resolved lookup; the participant's own runtime is the fallback
   const runtime = runtimesById[participant.seed.id] ?? participant.runtime
-  const resolved = resolveSkill(runtime, skill, (condition) => {
+  const evaluate = (condition: NonNullable<SkillDef['visibleWhen']>) => {
     const numeric = evaluateNumericCondition(state.numericTeam, participant.lane, condition)
     if (numeric !== undefined) return numeric
     state.metrics.legacyConditionEvaluations += 1
@@ -2853,7 +2866,12 @@ function resolveRotationSkill(
         type: 'resonator',
         id: participant.seed.id,
       }))
-  }, runtimesById)
+  }
+  let resolved = resolveSkill(runtime, skill, evaluate, runtimesById)
+  if (resolved.tuneShifting?.some((application) => application.when)) {
+    resolved = { ...resolved, tuneShifting: resolved.tuneShifting.filter((application) =>
+      !application.when || evaluate(application.when)) }
+  }
   return prepareNumericSkill(
     state.numericTeam,
     participant.lane,
@@ -2923,6 +2941,7 @@ interface FeatOffTuneSeal {
   sealed: boolean
   afterBreak: boolean
   resume: 'mark' | 'default' | null
+  breakShifting?: TuneShifting | null
 }
 
 interface RunFeatOptions {
@@ -3046,6 +3065,7 @@ function runFeatNode(
     options.compiledFeatureId,
     offTuneSeal,
     occurrenceKey,
+    asAttachment,
   )
 
   if (!asAttachment) {
@@ -3088,6 +3108,7 @@ function runFeatBody(
   compiledFeatureId?: string,
   entryOffTuneSeal?: FeatOffTuneSeal,
   occurrenceKey = '',
+  asAttachment = false,
 ): RotationExec {
   const ownResId = resNodeResId(state, node, fallbackResId)
   const lclFeatStt = state
@@ -3122,6 +3143,13 @@ function runFeatBody(
     })
   }
 
+  // older saves identify automatic responses by the skill and its parent break.
+  if (asAttachment && skill.archetype === 'tuneRupture' && skill.triggeredBy === 'teamTuneBreak'
+    && (node.automaticTuneResponse ?? entryOffTuneSeal?.reset)
+    && entryOffTuneSeal?.breakShifting !== 'rupture') {
+    return ppndNspcEnt(lclFeatStt, { nodeId: node.id, nodeType: node.type, executed: false })
+  }
+
   const skillResult = resolveRotationSkill(lclFeatStt, participant, skill)
   /*
     the kernel reuses one scratch trace list. capture this trace before
@@ -3143,6 +3171,14 @@ function runFeatBody(
   lclFeatStt.onFeatureUse?.(occurrenceKey)
 
   const ftrdSkll = slcSkllForFe(skillResult, feature)
+  const isTuneBreak = ftrdSkll.tab === 'tuneBreak'
+  const shifting = ftrdSkll.tuneShifting?.[0]
+  if (isTuneBreak) {
+    if (entryOffTuneSeal && !asAttachment) entryOffTuneSeal.breakShifting = lclFeatStt.tuneShifting
+    lclFeatStt.tuneShifting = null
+  } else if (shifting && nodeState.multiplier > 0 && ftrdSkll.multiplier > 0) {
+    lclFeatStt.tuneShifting = shifting.kind
+  }
   const hasFormulaStats = hasRotFormulaStats(lclFeatStt)
   const formulaStats = hasFormulaStats ? materializeFormulaStats(lclFeatStt) : undefined
   const formulaSkill = formulaStats
@@ -3179,7 +3215,7 @@ function runFeatBody(
   const offTuneBefore = lclFeatStt.offTune
   const offTuneReset = entryOffTuneSeal?.resolved
     ? entryOffTuneSeal.reset
-    : scaledSkill.tab === 'tuneBreak'
+    : isTuneBreak
   let offTuneSealed = entryOffTuneSeal?.sealed ?? false
   let offTuneAfterBreak = entryOffTuneSeal?.afterBreak ?? false
   let offTuneResume = entryOffTuneSeal?.resume ?? null
@@ -3883,6 +3919,7 @@ function runSetupUptimeNode(
       overlay: branchState.overlay,
       numericTeam: branchState.numericTeam,
       offTune: branchState.offTune,
+      tuneShifting: branchState.tuneShifting,
       offTuneSeal: branchState.offTuneSeal,
       rslvRtCch: branchState.rslvRtCch,
       mtrlGrphVrsn: branchState.mtrlGrphVrsn,
