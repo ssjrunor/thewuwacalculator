@@ -11,7 +11,7 @@ export const MAX_ECHO_COST = 12
 export const ECHOES_PER_SET = 5
 // cpu and gpu count arrays index directly by set id; capacity is max id + 1.
 // keep it synchronized with setcnstlutse and the shaders' SET_SLOTS.
-export const SET_SLOT_COUNT = 39
+export const SET_SLOT_COUNT = 41
 export const CTX_FLOATS = 36
 // ECHO_STAT_STRIDE is the live search encoding (search/encode/echoes.ts and the
 // target/rotation cpu evaluators + gpu shaders read it): echo-rollable stats

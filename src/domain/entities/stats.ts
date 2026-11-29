@@ -34,11 +34,13 @@ export type SkillTypeKey =
     | 'healing'
     | 'shield'
     | 'tuneRupture'
+    | 'tuneConcord'
     | 'hack'
 
 export type SkillArch =
     | 'skillDamage'
     | 'tuneRupture'
+    | 'tuneConcord'
     | 'hack'
     | 'spectroFrazzle'
     | 'aeroErosion'
@@ -283,6 +285,8 @@ export interface SkillSubHit {
   avg: number
 }
 
+export type TuneShifting = 'rupture' | 'strain' | 'hack' | 'concord'
+
 export interface SkillDef {
   id: string
   label: string
@@ -305,6 +309,7 @@ export interface SkillDef {
   directOffTune?: number
   scaling: ScalingStats
   skillBuffs?: Partial<ModBuff>
+  skillFinalDmg?: number
   skillHealingBonus?: number
   skillShieldBonus?: number
   // legacy fallback for manually-authored seeds without explicit tune rupture hits
@@ -320,6 +325,8 @@ export interface SkillDef {
   visibleWhen?: CondExpr
   /** team event that adds this response as an attached rotation feature. */
   triggeredBy?: 'teamTuneBreak'
+  /** shifting applications in priority order. Hit indices refer to the skill's hit rows. */
+  tuneShifting?: Array<{ kind: TuneShifting; when?: CondExpr; hitIndices?: number[] }>
   skillTypeWhen?: Array<{
     when: CondExpr
     skillType: SkillTypeKey[]

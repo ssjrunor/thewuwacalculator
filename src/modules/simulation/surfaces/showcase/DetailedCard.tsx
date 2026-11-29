@@ -36,7 +36,7 @@ import {
   ShowcaseEchoSubs,
   ShowcaseStatRow,
   loadoutCv,
-  makeRelStats,
+  useRelStats,
   type RelStats,
 } from './Showcase.tsx'
 import { buildTotalsByKey, showcaseSecondaryRows } from './lib/showcaseStats.ts'
@@ -127,7 +127,7 @@ export const DetailedCard = memo(function DetailedCard({
   const ownUid = useAppStore((state) => state.ui.preferences.playerUid)
   const playerId = holder ? holder.name : ownId
   const playerUid = holder ? holder.uid : ownUid
-  const relStats = useMemo(() => makeRelStats(build.charId), [build.charId])
+  const relStats = useRelStats(build.charId)
   const showRel = !hidden.relStats
   const slots = useMemo(() => Array.from({ length: 5 }, (_, slot) => build.echoes[slot] ?? null), [build.echoes])
   const echoScores = useEchoScores(build.charId, slots)

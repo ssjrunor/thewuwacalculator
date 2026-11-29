@@ -445,6 +445,7 @@ const rotNodeSchm: z.ZodMiniType<unknown> = z.lazy(() =>
         editorSection: z.optional(rotEditorSectionS),
         featureId: z.string(),
         multiplier: z.optional(z.number()),
+        automaticTuneResponse: z.optional(z.boolean()),
         offTuneResume: z.optional(z.boolean()),
         negativeEffectStacks: z.optional(z.number()),
         negativeEffectInstances: z.optional(z.number()),

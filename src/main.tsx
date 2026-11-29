@@ -14,7 +14,11 @@ import { StartupErrorNotice } from '@/modules/system/pages/StartupErrorNotice'
 import { RootErrorBoundary } from '@/modules/system/pages/RootErrorBoundary'
 import { isSimulationRoute } from '@/shared/lib/appRoutes'
 import AppLoaderOverlay from '@/shared/ui/AppLoaderOverlay'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 setCalculationDataPolicy(() => isSimulationRoute(window.location.pathname))
+
+// a lazy chunk that fails to load is usually one a newer deploy removed.
+window.addEventListener('vite:preloadError', () => { void checkStaleBuild() })
 
 const root = createRoot(document.getElementById('root')!)
 

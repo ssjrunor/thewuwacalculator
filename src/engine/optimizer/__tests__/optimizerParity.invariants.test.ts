@@ -545,6 +545,7 @@ describe('optimizer parity invariants', () => {
       { setId: 29, partKey: 'soundOfTrueName5pc', checked: false },
       { setId: 33, partKey: 'xuanlingsFeather', checked: false },
       { setId: 33, partKey: 'chongmingsFeather', checked: false },
+      { setId: 40, partKey: 'vowForTomorrow5pc', checked: false },
     ])
     const score = (invChs: EchoInstance[]) => {
       const payload = compOptPay({

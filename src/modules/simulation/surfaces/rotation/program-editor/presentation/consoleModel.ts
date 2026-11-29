@@ -144,6 +144,7 @@ const GLYPH_BY_TYPE: Record<string, RcnGlyph> = {
   outroSkill: 'outro',
   echoSkill: 'echo',
   tuneRupture: 'tune',
+  tuneConcord: 'tune',
 }
 
 /* steps carry display labels. build this lookup from the label source table. */

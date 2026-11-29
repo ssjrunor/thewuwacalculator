@@ -30,12 +30,10 @@ prod-app.json
 /public/assets/app/ocr/*.js
 /legacy/
 /rotation-exports
-/services/leaderboard/rotation-exports
 
 /src/engine/rotationGen/*.md
-/services/leaderboard/*.md
 
 /notices.txt
 *.tsbuildinfo
 
-services/leaderboard/wrangler.scorer.dev.jsonc
+/services

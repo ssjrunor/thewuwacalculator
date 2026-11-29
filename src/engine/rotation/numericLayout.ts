@@ -29,7 +29,7 @@ export const NUMERIC_SKILL_TYPES: readonly SkillTypeKey[] = [
   'all', 'basicAtk', 'heavyAtk', 'resonanceSkill', 'resonanceLiberation',
   'introSkill', 'outroSkill', 'echoSkill', 'coord', 'spectroFrazzle',
   'aeroErosion', 'fusionBurst', 'havocBane', 'glacioChafe', 'electroFlare',
-  'healing', 'shield', 'tuneRupture', 'hack',
+  'healing', 'shield', 'tuneRupture', 'hack', 'tuneConcord',
 ]
 
 export const NUMERIC_NEGATIVE_EFFECTS: readonly NegEffectKey[] = [

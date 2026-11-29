@@ -239,9 +239,12 @@ export default defineConfig(({ mode }) => ({
     port: 5174,
     headers: crossOriginIsolationHeaders,
     watch: {
-      usePolling: true,
-      interval: 100,
-      ignored: ['**/.git/**', '**/node_modules/**', '**/dist/**', '**/.idea/**'],
+      // limit the watch set to files the app serves; services/ has 100k+ constantly changing cache and wrangler state files
+      ignored: [
+        '**/.git/**', '**/node_modules/**', '**/dist/**', '**/.idea/**',
+        '**/.wrangler/**', '**/.cache/**',
+        '**/services/**', '**/scripts/**', '**/ingest/**', '**/rotation-exports/**', '**/legacy/**',
+      ],
     },
   },
   preview: {

@@ -552,7 +552,7 @@ const evaluationTopic: DocTopic = {
             'The Echo-quality reference keeps the equipped Echoes, Sonata sets, and primary main stats, clears their substats, then chooses 25 substats at their highest possible values, with at most five copies of any one stat. It uses the current combat and rotation context. Values beyond the point where they stop improving damage, such as excess Crit Rate, receive no extra credit. The search finds a legal reference; global optimality is unproven.',
             'This Echo-quality reference is separate from the 100% build-score reference, which limits damage-affecting and required Energy Regen substats to 16 and shares 32 moves between possible values. Changing equipped substats does not move the Echo-quality target. Changing the main stats, weapon, team, or other combat context can rebuild it. An Echo’s points can still change when another Echo changes because copies of the same substat share a point budget.',
             'A matching primary main stat is worth 44 points. Matching uses how many times each main stat appears at each Echo cost in the reference; extra copies do not each earn another 44 points. Other main stats can receive partial credit from weights at that Echo cost. The fixed secondary main stat affects damage but earns no separate quality points.',
-            'Each selected substat contributes up to 21 points. A stat absent from the reference receives zero. Energy Regen substats and Energy Regen / Healing Bonus primary main stats are excluded from both earned points and the possible total. Energy Regen still counts toward the 16-substat limit and 32-move budget in the separate 100% build-score reference.',
+            'Each selected substat contributes up to 21 points. A stat absent from the reference receives zero. Healing Bonus primary main stats are excluded from both earned points and the possible total. Energy Regen depends on the resonator. For most resonators it is a utility stat: Energy Regen substats and primary main stats are excluded from both earned points and the possible total. For Brant, Mornye, Sigrika, Shorekeeper, Suisui, Lily, and Lucielle, whose kits turn Energy Regen into damage, it is scored like any damage stat. For Lucilla and Phrolova it earns nothing but still counts toward the possible total. Energy Regen still counts toward the 16-substat limit and 32-move budget in the separate 100% build-score reference.',
           ],
         },
         {
@@ -580,7 +580,8 @@ const evaluationTopic: DocTopic = {
           caption: 'EQ.7',
           title: 'Echo-quality percentages',
           lines: [
-            'mainMaximum = 0 for an ER / Healing Bonus main, otherwise 44',
+            'utility stats = Healing Bonus, plus Energy Regen for utility-ER resonators',
+            'mainMaximum = 0 for a utility main, otherwise 44',
             'scorableSubSlots = 5 - number of positive utility substats',
             'echoMaximum = mainMaximum + 21 * scorableSubSlots',
             'echoPoints = min(echoMaximum, mainPoints + sharedSubstatPoints)',

@@ -1,4 +1,5 @@
 import type { SpineInstance } from './spineEngine.ts'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 
 interface WorkerMessage {
   type: 'ready' | 'error'
@@ -70,6 +71,7 @@ export function createSpineWorkerInstance(
 
     worker.onerror = (event) => {
       event.preventDefault()
+      if (!event.message) void checkStaleBuild()
       const error = new Error(event.message || 'Spine worker failed')
       dispose()
       if (ready) onError?.()

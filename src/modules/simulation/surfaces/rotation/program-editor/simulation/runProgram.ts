@@ -1119,6 +1119,7 @@ function buildStep(
     type: 'step',
     id: node.id,
     sourceNode: asAttachment ? stripFeatureAttachments(node) : node,
+    automaticTuneResponse: node.automaticTuneResponse,
     ...attachedNoteFrom(node),
     owner: echoSource ? { kind: 'echo', echoId: echoSource.id } : ownerOf(owner),
     label: feature?.variant === 'subHit'

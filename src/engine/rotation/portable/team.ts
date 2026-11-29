@@ -31,6 +31,7 @@ import {
 import { ScalarBuilder, ScalarOp, type Scalar } from './ir'
 import { PortableDsl, readObjectPath, type PortableValue, type ScopeReader } from './dsl'
 
+import { SET_SLOT_COUNT } from '@/engine/search/layout/constants'
 import { TEAM_INPUT, ECHO_STAT_KEYS } from './layout'
 export { TEAM_INPUT, ECHO_STAT_KEYS } from './layout'
 
@@ -75,10 +76,10 @@ export class PortableTeam {
     this.selfMainEchoGate = selfMainEchoEffects === 'dynamic' ? ir.input(TEAM_INPUT.selfMainEchoEffects) : ir.constant(Number(selfMainEchoEffects))
     ir.inputRange(TEAM_INPUT.selfMainEchoEffects, 0, 1)
     ir.inputDomain(TEAM_INPUT.selfMainEchoEffects, [0, 1])
-    for (let set = 0; set < 39; set++) { ir.inputRange(TEAM_INPUT.setCounts + set, 0, 5); ir.inputDomain(TEAM_INPUT.setCounts + set, [0, 1, 2, 3, 4, 5]) }
+    for (let set = 0; set < SET_SLOT_COUNT; set++) { ir.inputRange(TEAM_INPUT.setCounts + set, 0, 5); ir.inputDomain(TEAM_INPUT.setCounts + set, [0, 1, 2, 3, 4, 5]) }
     for (let slot = 0; slot < 5; slot++) {
       ir.inputRange(TEAM_INPUT.echoIds + slot, 0, Number.MAX_SAFE_INTEGER)
-      ir.inputRange(TEAM_INPUT.echoSets + slot, 0, 38)
+      ir.inputRange(TEAM_INPUT.echoSets + slot, 0, SET_SLOT_COUNT - 1)
       ir.inputRange(TEAM_INPUT.presence + slot, 0, 1)
       ir.inputDomain(TEAM_INPUT.presence + slot, [0, 1])
     }

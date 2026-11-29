@@ -421,7 +421,7 @@ function addNormalCtxMs(
   }
   if (
       options.scalingEr !== 0 ||
-      (options.characterId != null && [1206, 1209, 1412, 1505, 1512].includes(options.characterId))
+      (options.characterId != null && [1206, 1209, 1412, 1505, 1512, 1513].includes(options.characterId))
   ) {
     statMask[ECHO_STAT.energyRegen] = true
     mainMask[MAIN_BUFF.energyRegen] = true
@@ -531,13 +531,13 @@ function prnThryRows<T extends PrepTheoryTarget | PrepTheoryRot>(
   const programs = payload.mode === 'theoryRotation' ? payload.weaponPrograms?.length ? payload.weaponPrograms : [payload.rotationProgram] : []
   const usedInputs = new Set<number>()
   for (const program of programs) for (let pc = 0; pc < program.scalar.instructions.length; pc += 5) if (program.scalar.instructions[pc] === ScalarOp.input) usedInputs.add(program.scalar.instructions[pc + 2]!)
-  const mainIdentity = usedInputs.has(149)
-  const echoIdentity = [...usedInputs].some((index) => index >= 139 && index < 144)
+  const mainIdentity = usedInputs.has(TEAM_INPUT.mainId)
+  const echoIdentity = [...usedInputs].some((index) => index >= TEAM_INPUT.echoIds && index < TEAM_INPUT.echoSets)
   const identityKeys = portableIdentityKeys(programs, mainIdentity, echoIdentity)
   const rowMap = new Map<string, number>()
   const outRows: TheoryRow[] = []
   const sourceRows: number[] = []
-  const keepSet = programs.length ? [...usedInputs].some((index) => (index >= 100 && index < 139) || (index >= 144 && index < 149)) : statMask.some(Boolean) || mainMask.some(Boolean)
+  const keepSet = programs.length ? [...usedInputs].some((index) => (index >= TEAM_INPUT.setCounts && index < TEAM_INPUT.echoIds) || (index >= TEAM_INPUT.echoSets && index < TEAM_INPUT.mainId)) : statMask.some(Boolean) || mainMask.some(Boolean)
 
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]
@@ -649,13 +649,13 @@ function portableIdentityKeys(programs: PortableRotationProgram[], mainIdentity:
       const symbol = program.echoSymbols[row]!, key = `${main ? 'm' : 'f'}:${symbol}`
       const known = cache[index]!.get(key)
       if (known !== undefined) return known
-      const presence = new Map<number, number>(Array.from({ length: 5 }, (_, slot) => [151 + slot, 1]))
+      const presence = new Map<number, number>(Array.from({ length: 5 }, (_, slot) => [TEAM_INPUT.presence + slot, 1]))
       const results: string[] = []
       if (main) {
-        presence.set(149, symbol); presence.set(139, symbol)
+        presence.set(TEAM_INPUT.mainId, symbol); presence.set(TEAM_INPUT.echoIds, symbol)
         results.push(specialize[index]!(presence))
       } else for (let slot = 1; slot < 5; slot++) {
-        const bindings = new Map(presence); bindings.set(139 + slot, symbol)
+        const bindings = new Map(presence); bindings.set(TEAM_INPUT.echoIds + slot, symbol)
         results.push(specialize[index]!(bindings))
       }
       const signature = results.join(';')

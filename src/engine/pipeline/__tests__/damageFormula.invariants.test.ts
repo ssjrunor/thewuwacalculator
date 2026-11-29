@@ -73,6 +73,7 @@ function makeFinalStats(overrides: Partial<FinalStats> = {}): FinalStats {
       shield: makeBuff(),
       tuneRupture: makeBuff(),
       hack: makeBuff(),
+      tuneConcord: makeBuff(),
     },
     negativeEffect: {
       spectroFrazzle: makeNegativeEffectBuff(),

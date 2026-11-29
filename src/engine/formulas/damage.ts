@@ -493,7 +493,7 @@ export function resolveNumericEffectiveStats(
     resistance,
     offTune: null,
     tuneBreakBoost: numericTop(lane, 'tuneBreakBoost'),
-    finalDmg: numericTop(lane, 'finalDmg'),
+    finalDmg: numericTop(lane, 'finalDmg') + (skill.skillFinalDmg ?? 0),
     flatDmg: numericTop(lane, 'flatDmg') + skill.flat,
   }
 
@@ -502,6 +502,13 @@ export function resolveNumericEffectiveStats(
   }
   if (skill.archetype === 'shield') {
     return { ...base, bonus: numericTop(lane, 'shieldBonus') + (skill.skillShieldBonus ?? 0) }
+  }
+  if (skill.archetype === 'tuneConcord') {
+    return {
+      ...base, critRate: 0, critDmg: 100, bonus: 0, amplify: 0,
+      resistance: null, defIgnore: 0, defShred: 0, flatDmg: 0,
+      finalDmg: numericTop(lane, 'finalDmg'),
+    }
   }
   if (skill.archetype === 'tuneRupture' || skill.archetype === 'hack') {
     return {
@@ -612,7 +619,7 @@ function runLoweredSkillDamage(
     (1 + field(FIELD_DMG_VULN) / 100) *
     (1 + field(FIELD_DMG_BONUS) / 100) *
     (1 + field(FIELD_AMPLIFY) / 100) *
-    (1 + (finals[base + record.finalDmgCell] ?? 0) / 100)
+    (1 + ((finals[base + record.finalDmgCell] ?? 0) + record.skillFinalDmg) / 100)
 
   const critRate = field(FIELD_CRIT_RATE) / 100
   const critDmg = field(FIELD_CRIT_DMG) / 100
@@ -737,7 +744,7 @@ function runNumericDamageKernel(
       (1 + (numericTop(lane, 'dmgVuln') + numericLayer(lane, skill, 'dmgVuln')) / 100) *
       (1 + (numericTop(lane, 'dmgBonus') + numericLayer(lane, skill, 'dmgBonus')) / 100) *
       (1 + (numericTop(lane, 'amplify') + numericLayer(lane, skill, 'amplify')) / 100) *
-      (1 + numericTop(lane, 'finalDmg') / 100)
+      (1 + (numericTop(lane, 'finalDmg') + (skill.skillFinalDmg ?? 0)) / 100)
     const critRate = (numericTop(lane, 'critRate') + numericLayer(lane, skill, 'critRate')) / 100
     const critDmg = (numericTop(lane, 'critDmg') + numericLayer(lane, skill, 'critDmg')) / 100
     const basePower = numericBasePower(lane, skill)
@@ -752,31 +759,34 @@ function runNumericDamageKernel(
     return
   }
 
-  if (skill.archetype === 'tuneRupture' || skill.archetype === 'hack') {
-    const baseRes = getEnemyRes(enemy, skill.element)
-    if (baseRes === 100) {
-      zero()
-      return
-    }
+  if (skill.archetype === 'tuneRupture' || skill.archetype === 'hack' || skill.archetype === 'tuneConcord') {
     const kind = skill.archetype
-    const defIgnore = numericTop(lane, 'defIgnore') + numericLayer(lane, skill, 'defIgnore')
-    const defShred = numericTop(lane, 'defShred') + numericLayer(lane, skill, 'defShred')
-    const enemyDefense = ((8 * enemy.level) + 792) * defenseReduction(defIgnore, defShred)
-    const defenseMult = (800 + 8 * level) /
-      (800 + 8 * level + Math.max(0, enemyDefense))
-    const maxOffTune = getEnemyMaxOffTune(enemy.class)
+    let enemyFactor = 1
+    if (kind !== 'tuneConcord') {
+      const baseRes = getEnemyRes(enemy, skill.element)
+      if (baseRes === 100) {
+        zero()
+        return
+      }
+      const defIgnore = numericTop(lane, 'defIgnore') + numericLayer(lane, skill, 'defIgnore')
+      const defShred = numericTop(lane, 'defShred') + numericLayer(lane, skill, 'defShred')
+      const enemyDefense = ((8 * enemy.level) + 792) * defenseReduction(defIgnore, defShred)
+      const defenseMult = (800 + 8 * level) /
+        (800 + 8 * level + Math.max(0, enemyDefense))
+      enemyFactor = resistMult(baseRes - numericLayer(lane, skill, 'resShred') - numericLayer(lane, skill, 'resIgnore')) * defenseMult
+    }
     const perHit =
-      resistMult(baseRes - numericLayer(lane, skill, 'resShred') - numericLayer(lane, skill, 'resIgnore')) *
-      defenseMult *
+      enemyFactor *
       (1 + (numericTop(lane, 'dmgVuln') + numericLayer(lane, skill, 'dmgVuln')) / 100) *
-      maxOffTune *
-      (1 + numericSkillType(lane, kind, 'dmgBonus') / 100) *
+      getEnemyMaxOffTune(enemy.class) *
+      (kind === 'tuneConcord' ? 1 : 1 + numericSkillType(lane, kind, 'dmgBonus') / 100) *
       (1 + numericTop(lane, 'tuneBreakBoost') / 100) *
       (1 + numericTop(lane, 'finalDmg') / 100)
     const critDmg = kind === 'tuneRupture' ? (skill.tuneRuptureCritDmg ?? 1) : 1
     const critRate = kind === 'tuneRupture' ? (skill.tuneRuptureCritRate ?? 0) : 0
     const levelScale = getTuneLevel(level)
-    for (const hit of resolveHits(skill, skill.tuneRuptureScale ?? 16)) {
+    const fallback = kind === 'tuneConcord' ? skill.multiplier : skill.tuneRuptureScale ?? 16
+    for (const hit of resolveHits(skill, fallback)) {
       const normal = hit.multiplier * multiplierScale * levelScale * perHit
       const crit = normal * critDmg
       const avg = critRate >= 1 ? crit : crit * critRate + normal * (1 - critRate)
