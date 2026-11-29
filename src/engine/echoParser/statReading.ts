@@ -102,12 +102,27 @@ export const JA_LABEL_CHARS = [...new Set(Object.values(JA_LABELS).join(''))].jo
 // dropped "禦" of "防禦". an unread character still counts as lost, so "傷害加成" does not name "湮滅傷害加成". a tie names
 // nothing
 export function zhHantLabel(observed: string, substat = false): string | null {
+  return zhHantLabelFit(observed, substat)?.label ?? null
+}
+
+/** zhHantLabel with its cost: characters lost plus characters gained against the label it names. */
+export function zhHantLabelFit(observed: string, substat = false): LabelFit | null {
   return closestLabel(ZH_HANT_LABELS, observed.replace(/[^一-鿿]/g, ''), ZH_HANT_UNREAD, substat)
 }
 
 // the English label a Japanese read names, by the same rule as a chinese one; no character went unread there
 export function jaLabel(observed: string, substat = false): string | null {
+  return jaLabelFit(observed, substat)?.label ?? null
+}
+
+/** jaLabel with its cost, as zhHantLabelFit. */
+export function jaLabelFit(observed: string, substat = false): LabelFit | null {
   return closestLabel(JA_LABELS, observed.replace(/[^一-鿿ぁ-ヿHP]/g, ''), null, substat)
+}
+
+export interface LabelFit {
+  label: string
+  cost: number
 }
 
 // healing and the six attributes print only as main stats, so a substat row weighs only the rest: "重撃ダメージアップ"
@@ -115,7 +130,7 @@ export function jaLabel(observed: string, substat = false): string | null {
 const MAIN_ONLY = new Set(['healingBonus', 'aero', 'glacio', 'electro', 'fusion', 'havoc', 'spectro'])
 
 function closestLabel(labels: Record<string, string>, observed: string, unread: RegExp | null,
-  substat: boolean): string | null {
+  substat: boolean): LabelFit | null {
   const drop = (text: string) => (unread ? text.replace(unread, '') : text)
   const seen = drop(observed)
   if (!seen) return null
@@ -131,7 +146,7 @@ function closestLabel(labels: Record<string, string>, observed: string, unread: 
       .filter((entry) => entry.fits)
       .sort((left, right) => left.cost - right.cost)
   if (fits.length === 0 || (fits[1] && fits[1].cost === fits[0].cost)) return null
-  return STAT_LABELS[fits[0].family]
+  return { label: STAT_LABELS[fits[0].family], cost: fits[0].cost }
 }
 
 // flat and percent variants of a stat share one printed label
