@@ -265,6 +265,9 @@ function serializeAttachedFeature(
     id: node.id,
     featureId: node.featureId ?? base.featureId,
   }
+  if (node.automaticTuneResponse !== undefined) {
+    next.automaticTuneResponse = node.automaticTuneResponse
+  }
   if (!source || node.ownerEdited) {
     next.resonatorId = node.memberId
   }

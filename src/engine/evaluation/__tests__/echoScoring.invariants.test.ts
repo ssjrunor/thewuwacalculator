@@ -21,6 +21,7 @@ import {
   getMkScrPrcn,
   getEchoScrPr,
   getEchoScrs,
+  getRelevantStatKeys,
   subscribeEchoScoring,
 } from '@/engine/evaluation/echoScoring'
 import {
@@ -41,12 +42,16 @@ const AUGUSTA_ID = '1306'
 const QINGXIAO_ID = '1413'
 const AEMEATH_ID = '1210'
 const JINGRAN_ID = '1212'
+const BRANT_ID = '1206'
+const LUCILLA_ID = '1109'
 
 afterEach(() => {
   deactivateEchoMainStatScoreProfile(AUGUSTA_ID)
   deactivateEchoMainStatScoreProfile(QINGXIAO_ID)
   deactivateEchoMainStatScoreProfile(AEMEATH_ID)
   deactivateEchoMainStatScoreProfile(JINGRAN_ID)
+  deactivateEchoMainStatScoreProfile(BRANT_ID)
+  deactivateEchoMainStatScoreProfile(LUCILLA_ID)
 })
 
 function makeEcho(cost: number, primaryKey: string): EchoInstance {
@@ -296,6 +301,94 @@ it('uses one attainable five-Echo reference and excludes redundant HP', () => {
       getMaxEchoSc(AUGUSTA_ID, damageMain) - 44,
       8,
     )
+  })
+
+  it('scores energy regen by the resonator er policy', () => {
+    const echo = makeEcho(1, 'atkPercent')
+    echo.substats = {
+      critDmg: 21,
+      critRate: 10.5,
+      atkPercent: 11.6,
+      heavyAtk: 11.6,
+      energyRegen: 12.4,
+    }
+    const withoutEr = structuredClone(echo)
+    delete withoutEr.substats.energyRegen
+
+    // dead: the roll earns nothing and its slot stays in the maximum.
+    expect(getEchoScrs(LUCILLA_ID, echo).subScore).toBeCloseTo(
+      getEchoScrs(LUCILLA_ID, withoutEr).subScore,
+      8,
+    )
+    expect(getMaxEchoSc(LUCILLA_ID, echo)).toBeCloseTo(getMaxEchoSc(LUCILLA_ID), 8)
+    expect(getEchoScrs(LUCILLA_ID, makeEcho(3, 'energyRegen')).mainScore).toBe(0)
+    expect(getMaxEchoSc(LUCILLA_ID, makeEcho(3, 'energyRegen'))).toBeCloseTo(
+      getMaxEchoSc(LUCILLA_ID),
+      8,
+    )
+
+    // damage: the roll and the main stat earn points like any damage stat.
+    expect(getEchoScrs(BRANT_ID, echo).subScore).toBeGreaterThan(
+      getEchoScrs(BRANT_ID, withoutEr).subScore,
+    )
+    expect(getMaxEchoSc(BRANT_ID, echo)).toBeCloseTo(getMaxEchoSc(BRANT_ID), 8)
+    expect(getEchoScrs(BRANT_ID, makeEcho(3, 'energyRegen')).mainScore).toBeGreaterThan(0)
+    expect(getMaxEchoSc(BRANT_ID, makeEcho(3, 'energyRegen'))).toBeCloseTo(
+      getMaxEchoSc(BRANT_ID),
+      8,
+    )
+  })
+
+  it('marks only stats that earn echo score as relevant', () => {
+    // generated weights: resonance skill (0.12) falls under the floor.
+    const fallback = getRelevantStatKeys(LUCILLA_ID)
+    expect(fallback.has('critDmg')).toBe(true)
+    expect(fallback.has('basicAtk')).toBe(true)
+    expect(fallback.has('resonanceSkill')).toBe(false)
+    expect(fallback.has('energyRegen')).toBe(false)
+
+    // an active reference decides: its substats and main stats are relevant.
+    cacheEchoMainStatScoreProfile({
+      cacheKey: 'echo-score-lucilla-relevance',
+      charId: LUCILLA_ID,
+      weightsByCost: { 4: { critRate: 1 }, 3: { glacio: 1 }, 1: { atkPercent: 1 } },
+      bestByCost: { 4: ['critRate'], 3: ['glacio'], 1: ['atkPercent'] },
+      idealSubstatCounts: { critRate: 5, critDmg: 5, atkPercent: 5, atkFlat: 5, basicAtk: 5 },
+    })
+    expect([...getRelevantStatKeys(LUCILLA_ID)].sort()).toEqual(
+      ['atkFlat', 'atkPercent', 'basicAtk', 'critDmg', 'critRate', 'glacio'],
+    )
+
+    // utility stats a resonator wants stay relevant beside the reference.
+    expect(getRelevantStatKeys(AUGUSTA_ID).has('energyRegen')).toBe(true)
+  })
+
+  it('credits reference energy regen rolls for an er-damage kit', () => {
+    cacheEchoMainStatScoreProfile({
+      cacheKey: 'echo-score-brant-er',
+      charId: BRANT_ID,
+      weightsByCost: { 4: { critRate: 1 }, 3: { energyRegen: 1 }, 1: { atkPercent: 1 } },
+      bestByCost: { 4: ['critRate'], 3: ['energyRegen'], 1: ['atkPercent'] },
+      mainCountsByCost: { 4: { critRate: 1 }, 3: { energyRegen: 2 }, 1: { atkPercent: 2 } },
+      idealSubstatCounts: { critRate: 5, critDmg: 5, energyRegen: 5, atkPercent: 5, resonanceSkill: 5 },
+    })
+
+    const mains = [[4, 'critRate'], [3, 'energyRegen'], [3, 'energyRegen'], [1, 'atkPercent'], [1, 'atkPercent']] as const
+    const reference = mains.map(([cost, main], index) => {
+      const echo = makeEcho(cost, main)
+      echo.uid = `brant-reference-${index}`
+      echo.substats = Object.fromEntries(
+        ['critRate', 'critDmg', 'energyRegen', 'atkPercent', 'resonanceSkill']
+          .map((key) => [key, SUBSTAT_RANGES[key].max]),
+      )
+      return echo
+    })
+
+    expect(getMkScrPrcn(BRANT_ID, reference)).toBeCloseTo(100, 8)
+
+    const noEr = structuredClone(reference)
+    for (const echo of noEr) delete echo.substats.energyRegen
+    expect(getMkScrPrcn(BRANT_ID, noEr)).toBeLessThan(100)
   })
 
   it('notifies mounted score displays when a profile becomes active', () => {

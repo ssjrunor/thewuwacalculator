@@ -40,7 +40,7 @@ function score(wearerBoost: number, recipientBoost: number, enabled: boolean, bo
   }))
   expect(runtimes[0]!.build.echoes).toHaveLength(5)
   runtimes[0]!.state.controls['echoSet:24:bonus:neonlightLeap5'] = enabled
-  // a stored value on the retired control leaves the computed grant unchanged
+  // a stored value on the retired control must not change the computed grant
   runtimes[0]!.state.controls['echoSet:24:bonus:neonlightLeapOffTune'] = 50
   const { context } = prepareResSimulation(runtimes[1]!, getResSeedBy('1306')!, makeEnemy(),
     Object.fromEntries(runtimes.map(runtime => [runtime.id, runtime])), { '1509@echoSet:24:bonus': '1306' })

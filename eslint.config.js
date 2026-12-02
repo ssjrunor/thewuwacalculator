@@ -65,8 +65,8 @@ export default defineConfig([
             message: 'core and domain modules cannot import app or infrastructure modules.',
           },
           {
-            // WorkerChannel has no app-layer imports and is used by browser worker clients.
-            regex: '^@/shared/(?!lib/WorkerChannel(\\.ts)?$)',
+            // WorkerChannel and staleBuild have no app-layer imports and serve browser worker clients.
+            regex: '^@/shared/(?!lib/(WorkerChannel|staleBuild)(\\.ts)?$)',
             message: 'import the helper from an engine or domain module.',
           },
         ],

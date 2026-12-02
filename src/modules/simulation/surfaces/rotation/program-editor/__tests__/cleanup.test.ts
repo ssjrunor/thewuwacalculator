@@ -333,8 +333,8 @@ describe('planning a rotation sweep', () => {
     }
     const plan = planRotationCleanup(sections)
 
-    /* the setters move in front and the attached copies are dropped; a setter whose own write was a no-op stays as the
-           persistent condition. */
+    /* the setters move in front and the attached copies are dropped. a setter
+       whose own write was a no-op is kept because it is the persistent condition. */
     expect(plan.targets).toEqual([
       { id: 'outro:persistent:1', reason: 'reordered', moveBeforeId: 'outro', detachFromIds: ['outro'] },
       { id: 'outro:persistent:0', reason: 'reordered', moveBeforeId: 'outro', detachFromIds: ['outro'] },
@@ -362,8 +362,8 @@ describe('planning a rotation sweep', () => {
         sourceNode: { id: altered.id, type: 'condition', resonatorId: 'res-a', changes: [change] },
       }
     }
-    /* the whole set no longer matches, so no set is hoisted, and the setter still repeating one attached copy moves in
-           front alone. */
+    /* the whole set no longer matches, so nothing is hoisted as a set. the
+       setter that still repeats one attached copy moves in front on its own. */
     expect(planRotationCleanup(section(unmatched)).targets).toEqual([{
       id: 'different:persistent:0',
       reason: 'reordered',

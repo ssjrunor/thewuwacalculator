@@ -319,6 +319,7 @@ export type EffectOp =
       | 'fixedDmg'
       | 'offTune'
       | 'directOffTune'
+      | 'skillFinalDmg'
       | 'skillHealingBonus'
       | 'skillShieldBonus'
       | 'tuneRuptureCritRate'
@@ -442,6 +443,7 @@ export type RotationNode =
   type: 'feature'
   featureId: string
   multiplier?: number
+  automaticTuneResponse?: boolean
   /**
    * off-tune starts counting again on this feature.
    *

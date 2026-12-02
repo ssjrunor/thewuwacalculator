@@ -228,6 +228,7 @@ fn rangeBound(first: CostCursor, fixedK: u32) -> f32 {
     base.count22 = min(base.count22 + free, 5u);
     base.count29 = min(base.count29 + free, 5u);
     base.count33 = min(base.count33 + free, 5u);
+    base.count40 = min(base.count40 + free, 5u);
 
     let skillId: u32 = unpackSkillIdFromParams();
     let skillMask: u32 = skillMaskFromSkillId(skillId);
@@ -267,6 +268,7 @@ fn rangeBound(first: CostCursor, fixedK: u32) -> f32 {
             pre,
             base.count14,
             base.count33,
+            base.count40,
             setRuntimeMask,
             boundMainField(mainRow, __OPT_MAIN_BUFF_atkPercent__u) / 100.0,
             boundMainField(mainRow, __OPT_MAIN_BUFF_atkFlat__u),

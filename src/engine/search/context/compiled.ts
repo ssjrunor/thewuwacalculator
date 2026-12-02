@@ -3,6 +3,7 @@
   description: packs combat context data for optimizer scoring.
 */
 
+import { lucielleErToggles } from '@/engine/search/score/lucielle'
 import type { EnemyProfile } from '@/domain/entities/appState.ts'
 import { ATTR_ENEMY_RES, isNoEnemy } from '@/domain/entities/appState.ts'
 import type {
@@ -13,6 +14,7 @@ import type {
   SkillDef,
   SkillTypeKey,
 } from '@/domain/entities/stats.ts'
+import { getScopedTargetSelection } from '@/domain/gameData/targetRouting'
 import type { ResRuntime } from '@/domain/entities/runtime.ts'
 import {
   ARCH_AERO,
@@ -38,6 +40,8 @@ import { getNegEffectDef } from '@/engine/gameData/negativeEffects.ts'
 // counters in the same order used by the packed float context.
 export interface CompTargetSkill {
   archetype: number
+  reflectingShadows?: boolean
+  lucielleToggles?: number
   characterId: number
   sequence: number
   level: number
@@ -150,6 +154,7 @@ export function mapSkillArch(archetype: SkillArch): number {
     case 'shield':
       return ARCH_SHIELD
     case 'tuneRupture':
+    case 'tuneConcord':
       return ARCH_TUNE
     case 'hack':
       return ARCH_HACK
@@ -250,8 +255,8 @@ function makeLevelScale(options: {
     amplify: 0,
     finalDmg: finalStats.finalDmg,
     tuneBreakBoost: finalStats.tbb,
-    critRate: (skill.tuneRuptureCritRate ?? 0) * 100,
-    critDmg: (skill.tuneRuptureCritDmg ?? 1) * 100,
+    critRate: kind === 'tuneRupture' ? (skill.tuneRuptureCritRate ?? 0) * 100 : 0,
+    critDmg: kind === 'tuneRupture' ? (skill.tuneRuptureCritDmg ?? 1) * 100 : 100,
   }
 }
 
@@ -335,6 +340,8 @@ export function makeOptContext(options: {
   skill: SkillDef
   finalStats: FinalStats
   enemy: EnemyProfile
+  selectedTargets?: Record<string, string | null>
+  activeResonatorId?: string
   combatState?: {
     spectroFrazzle?: number
     spctFrzz?: number
@@ -346,6 +353,12 @@ export function makeOptContext(options: {
   }
 }): CompTargetSkill {
   const { resonatorId, runtime, skill, finalStats, enemy, combatState } = options
+  // Suisui's ER conversion applies only when all source controls are enabled and this member is the resolved recipient.
+  const reflectingTarget = getScopedTargetSelection(options.selectedTargets, runtime.id, 'team:1110:reflecting_shadows')?.value
+  const reflectingShadows = resonatorId === '1110'
+    && (reflectingTarget ?? options.activeResonatorId ?? runtime.id) === runtime.id
+    && ['ceaseless_landscape', 'rippling_waters', 'reflecting_shadows']
+      .every(key => runtime.state.controls[`team:1110:${key}:active`])
 
   // start from the standard direct-damage context so common values are shared
   const direct = makeSkillDamage(
@@ -385,6 +398,17 @@ export function makeOptContext(options: {
 
   // override the shared defaults for archetypes with custom damage rules
   switch (skill.archetype) {
+    case 'tuneConcord': {
+      resMult = 1
+      defMult = 1
+      sttcCritRate = 0
+      sttcCritDmg = 100
+      sttcDmgBns = 0
+      sttcMplf = 0
+      statFinalDmg = finalStats.finalDmg
+      break
+    }
+
     case 'tuneRupture': {
       const buckets = makeLevelScale({
         finalStats,
@@ -483,6 +507,10 @@ export function makeOptContext(options: {
     baseDef: direct.baseDef,
 
     statFinAtk: direct.finalAtk,
+    reflectingShadows,
+    lucielleToggles: resonatorId === '1513'
+      ? lucielleErToggles(runtime, skill.id, (options.activeResonatorId ?? runtime.id) === runtime.id)
+      : undefined,
     statFinHp: direct.finalHp,
     statFinDef: direct.finalDef,
     statFinEr: direct.finalER,

@@ -16,7 +16,7 @@ import type { ResRuntime } from '@/domain/entities/runtime.ts'
 import { SET_SLOT_COUNT } from '@/engine/search/layout/constants.ts'
 
 // hard limit for set ids that can be encoded in optimizer buffers
-// must stay equal to the shaders' SET_SLOTS (covers ids 0..38)
+// must stay equal to the shaders' SET_SLOTS (covers ids 0..40)
 export const SETCNSTLUTSE = SET_SLOT_COUNT
 
 // number of piece-count buckets stored per set:
@@ -104,6 +104,7 @@ export const SETRTTGLST22 = 1 << 1
 export const SET_ROT_TOGGLES = 1 << 2
 export const SETRTTGLST29 = 1 << 3
 export const SETRTTGLST33 = 1 << 4
+export const SETRTTGLST40 = 1 << 5
 
 // convenience mask containing every supported runtime toggle bit
 export const SETRTTGLALL =
@@ -111,7 +112,8 @@ export const SETRTTGLALL =
     SETRTTGLST22 |
     SET_ROT_TOGGLES |
     SETRTTGLST29 |
-    SETRTTGLST33
+    SETRTTGLST33 |
+    SETRTTGLST40
 
 // rule extracted from set definitions or override data
 type SetRule = {
@@ -501,6 +503,16 @@ export function makeSetMask(
     )
   ) {
     mask |= SETRTTGLST33
+  }
+  if (
+    ECHO_SET_DEFS.some((set) => set.id === 40)
+    && isSetPartOn(setDataLkp, 40, 'vowForTomorrow5pc')
+    && (
+      !isDynamicPart(dynamicParts, 40, 'vowForTomorrow5pc')
+      || isRuntimeSetPartOn(runtime, 40, 'vowForTomorrow5pc')
+    )
+  ) {
+    mask |= SETRTTGLST40
   }
 
   return mask >>> 0

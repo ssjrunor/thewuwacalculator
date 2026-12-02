@@ -1,9 +1,9 @@
 /*
   Author: Runor Ewhro
-  description: plans and applies rotation cleanup for editor and generated
-               rotations. the plan marks inert, dead, redundant and reorderable
-               rows from the last execution, and applying it edits the tree like
-               a manual delete or move.
+  description: plans and applies rotation cleanup for editor and generated rotations.
+               the plan marks inert, dead, redundant and reorderable rows from
+               the last execution; applying it edits the tree the same way a
+               manual delete or move would.
 */
 
 import type { DataSrcRef, RotationNode, RtChng, RuntimeValue, SourceState } from '@/domain/gameData/contracts.ts'
@@ -12,7 +12,7 @@ import { resolveInheritedPassBody } from '@/domain/gameData/loopPasses.ts'
 import { normLoopRuns } from '@/domain/gameData/rotationLoops.ts'
 import { ACTIVE_RESONATOR_PATH } from '@/domain/gameData/rotationPaths.ts'
 
-/** the execution fields the cleanup reads; callers add their own display fields to the node. */
+/** the execution fields the cleanup reads. callers keep their own display fields on the node. */
 interface CleanupBase {
   id: string
   sourceNode?: RotationNode
@@ -62,7 +62,7 @@ export interface CleanupSection {
   children: CleanupNode[]
 }
 
-// container rows: their children are visited, and the container itself is not a target
+// container rows: their children are visited, the container itself is never a target
 function isCleanupBlock(node: CleanupNode): node is CleanupBlock {
   return node.type === 'loop' || node.type === 'repeat' || node.type === 'uptime' || node.type === 'setup'
 }
@@ -74,7 +74,7 @@ function isCheckoutableLoop(block: CleanupBlock): boolean {
 function blockLoopId(block: CleanupBlock): string {
   return block.loopId ?? block.id
 }
-// the body a given run executes: its fork when present, else the nearest earlier body
+// the body a given run executes: its fork when present, otherwise the nearest earlier body
 function resolvePassBody(template: readonly CleanupNode[], forks: CleanupBlock['passForks'], run: number): readonly CleanupNode[] {
   return resolveInheritedPassBody(template, forks, run)
 }
@@ -109,14 +109,14 @@ export interface CleanupTarget {
 }
 
 export interface CleanupPlan {
-  /** targets in tree order, matching the order a caller reports the sweep */
+  /** in tree order, so a caller can report the sweep the way it reads */
   readonly targets: readonly CleanupTarget[]
 }
 
 export interface CleanupSourceContext {
-  /** sources available from the live team/build and enemy. */
+  /** sources currently represented by the live team/build and enemy. */
   readonly availableSources?: ReadonlySet<string>
-  /** write keys (owner, NUL, control path) whose recipient can change under local activation, skipped by the cleanup. */
+  /** write keys (owner, NUL, control path) whose recipient can change under local activation. the cleanup skips them. */
   readonly recipientSensitivePaths?: ReadonlySet<string>
 }
 
@@ -161,8 +161,9 @@ function sameSetter(left: RtChng, right: RtChng): boolean {
 }
 
 /**
- * a complete, consecutive set of plain persistent setters right before the feature that already write everything it
- * attaches, which makes the attached copies apply nothing new; setters repeated right after a feature are handled by
+ * a complete, consecutive set of plain persistent setters right before the
+ * feature that already write everything it attaches, so the attached copies
+ * apply nothing new. setters repeated right after a feature are handled by
  * reordering, which also covers runs of several skills.
  */
 function precedingDuplicateSetters(
@@ -200,19 +201,19 @@ function precedingDuplicateSetters(
 }
 
 /*
-  reordering: an attached setter applies only while its skill runs, and its write is
-  discarded afterwards. a persistent setter C and the neighbouring skills attaching
-  the same state can swap places without changing any row's reads:
+  reordering. an attached setter applies only while its skill runs, then its
+  write is discarded. a persistent setter C and the skills next to it that
+  attach the same state can trade places without changing what any row reads:
 
-  - forward: C, F1[att p], F2[att p] where p is the state's value before C. the
-    skills attach p only to hide C's write from themselves; with C moved after F2
-    they read p directly, and C still writes its value afterwards.
-  - backward: F1[att v], F2[att v], C(v). the skills attach v only to read C's
-    write early; moving C before F1 gives them v directly.
+  - forward: C, F1[att p], F2[att p] where p is what the state held before C.
+    the skills only attach p to hide C's write from themselves. with C moved
+    after F2 they read p directly, and C still writes its value afterward.
+  - backward: F1[att v], F2[att v], C(v). the skills only attach v to see C's
+    write early. moving C before F1 gives them v directly.
 
-  other independent absolute setters can be passed. stack writes with dynamic bounds
-  and routing writes end the run even on a different path, since a control may change
-  the cap of the following stack write.
+  other independent absolute setters can be hopped. stack writes with dynamic
+  bounds and routing writes stop the run even when their path differs: a
+  control may change the cap used by the following stack write.
 */
 
 /** the state a write lands on, with the owner the engine would resolve. */
@@ -220,22 +221,22 @@ function writeKey(change: RtChng, owner: string | undefined): string {
   return `${change.resonatorId ?? owner ?? ''}\u0000${change.path}`
 }
 
-// the resonator a condition writes to: the authored resonator first, then the member owning the row
+// the resonator a condition writes to: the authored resonator first, then the member that owns the row
 function conditionOwner(node: CleanupCondition): string | undefined {
   const source = node.sourceNode
   if (source?.type === 'condition' && source.resonatorId) return source.resonatorId
   return node.owner.kind === 'member' ? node.owner.memberId : undefined
 }
 
-// authored writes when the source node is present, else the single resolved change
+// authored writes when the source node is present, otherwise the single resolved change
 function conditionWrites(node: CleanupCondition): readonly RtChng[] {
   return node.sourceNode?.type === 'condition' ? node.sourceNode.changes : node.change ? [node.change] : []
 }
 
 /*
-  writes whose effect depends on other state: conditional caps or options, the active
-  resonator, enemy, team effect, routing and combat paths. these stay in place, do not
-  count as duplicates, and end a reorder run.
+  writes whose effect depends on other state: conditional caps or options, the
+  active resonator, enemy, team effect, routing and combat paths. these never
+  move, never count as a duplicate, and stop a reorder run.
 */
 function dependentWrite(node: CleanupCondition): boolean {
   return Boolean(node.state?.maxWhen?.length || node.state?.optionsWhen?.length || conditionWrites(node).some(change =>
@@ -256,8 +257,9 @@ function movableSetter(node: CleanupNode): { key: string; change: RtChng } | nul
 }
 
 /**
- * the value a skill attaches to `key` when its attachments are plain enough to drop one through the canonical
- * rewrite; undefined when the skill does not attach the state, null when it cannot be edited.
+ * the value a skill attaches to `key`, when the skill's attachments are plain
+ * enough to drop one of them through the canonical rewrite. undefined means
+ * the skill does not attach the state at all, null that it cannot be edited.
  */
 function attachedValue(
   node: CleanupNode,
@@ -283,8 +285,8 @@ function attachedValue(
 }
 
 /**
- * whether a reorder can pass this row: notes and disabled rows pass, and a condition passes only with independent
- * plain sets to other states.
+ * whether a reorder can pass this row. notes and disabled rows pass; a
+ * condition passes only with independent plain sets to other states.
  */
 function canHop(node: CleanupNode, key: string): boolean {
   if (node.type === 'note') return true
@@ -322,8 +324,8 @@ function reorderRun(
 }
 
 /**
- * the cleanup reason for a row; containers are excluded, and empty containers are valid authored placeholders even
- * without evidence from the last execution.
+ * containers are never cleanup candidates. empty containers are valid authored
+ * placeholders even when the last execution produced no evidence for them.
  */
 function targetFor(node: CleanupNode): CleanupReason | null {
   if (node.type === 'note' || isCleanupBlock(node)) return null
@@ -332,7 +334,7 @@ function targetFor(node: CleanupNode): CleanupReason | null {
   return null
 }
 
-// the sources a row needs from the live team, build and enemy; a missing one makes the row dead
+// the sources a row needs from the live team, build and enemy; any missing one makes the row dead
 function sourcesFor(node: CleanupNode): DataSrcRef[] {
   const sources: DataSrcRef[] = []
   const sourceResonatorId = node.sourceNode && 'resonatorId' in node.sourceNode
@@ -375,7 +377,7 @@ function sourcesFor(node: CleanupNode): DataSrcRef[] {
   2. plan reorders for movable setters, nearest skills first, forward then backward
   3. walk the rows: recurse into blocks and attached rows, then record
      redundant, reordered, dead (missing source) or gated inert/dead targets
-  a row targeted outside any loop run replaces its per-run targets
+  a row targeted outside any loop run replaces its per-run targets.
 */
 export function planRotationCleanup(
   sections: readonly CleanupSection[],
@@ -406,7 +408,7 @@ export function planRotationCleanup(
     inheritedDisabled: boolean,
     pass?: { loopId: string; run: number },
   ): void => {
-    // persistent setters that make a skill's attached copies redundant; these rows stay
+    // persistent setters that make a skill's attached copies redundant. these rows are kept.
     const keptSetters = new Set<string>()
     const redundantByIndex = new Map<number, Pick<CleanupTarget, 'precedingConditionIds'>>()
     const recipientSensitive = (node: CleanupNode): boolean => {
@@ -438,10 +440,10 @@ export function planRotationCleanup(
       )),
     )
     /*
-          plan moves before removals: a condition that can swap places with the
-          attached copies around it is moved, and the attached copies are dropped,
-          even when the condition's own write was a no-op.
-        */
+      moves are planned before removals. a condition that can trade places
+      with the attached copies around it is kept and moved, and the attached
+      copies are dropped, even when the condition's own write was a no-op.
+    */
     const moves = new Map<string, Pick<CleanupTarget, 'moveAfterId' | 'moveBeforeId' | 'detachFromIds'>>()
     if (!inheritedDisabled) {
       const redundantSteps = new Set([...redundantByIndex.keys()].map((index) => nodes[index]!.id))
@@ -599,8 +601,8 @@ function scopedByReason(plan: CleanupPlan, reason: 'redundant' | 'reordered' = '
 }
 
 /**
- * clear the attached copies of skills whose preceding setters already apply them, skipping skills whose preceding
- * setters moved since planning.
+ * clear the attached copies of skills whose preceding setters already apply
+ * them. a skill is skipped when its preceding setters moved since planning.
  */
 function dropPrecededAttachments(
   nodes: readonly CleanupNode[],
@@ -678,8 +680,8 @@ function mapBlockBodies(
 }
 
 /**
- * move each reordered setter beside its anchor and drop the attached copies it replaced, skipping moves whose rows
- * are no longer siblings.
+ * move each reordered setter beside its anchor and drop the attached copies
+ * it made unnecessary. a move whose rows are no longer siblings is skipped.
  */
 function applyReorders(
   nodes: readonly CleanupNode[],
@@ -706,7 +708,7 @@ function applyReorders(
     }
   }
 
-  // several setters sharing an anchor stay in authored order
+  // several setters sharing an anchor keep their authored order.
   for (const node of nodes) {
     if (!moving.has(node.id)) continue
     const target = targets.find((entry) => entry.id === node.id)!
@@ -738,8 +740,9 @@ function applyReorders(
 }
 
 /**
- * map every run's body of a loop and store the results as template plus forks. a run gets a fork when its body
- * differs by value from the previous run's; bodies with equal display fields still have separate node ids, which
+ * map every run's body of a loop and store the results as template plus forks.
+ * a run gets a fork whenever its body differs from the previous run by value;
+ * bodies with equal display fields still keep separate node ids, which
  * identify distinct authored actions and trace rows.
  */
 function mapCleanupPassBodies(
@@ -782,9 +785,9 @@ function mapCleanupPassBodies(
 }
 
 /*
-  apply per-run targets inside every checkoutable loop: each run's body applies nested
-  loops first, then redundant copies, reorders and removals, the same order as the
-  global pass.
+  apply per-run targets inside every checkoutable loop.
+  each run's body applies nested loops first, then redundant copies, reorders,
+  and finally removals, the same order as the global pass.
 */
 function applyScopedCleanup(
   nodes: readonly CleanupNode[],
@@ -912,8 +915,9 @@ function removeFromNodes(
 }
 
 /**
- * apply a cleanup plan; removing a row is the same edit as deleting it by hand, including its copies in stored loop
- * bodies and attached feature rows. order: per-run targets, then global redundant copies, reorders, removals.
+ * apply a cleanup plan. removing a row is the same edit as deleting it by
+ * hand, including its copies in stored loop bodies and attached feature rows.
+ * order: per-run targets, then global redundant copies, reorders, removals.
  */
 export function applyRotationCleanup<S extends CleanupSection>(
   sections: S[],

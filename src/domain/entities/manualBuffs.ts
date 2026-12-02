@@ -33,6 +33,7 @@ export type MnlSkllSclrK =
     | 'fixedDmg'
     | 'offTune'
     | 'directOffTune'
+    | 'skillFinalDmg'
     | 'skillHealingBonus'
     | 'skillShieldBonus'
     | 'tuneRuptureCritRate'

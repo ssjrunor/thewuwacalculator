@@ -365,7 +365,7 @@ const SKLLTYPEKEYS: SkillTypeKey[] = [
   'all', 'basicAtk', 'heavyAtk', 'resonanceSkill', 'resonanceLiberation',
   'introSkill', 'outroSkill', 'echoSkill', 'coord',
   'spectroFrazzle', 'aeroErosion', 'fusionBurst', 'havocBane', 'glacioChafe', 'electroFlare',
-  'healing', 'shield', 'tuneRupture', 'hack',
+  'healing', 'shield', 'tuneRupture', 'hack', 'tuneConcord',
 ]
 
 // compact number formatter that removes trailing zeroes from decimals

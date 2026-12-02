@@ -7,7 +7,7 @@
 import type { PortablePayload, PortableRotationProgram } from './compiler'
 import { arithmeticSource, mergeRotationScalars, mainInvariantInput } from './native'
 import { TEAM_INPUT } from './layout'
-import { NATIVE_ROTATION_WORKGROUP_SIZE } from '@/engine/search/layout/constants'
+import { NATIVE_ROTATION_WORKGROUP_SIZE, SET_SLOT_COUNT } from '@/engine/search/layout/constants'
 export function portablePrograms(payload: PortablePayload): PortableRotationProgram[] {
   return payload.weaponPrograms?.length ? payload.weaponPrograms : [payload.rotationProgram]
 }
@@ -48,7 +48,7 @@ export function portableShader(payload: PortablePayload): string {
       && portableRange(${out[0]}, statConstraints.dmgRange)) { best = ComboEval(${out[0]}, main, ${weapon}u); }`
   }).join('\n')
   return `
-struct PortableArithmeticInputs { rows: array<i32, 5>, counts: array<f32, 39>, totals: array<f32, 20>, }
+struct PortableArithmeticInputs { rows: array<i32, 5>, counts: array<f32, ${SET_SLOT_COUNT}>, totals: array<f32, 20>, }
 fn portableNan(value: f32) -> bool { return (bitcast<u32>(value) & 0x7fffffffu) > 0x7f800000u; }
 fn portableEqual(a: f32, b: f32) -> bool { return bitcast<u32>(a) == bitcast<u32>(b) || (portableNan(a) && portableNan(b)); }
 fn portableMin(a: f32, b: f32) -> f32 { return select(min(a, b), a + b, portableNan(a) || portableNan(b)); }

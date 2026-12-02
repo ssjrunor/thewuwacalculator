@@ -174,7 +174,7 @@ export function resolveDamageFactors(
   const dmgBonusPrcn = finalStats.dmgBonus + layerModifier(pools, (pool) => pool.dmgBonus)
   const ampPrcn = finalStats.amplify + layerModifier(pools, (pool) => pool.amplify)
   const dmgVulnPct = finalStats.dmgVuln + layerModifier(pools, (pool) => pool.dmgVuln)
-  const finalDmgPct = finalStats.finalDmg
+  const finalDmgPct = finalStats.finalDmg + (skill.skillFinalDmg ?? 0)
   const critRatePrcn = finalStats.critRate + layerModifier(pools, (pool) => pool.critRate)
   const critDmgPrcn = finalStats.critDmg + layerModifier(pools, (pool) => pool.critDmg)
 

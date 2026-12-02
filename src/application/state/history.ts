@@ -9,6 +9,7 @@ import type { HistoryMax, PersistedState } from '@/domain/entities/appState'
 import type { ResRuntime, TeamMemRtVie } from '@/domain/entities/runtime'
 import type { PersistKey } from '@/application/persistence/storage'
 import { decompressFromUTF16 } from 'lz-string'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 
 export const RUNTIME_APP_HISTORY_ENABLED = true
 
@@ -158,7 +159,11 @@ export class HistoryCompactor {
         worker.terminate()
         drain()
       }
-      worker.onerror = () => { worker.terminate(); drain() }
+      worker.onerror = (event) => {
+        if (!event.message) void checkStaleBuild()
+        worker.terminate()
+        drain()
+      }
       try { worker.postMessage(changes) }
       catch { worker.terminate(); drain() }
     }

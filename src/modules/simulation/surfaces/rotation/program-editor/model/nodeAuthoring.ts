@@ -114,6 +114,7 @@ function withTeamTuneBreakResponses(
           aggregationType: skill.aggregationType,
         }, member.id),
         element: skill.element,
+        automaticTuneResponse: true,
       })
     }
   }
@@ -123,6 +124,7 @@ function withTeamTuneBreakResponses(
 }
 
 function isTeamTuneBreakResponse(step: EditorStep, members: readonly RotationMember[]): boolean {
+  if (step.automaticTuneResponse !== undefined) return step.automaticTuneResponse
   const member = members.find((candidate) => candidate.id === step.memberId)
   const feature = member?.features.find((candidate) => candidate.id === step.featureId)
   return member?.skills.some((skill) => skill.id === feature?.skillId && skill.triggeredBy === 'teamTuneBreak') ?? false

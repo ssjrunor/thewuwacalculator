@@ -1119,6 +1119,7 @@ function buildStep(
     type: 'step',
     id: node.id,
     sourceNode: asAttachment ? stripFeatureAttachments(node) : node,
+    automaticTuneResponse: node.automaticTuneResponse,
     ...attachedNoteFrom(node),
     owner: echoSource ? { kind: 'echo', echoId: echoSource.id } : ownerOf(owner),
     label: feature?.variant === 'subHit'
@@ -1222,9 +1223,9 @@ function consistentPrior(rows: readonly InspectEntry[]): Prior | undefined {
 }
 
 /*
-  prior values for a single-path condition: outside a loop only the overall prior
-  is set, and inside a loop rows are grouped by run with an entry for each run with
-  a consistent prior; multi-path writes get no prior.
+  prior values for a single-path condition. outside a loop only the overall
+  prior is set. inside a loop, rows are grouped by run and each run with a
+  consistent prior gets its own entry. multi-path writes get no prior.
 */
 function conditionPriors(
   rows: readonly InspectEntry[],

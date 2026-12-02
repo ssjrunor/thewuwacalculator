@@ -10,6 +10,7 @@ import type { TargetGpuState, OptTaskDoneM, OptTaskInMsg, OptTaskOutMs } from '.
 import type { TgtJobSpec } from './targetGpu'
 
 import { WORKER_TASK_TIMEOUT_MS } from '../config/constants'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 
 export interface PoolRunHooks {
   isCancelled?: () => boolean
@@ -391,6 +392,7 @@ function dispWrkrJob(pool: OptimizerWorkerPool, handle: OptPoolWrkr, job: OptPoo
   }
 
   const onError = (event: ErrorEvent) => {
+    if (!event.message) void checkStaleBuild()
     fnshWithRrr(new Error(event.message || 'Optimizer task worker failed unexpectedly'))
   }
 

@@ -9,6 +9,7 @@ import { addEchoStat, encEchoRows } from '@/engine/search/encode/echoes'
 import { mkSuggMainEc } from '@/engine/suggestions/shared'
 import type { SuggestContext } from '@/engine/suggestions/types'
 import { prepareEvaluationScorer } from '@/engine/evaluation/scoring'
+import { erScoreMode } from '@/engine/evaluation/energyRegenPolicy'
 import {
   aggregateSubstats,
   allSubstatRollBounds,
@@ -74,6 +75,7 @@ export function calcSubEvaluation(
 
   const bounds = allSubstatRollBounds()
   const usefulKeys = subKeysForRes(ctx.runtime.id)
+  const erRuns = erScoreMode(ctx.runtime.id) === 'damage'
 
   // build the damage-optimal 25 substats at a fixed roll quality. floor and
   // ceiling are optimized independently because the best mix shifts with roll
@@ -103,6 +105,9 @@ export function calcSubEvaluation(
       let bestKey: string | null = null
       let bestGain = 0
       let bestDamage = workingDamage
+      // a roll taken for the damage a later roll of the same run unlocks: its
+      // own gain may be zero, so it is recorded at full value, not bisected.
+      let bestLooksAhead = false
       for (const key of usefulKeys) {
         const roll = rollOf(key)
         if ((counts[key] ?? 0) >= MAX_SUB_SLOTS || roll <= 0) {
@@ -110,11 +115,29 @@ export function calcSubEvaluation(
         }
         const trial = working.slice()
         addEchoStat(trial.subarray(0, ECHO_STAT_STRIDE), key, roll)
-        const gain = score(trial) - workingDamage
+        const trialDamage = score(trial)
+        const gain = trialDamage - workingDamage
         if (gain > bestGain) {
           bestGain = gain
           bestKey = key
-          bestDamage = workingDamage + gain
+          bestDamage = trialDamage
+          bestLooksAhead = false
+        }
+
+        // er conversions start above a threshold (sigrika 125%, brant 150%),
+        // so one roll below it adds nothing while a run of rolls pays well.
+        // rank an er run by its gain per roll, then commit its first roll.
+        if (!erRuns || key !== ENERGY_REGEN) continue
+        const runLimit = Math.min(MAX_SUB_SLOTS - (counts[key] ?? 0), IDEAL_SUBSTAT_SLOTS - slot)
+        for (let run = 2; run <= runLimit; run += 1) {
+          addEchoStat(trial.subarray(0, ECHO_STAT_STRIDE), key, roll)
+          const perRoll = (score(trial) - workingDamage) / run
+          if (perRoll > bestGain && gain < perRoll) {
+            bestGain = perRoll
+            bestKey = key
+            bestDamage = trialDamage
+            bestLooksAhead = true
+          }
         }
       }
       if (!bestKey) {
@@ -124,7 +147,7 @@ export function calcSubEvaluation(
       const tolerance = Math.max(0.000001, Math.abs(bestDamage) * 1e-9)
       let low = 0
       let high = roll
-      for (let iteration = 0; options.measureUsefulTargets && iteration < 24; iteration += 1) {
+      for (let iteration = 0; options.measureUsefulTargets && !bestLooksAhead && iteration < 24; iteration += 1) {
         const middle = (low + high) / 2
         const trial = working.slice()
         addEchoStat(trial.subarray(0, ECHO_STAT_STRIDE), bestKey, middle)

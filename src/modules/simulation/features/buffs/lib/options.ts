@@ -97,6 +97,7 @@ export const ADV_SKILL_TYPES: Array<BuffOption> = [
   { value: 'healing', label: 'Healing' },
   { value: 'shield', label: 'Shield' },
   { value: 'tuneRupture', label: 'Tune Rupture' },
+  { value: 'tuneConcord', label: 'Tune Concord' },
   { value: 'hack', label: 'Hack' },
 ]
 
@@ -156,6 +157,7 @@ export const SKLLSCLRPTNS: Array<BuffOption<MnlSkllSclrK>> = [
   { value: 'fixedDmg', label: 'Fixed DMG', max: 9999999 },
   { value: 'offTune', label: 'Off-Tune', max: 9999 },
   { value: 'directOffTune', label: 'Off-Tune Level', max: 9999 },
+  { value: 'skillFinalDmg', label: 'Final DMG' },
   { value: 'skillHealingBonus', label: 'Healing Bonus' },
   { value: 'skillShieldBonus', label: 'Shield Bonus' },
   { value: 'tuneRuptureCritRate', label: 'Tune Rupture Crit Rate' },
