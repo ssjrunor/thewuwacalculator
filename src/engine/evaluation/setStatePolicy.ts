@@ -82,6 +82,7 @@ export const SET_RULES: Partial<Record<string, SetRule>> = {
   '1510': { type: 'include', sets: [5, 9, 26] }, // luuk herssen
   '1511': { type: 'include', sets: [5, 9, 32] }, // lucy
   '1512': {type: 'include', sets: [5, 38] }, // lily
+  '1513': { type: 'include', sets: [5, 7, 25, 38, 40] }, // lucielle
   '1601': { type: 'include', sets: [6] }, // taoqi
   '1602': { type: 'include', sets: [6, 9] }, // danjin
   '1603': { type: 'include', sets: [6, 9] }, // camellya
@@ -92,6 +93,7 @@ export const SET_RULES: Partial<Record<string, SetRule>> = {
   '1608': { type: 'include', sets: [6, 9, 19] }, // phrolova
   '1610': { type: 'include', sets: [6, 9, 33] }, // yangyang: xuanling
   '1212': { type: 'include', sets: [2, 9, 18, 20, 35] }, // jingran
+  '1213': { type: 'include', sets: [2, 8, 24, 27, 31, 39] }, // anna
   '1413': { type: 'include', sets: [4, 34] }, // jingran
 }
 

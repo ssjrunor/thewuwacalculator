@@ -123,7 +123,7 @@ const ECHOS_PER_COMBO: u32 = 5u;
 // target/cpu.ts, search/score/evaluate.ts, and compiler/theory.ts. slots 15-17
 // encode top_stat contributions (cr/cd/dmgBonus).
 const BUFFS_PER_ECHO : u32 = __OPT_MAIN_BUFF_LEN__u;
-const SET_SLOTS : u32 = __OPT_SET_SLOT_COUNT__u; // supports set ids 0..38 inclusive
+const SET_SLOTS : u32 = __OPT_SET_SLOT_COUNT__u; // supports set ids 0..40 inclusive
 const SET_CONST_LUT_BUCKETS: u32 = 5u;
 const SET_CONST_LUT_ROW_STRIDE: u32 = 23u;
 
@@ -133,6 +133,7 @@ const SET_RUNTIME_TOGGLE_SET22_P1: u32 = 1u << 1u;
 const SET_RUNTIME_TOGGLE_SET22_P2: u32 = 1u << 2u;
 const SET_RUNTIME_TOGGLE_SET29_FIVE: u32 = 1u << 3u;
 const SET_RUNTIME_TOGGLE_SET33_CHONGMING: u32 = 1u << 4u;
+const SET_RUNTIME_TOGGLE_SET40_VOW: u32 = 1u << 5u;
 const JINGRAN_FORTUNE_SHIFT: u32 = 3u;
 const JINGRAN_FORTUNE_MASK: u32 = 0x3fu;
 const JINGRAN_EVERFLOW_BIT: u32 = 1u << 9u;
@@ -415,6 +416,7 @@ struct EchoBase {
     count22: u32,
     count29: u32,
     count33: u32,
+    count40: u32,
 };
 
 const NO_SET: u32 = 0xffffffffu;
@@ -540,6 +542,7 @@ fn buildEchoBaseFrom(echoIds: array<i32, 5>, extra: array<vec4<f32>, STATS_VEC4S
     out.count22 = setCountOf(out, 22u);
     out.count29 = setCountOf(out, 29u);
     out.count33 = setCountOf(out, 33u);
+    out.count40 = setCountOf(out, 40u);
 
     return out;
 }
@@ -757,15 +760,11 @@ fn buildPreMain(p: Params, s: SetApplied, skillMask: u32, elementId: u32) -> Pre
         pre.finalHpBase  * p.scalingHp +
         pre.finalDefBase * p.scalingDef;
 
-    let resDefAmp =
-        p.resMult *
-        p.defMult *
-        p.dmgAmplify *
-        p.aux0;
+    let resDefAmp = p.resMult * p.defMult * p.dmgAmplify;
 
     pre.resDefAmp = resDefAmp;
     pre.dmgReductionTotal = p.dmgReductionTotal;
-    pre.baseMul = resDefAmp * p.dmgReductionTotal;
+    pre.baseMul = resDefAmp * p.aux0 * p.dmgReductionTotal;
 
     pre.finalERBase = p.baseER + s.er + s.erSetBonus;
 
@@ -814,6 +813,7 @@ fn evalMainPos(
     pre: PreMain,
     count14: u32,
     count33: u32,
+    count40: u32,
     setRuntimeMask: u32,
     mainAtkPRatio: f32,
     mainAtkF: f32,
@@ -835,6 +835,8 @@ fn evalMainPos(
     let set14Enabled = (setRuntimeMask & SET_RUNTIME_TOGGLE_SET14_FIVE) != 0u;
     let s14_er_bonus = 30.0 * f32(u32(set14Enabled && count14 >= 5u && finalER >= 250.0));
     bonus += s14_er_bonus;
+    let vowActive = (setRuntimeMask & SET_RUNTIME_TOGGLE_SET40_VOW) != 0u && count40 >= 5u;
+    bonus += clamp(finalER * 0.1, 0.0, 25.0) * f32(u32(vowActive));
 
     // apply main-echo elemental bonus
     bonus += mainElem;
@@ -849,6 +851,10 @@ fn evalMainPos(
     bonus += mainType1.y * f32((mask >> 7u) & 1u);
     // generic top_stat dmgBonus from the main echo, unconditional
     bonus += mainDmgBns;
+    // match the CPU conversion after adding candidate and main-Echo ER to the base context.
+    if (isChar(pre.charId, 1110.0) && toggleValue(pre.toggles, 0u) == 1.0) {
+        bonus += clamp(finalER - 200.0, 0.0, 60.0) * 0.2;
+    }
 
     var dmgBonus = pre.dmgBonusBase + bonus * INV_100;
     if (isChar(pre.charId, 1212.0)) {
@@ -903,7 +909,21 @@ fn evalMainPos(
     // damage estimate.
     var critRateForDmg = pre.critRateTotal + mainCR * INV_100;
     var critDmgForDmg = pre.critDmgTotal + mainCD * INV_100;
-    let baseMul = pre.resDefAmp * pre.dmgReductionTotal;
+    let archetype = select(u32(pre.archetype), ARCHETYPE, ARCHETYPE != 0xffffu);
+    var baseMul = pre.baseMul;
+    if (isChar(pre.charId, 1513.0) && archetype == ARCHETYPE_DAMAGE) {
+        let excess = clamp(finalER - 100.0, 0.0, 160.0);
+        let liberation = toggleValue(pre.toggles, 0u);
+        let waveChaser = toggleValue(pre.toggles, 1u);
+        let heartforge = f32((bitcast<u32>(pre.toggles) >> 2u) & 3u);
+        let ambush = toggleValue(pre.toggles, 4u);
+        let sequence = decodeSequence(params);
+        finalAtk += pre.baseAtk * excess * heartforge * 0.125 * INV_100;
+        critRateForDmg += excess * (liberation + waveChaser) * 0.5 * INV_100;
+        critDmgForDmg += excess * (ambush * 0.25 + liberation * select(0.0, 3.125, sequence >= 6.0)) * INV_100;
+        let skillFinalDmg = excess * (liberation * 0.75 + waveChaser * 0.25) * INV_100;
+        baseMul = pre.resDefAmp * (pre.aux0 + skillFinalDmg) * pre.dmgReductionTotal;
+    }
 
     // 1505 team crit from shorekeeper's own er
     if (isChar(pre.charId, 1505.0)) {
@@ -941,7 +961,6 @@ fn evalMainPos(
         finalAtk * pre.scalingAtk +
         finalER * pre.scalingER;
 
-    let archetype = select(u32(pre.archetype), ARCHETYPE, ARCHETYPE != 0xffffu);
     var avg: f32 = 0.0;
     // limits check the displayed crit, conditional bonuses included
     var constraintCritRate = critRateForDmg;
@@ -1018,6 +1037,7 @@ fn evalMainEcho(pre: PreMain, base: EchoBase, setRuntimeMask: u32, mainId: u32) 
         pre,
         base.count14,
         base.count33,
+        base.count40,
         setRuntimeMask,
         mainEchoBuffs[b + __OPT_MAIN_BUFF_atkPercent__u] / 100.0,
         mainEchoBuffs[b + __OPT_MAIN_BUFF_atkFlat__u],

@@ -9,6 +9,7 @@ import { evalSuggChsW, getSuggestionScoringDiagnostics, retainSuggestionScores, 
 import { countNeutralSetCandidates, iterateNeutralSetCandidates } from './setPlan/suggest'
 import { SUGGESTION_WORKERS } from './config'
 import { exportRotationCandidateCompilation, type RotationCandidateCompilation } from '@/engine/rotation/candidateScorer'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 
 export interface CandidateBatchRequest {
   mode?: GameDataMode
@@ -98,7 +99,11 @@ export async function precomputeNeutralSetScores(
             }
             resolve(event.data)
           }
-          worker.onerror = (event) => { event.preventDefault(); reject(new Error(event.message || 'Candidate worker failed')) }
+          worker.onerror = (event) => {
+            event.preventDefault()
+            if (!event.message) void checkStaleBuild()
+            reject(new Error(event.message || 'Candidate worker failed'))
+          }
           worker.onmessageerror = () => reject(new Error('Candidate worker response could not be decoded'))
           worker.postMessage({ ...scope, candidates: batch,
             ...(bootstrap ? { context: prepared.context, compiledRotation } : {}),

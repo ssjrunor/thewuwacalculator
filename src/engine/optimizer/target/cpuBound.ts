@@ -14,7 +14,7 @@ import { newSetRows, SET_ROW_FLOATS } from '@/engine/optimizer/gpu/targetBound.t
 // most free slots a prefix may leave to the bound
 const MAX_FREE = 3
 // sets whose runtime-gated bonuses read piece counts beyond the lut rows
-const GATED_SETS = [14, 22, 29, 33]
+const GATED_SETS = [14, 22, 29, 33, 40]
 // absorbs f32 stat rows summed in a different order than the real combo
 const MARGIN = 1.0001
 

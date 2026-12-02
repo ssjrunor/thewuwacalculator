@@ -33,17 +33,17 @@ export const STATUS_DATA = {
   ],
   notes: [
     'hello my pookie wookiesss~! (∩˃o˂∩)♡',
-    'updated lily\'s effects for 3.8 release and added missing assets',
+    'updated the app\'s beta game data with 4.0.0\'s beta data. tongue twister?',
   ],
   // consumers join these status records with live catalog counts by key.
   coverage: [
-    { key: 'resonators', title: 'Resonators', status: 'ok', note: '' },
-    { key: 'weapons',    title: 'Weapons',    status: 'ok', note: '' },
-    { key: 'echoes',     title: 'Echoes',     status: 'ok', note: '' },
-    { key: 'enemies',    title: 'Enemies',    status: 'ok', note: '' },
+    { key: 'resonators', title: 'Resonators', status: 'ok', note: 'some missing assets' },
+    { key: 'weapons',    title: 'Weapons',    status: 'ok', note: 'some missing assets' },
+    { key: 'echoes',     title: 'Echoes',     status: 'ok', note: 'some missing assets' },
+    { key: 'enemies',    title: 'Enemies',    status: 'ok', note: 'some missing assets' },
   ] as CoverageDomain[],
   recentChanges: [
-    '3.8 release update + game assets..',
+    '4.0 beta update...',
   ],
 
   knownIssues: [] as string[]

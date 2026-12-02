@@ -1,16 +1,15 @@
 /*
   Author: Runor Ewhro
   description: removes retired sonata setter changes from saved and imported
-               rotations, since calculated sonata magnitudes have no editable
-               setter.
+               rotations. calculated sonata magnitudes have no editable setter.
 */
 
 // the manual Pact of Neonlight Leap Off-Tune bonus input; the value is now calculated
 const RETIRED_PACT_INPUT = 'runtime.state.controls.echoSet:24:bonus:neonlightLeapOffTune'
 
-/** removes the retired Pact input from every `changes` list at hydration and import, keeping activation, routing,
- *  other changes, node ids and nested bodies; condition nodes left with no changes are removed, and other nodes lose
- *  the empty list. */
+/** removes the retired Pact input from every `changes` list at hydration and import.
+ *  activation, routing, other changes, node ids and nested bodies are kept.
+ *  a condition node left with no changes is removed; other nodes lose the empty list. */
 export function removeRetiredSonataSetters<T>(value: T): T {
   const visit = (item: unknown): unknown => {
     if (Array.isArray(item)) return item.map(visit).filter(child => child !== undefined)

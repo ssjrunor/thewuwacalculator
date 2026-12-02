@@ -3,6 +3,8 @@
   description: matches lazy worker requests with replies and manages pending work, errors, and idle teardown.
 */
 
+import { staleBuildError } from '@/shared/lib/staleBuild'
+
 export class WorkerChannel<Request extends { id: number }, Response extends { id: number }> {
   private readonly options: {
     createWorker: () => Worker
@@ -55,11 +57,17 @@ export class WorkerChannel<Request extends { id: number }, Response extends { id
 
   /** termination rejects every request because no further reply can arrive. */
   dispose(reason: Error): void {
+    for (const pending of this.detach()) pending.reject(reason)
+  }
+
+  // drop the worker and hand back its requests, so new work starts a fresh worker.
+  private detach() {
     this.clearIdleTimer()
     this.worker?.terminate()
     this.worker = null
-    for (const pending of this.pending.values()) pending.reject(reason)
+    const pending = [...this.pending.values()]
     this.pending.clear()
+    return pending
   }
 
   private ensureWorker(): Worker {
@@ -79,7 +87,16 @@ export class WorkerChannel<Request extends { id: number }, Response extends { id
     }
     worker.onerror = (event) => {
       if (this.worker !== worker) return
-      this.dispose(new Error(event.message || this.options.errorMessage))
+      if (event.message) {
+        this.dispose(new Error(event.message))
+        return
+      }
+      // a script that never loaded reports no message. after a deploy that is
+      // the old worker file gone, so say the app updated instead of crashed.
+      const pending = this.detach()
+      void staleBuildError(this.options.errorMessage).then((error) => {
+        for (const request of pending) request.reject(error)
+      })
     }
     this.worker = worker
     return worker

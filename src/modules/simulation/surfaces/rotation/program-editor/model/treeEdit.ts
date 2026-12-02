@@ -1053,7 +1053,9 @@ export function attachFeature(
 ): EditorSection[] {
   return updateStep(sections, parentId, (step) => ({
     ...step,
-    attached: [...(step.attached ?? []), child],
+    attached: [...(step.attached ?? []), step.kindLabel === 'tuneBreak'
+      ? { ...child, automaticTuneResponse: false }
+      : child],
     attachedEdited: true,
   }))
 }

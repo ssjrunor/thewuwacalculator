@@ -14,12 +14,12 @@ import { activeOtherTargetGroups } from '@/engine/effects/activeOtherTargets.ts'
 import { listRtSrcRef } from '@/engine/services/runtimeSourceService.ts'
 
 /*
-  collect cleanup sources for the visible members:
-  - available: each member, its weapon, echoes and echo sets, shared team states,
-    and both enemy identities
-  - recipient sensitive: `state.controls.*` paths of effects targeting the active
-    other member, keyed as member NUL runtime path
-  a weapon id of '0' means no weapon is equipped
+  collect cleanup sources for the visible members.
+  - available: each member, its weapon, echoes and echo sets, shared team
+    states, and both enemy identities
+  - recipient sensitive: `state.controls.*` paths of effects that target the
+    active other member, keyed as member NUL runtime path
+  a weapon id of '0' means no weapon is equipped.
 */
 export function rotationCleanupSources(members: readonly RotationMember[], enemyId: string): CleanupSourceContext & { availableSources: ReadonlySet<string> } {
   const availableSources = new Set<string>()

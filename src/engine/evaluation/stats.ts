@@ -375,7 +375,7 @@ const INVARIANT_SKILL_TYPES: SkillTypeKey[] = [
   'all', 'basicAtk', 'heavyAtk', 'resonanceSkill', 'resonanceLiberation',
   'introSkill', 'outroSkill', 'echoSkill', 'coord',
   'spectroFrazzle', 'aeroErosion', 'fusionBurst', 'havocBane', 'glacioChafe', 'electroFlare',
-  'healing', 'shield', 'tuneRupture', 'hack',
+  'healing', 'shield', 'tuneRupture', 'hack', 'tuneConcord',
 ]
 const TABLE_SKILL_DMG_TYPES = new Set<SkillTypeKey>([
   'basicAtk',

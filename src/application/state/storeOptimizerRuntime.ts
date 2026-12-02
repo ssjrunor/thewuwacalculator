@@ -20,6 +20,7 @@ import {
   GPU_THEORY_JOB,
 } from '@/engine/optimizer/config/constants'
 import { errorOpt, logOptimizer } from '@/engine/optimizer/config/log.ts'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 
 /** manages the store's compile worker and invalidates stale optimizer requests. */
 export class OptimizerCompileSession {
@@ -87,7 +88,10 @@ export class OptimizerCompileSession {
         }
         resolve(message as Extract<OptCompOutMs, { type: T }>)
       }
-      const handleError = (event: ErrorEvent) => fail(new Error(event.message || 'Optimizer compile worker failed unexpectedly'))
+      const handleError = (event: ErrorEvent) => {
+        if (!event.message) void checkStaleBuild()
+        fail(new Error(event.message || 'Optimizer compile worker failed unexpectedly'))
+      }
       worker.addEventListener('message', onMsg)
       worker.addEventListener('error', handleError)
       pending.add(fail)

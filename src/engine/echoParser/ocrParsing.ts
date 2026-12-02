@@ -73,12 +73,12 @@ import type { ImageRegion } from '@/engine/echoParser/imageMatching'
 import { costForMain } from '@/engine/echoParser/echoBuilder'
 import {
   JA_LABEL_CHARS,
-  jaLabel,
+  jaLabelFit,
   namesMain,
   namesSubstat,
   readSubstat,
   ZH_HANT_LABEL_CHARS,
-  zhHantLabel,
+  zhHantLabelFit,
 } from '@/engine/echoParser/statReading'
 import type { AttributeKey } from '@/domain/entities/stats'
 
@@ -172,7 +172,7 @@ interface CardScript { lang: 'zh' | 'ja'; worker: Tesseract.Worker }
 
 const SCRIPT_MODEL = { zh: 'chi_tra', ja: 'jpn' } as const
 const SCRIPT_LABEL_CHARS = { zh: ZH_HANT_LABEL_CHARS, ja: JA_LABEL_CHARS }
-const SCRIPT_LABEL = { zh: zhHantLabel, ja: jaLabel }
+const SCRIPT_LABEL = { zh: zhHantLabelFit, ja: jaLabelFit }
 
 interface SlotLane { worker: Tesseract.Worker; script: CardScript | null }
 
@@ -624,13 +624,18 @@ const ZH_HANT_PASSES = [
 async function readScriptLabel(script: CardScript, canvas: HTMLCanvasElement, region: ImageRegion,
   substat = false): Promise<string> {
   const label = inkColumns(canvas, region)
+  // a read that lost or gained one character names its label; one that swapped a character ("放撃ダメージアップ" for
+  // "通常攻撃ダメージアップ" fits "重撃ダメージアップ" by a swap) waits for a second pass to agree or a closer read
+  const swapped: string[] = []
   for (const pass of ZH_HANT_PASSES) {
     await script.worker.setParameters({ tessedit_pageseg_mode: pass.psm as Tesseract.PSM })
     const read = await extractText(canvas, script.worker, label, pass.scale, pass.cleanup).catch(() => '')
-    const named = SCRIPT_LABEL[script.lang](read, substat)
-    if (named) return named
+    const fit = SCRIPT_LABEL[script.lang](read, substat)
+    if (!fit) continue
+    if (fit.cost <= 1 || swapped.includes(fit.label)) return fit.label
+    swapped.push(fit.label)
   }
-  return ''
+  return swapped[0] ?? ''
 }
 
 function hueOf(r: number, g: number, b: number): number {

@@ -62,6 +62,7 @@ export interface SkillRecord {
   readonly energyRegenCell: number
   readonly flatDmgCell: number
   readonly finalDmgCell: number
+  readonly skillFinalDmg: number
 
   /** immunity is a bit test once the names are indices. */
   readonly attributeBit: number
@@ -165,6 +166,7 @@ function buildSkillRecord(skill: SkillDef): SkillRecord {
     energyRegenCell: finalTopCell('energyRegen'),
     flatDmgCell: finalTopCell('flatDmg'),
     finalDmgCell: finalTopCell('finalDmg'),
+    skillFinalDmg: skill.skillFinalDmg ?? 0,
     attributeBit: attributeIndex >= 0 ? 1 << attributeIndex : 0,
     skillTypeMask: skillTypeMaskOf(skill.skillType),
     negativeBit: negativeIndex >= 0 ? 1 << negativeIndex : 0,

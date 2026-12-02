@@ -56,6 +56,7 @@ import {
   FINAL_TOP_OFFSET,
   POOL_TOP_OFFSET,
   NUMERIC_BASE_KEYS,
+  NUMERIC_SKILL_TYPES,
   unpackBuffPool,
   unpackFinalStats,
 } from '@/engine/rotation/numericLayout.ts'
@@ -634,7 +635,7 @@ function expandOperation(operation: EffectOp): Array<{ destination: number; valu
     const scope = operation.scope
     if (scope.target === 'all') return [{ immunity: [1, 0, 0, 0] }]
     const attrs: readonly string[] = ['aero', 'glacio', 'spectro', 'fusion', 'electro', 'havoc', 'physical']
-    const skills: readonly string[] = ['all', 'basicAtk', 'heavyAtk', 'resonanceSkill', 'resonanceLiberation', 'introSkill', 'outroSkill', 'echoSkill', 'coord', 'spectroFrazzle', 'aeroErosion', 'fusionBurst', 'havocBane', 'glacioChafe', 'electroFlare', 'healing', 'shield', 'tuneRupture', 'hack']
+    const skills: readonly string[] = NUMERIC_SKILL_TYPES
     const negatives: readonly string[] = ['spectroFrazzle', 'aeroErosion', 'fusionBurst', 'havocBane', 'glacioChafe', 'electroFlare']
     const keys = scope.keys
     const mask = (list: readonly string[]) => keys.reduce((bits, key) => bits | (1 << Math.max(0, list.indexOf(key))), 0)
@@ -704,7 +705,7 @@ const skillModFields: readonly (keyof ModBuff)[] = [
   'resShred', 'resIgnore', 'dmgBonus', 'amplify', 'defIgnore', 'defShred', 'dmgVuln', 'critRate', 'critDmg',
 ]
 const skillScalarFields = [
-  'fixedDmg', 'offTune', 'directOffTune', 'skillHealingBonus', 'skillShieldBonus', 'tuneRuptureCritRate',
+  'fixedDmg', 'offTune', 'directOffTune', 'skillFinalDmg', 'skillHealingBonus', 'skillShieldBonus', 'tuneRuptureCritRate',
   'tuneRuptureCritDmg', 'negativeEffectCritRate', 'negativeEffectCritDmg',
 ] as const
 
@@ -1221,6 +1222,9 @@ function compileProgram(input: NumericTeamInput): NumericTeamProgram {
     'state.manualBuffs.quick.def.percent', 'state.manualBuffs.quick.def.flat',
     'state.manualBuffs.quick.critRate', 'state.manualBuffs.quick.critDmg',
     'state.manualBuffs.quick.energyRegen', 'state.manualBuffs.quick.healingBonus',
+    // enemy status writes mirror into each resonator's combat state. keep every
+    // status registered in the numeric plane so rotation writes are visible to
+    // negative-effect damage and kit formulas during the same program run.
     'state.combat.spectroFrazzle', 'state.combat.aeroErosion',
     'state.combat.fusionBurst', 'state.combat.havocBane',
     'state.combat.glacioChafe', 'state.combat.electroFlare',
@@ -2115,7 +2119,7 @@ export function materializeNumericLane(state: NumericTeamState, lane: number): {
   const immunities: ImmunitySet = {
     all: Boolean(state.immunityAll[lane]),
     elements: bitKeys(state.immunityElements[lane] ?? 0, ['aero', 'glacio', 'spectro', 'fusion', 'electro', 'havoc', 'physical'] as const),
-    skillTypes: bitKeys(state.immunitySkillTypes[lane] ?? 0, ['all', 'basicAtk', 'heavyAtk', 'resonanceSkill', 'resonanceLiberation', 'introSkill', 'outroSkill', 'echoSkill', 'coord', 'spectroFrazzle', 'aeroErosion', 'fusionBurst', 'havocBane', 'glacioChafe', 'electroFlare', 'healing', 'shield', 'tuneRupture', 'hack'] as const),
+    skillTypes: bitKeys(state.immunitySkillTypes[lane] ?? 0, NUMERIC_SKILL_TYPES),
     negativeEffects: bitKeys(state.immunityNegative[lane] ?? 0, ['spectroFrazzle', 'aeroErosion', 'fusionBurst', 'havocBane', 'glacioChafe', 'electroFlare'] as const),
   }
   const poolOffset = lane * NUMERIC_POOL_CELL_COUNT

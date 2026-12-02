@@ -9,6 +9,7 @@ import type { EchoInstance } from '@/domain/entities/runtime'
 import { getEchoById } from '@/data/catalog/echoCatalogService'
 import { getWeight, getWeightObj, getWeightSetKey } from '@/data/scoring/charStatWeights'
 import {ECHO_MAIN_STATS, SUBSTAT_RANGES} from "@/data/gameData/catalog/echoStats.ts";
+import { erScoreMode } from '@/engine/evaluation/energyRegenPolicy'
 
 // ideal main/sub values used as the reference point for score normalization
 const dlSubScrMap: Record<string, number> = {
@@ -55,9 +56,15 @@ const FLAT_TO_PERCENT: Record<string, string> = {
   defFlat: 'defPercent',
 }
 
-// utility rolls satisfy build requirements and are excluded from echo quality.
-// exclude them from earned points and the matching maximum.
-const UTILITY_SCORE_STATS = new Set(['energyRegen', 'healingBonus'])
+// utility rolls satisfy build requirements and are excluded from echo quality:
+// they are left out of earned points and the matching maximum. healing bonus is
+// always utility. energy regen follows the resonator's policy: a damage kit
+// scores it like any stat, and a dead kit keeps its slot in the maximum while
+// its zero weight earns nothing.
+function isUtilityStat(charId: string, key: string): boolean {
+  if (key === 'energyRegen') return erScoreMode(charId) === 'utility'
+  return key === 'healingBonus'
+}
 
 // character weight tables are immutable for the lifetime of a loaded catalog.
 // cache the normalized ceiling because inventory, parser, and simulation rows
@@ -290,7 +297,7 @@ function getSubstatScoreScale(charId: string): number {
 
   const referenceScore = SUBSTAT_RANGES.critDmg?.max ?? 0
   const maxContribution = Object.entries(getWeightObj(charId))
-      .filter(([key]) => key in SUBSTAT_RANGES && !UTILITY_SCORE_STATS.has(key))
+      .filter(([key]) => key in SUBSTAT_RANGES && !isUtilityStat(charId, key))
       .reduce((maximum, [key, weight]) => {
         const maxValue = SUBSTAT_RANGES[key]?.max ?? 0
         const contribution = resScrVl(key, true, 0) * maxValue * weight
@@ -302,6 +309,35 @@ function getSubstatScoreScale(charId: string): number {
 
   substatScoreScaleCache.set(cacheKey, scale)
   return scale
+}
+
+// before a reference exists, a generated weight below this floor marks a stat
+// the resonator barely uses (lucilla's resonance skill sits at 0.12).
+const RELEVANT_WEIGHT_FLOOR = 0.2
+
+// the stats that earn echo score for this resonator. with an active reference
+// these are its selected substats and main stats, so a highlighted stat is one
+// that earns points. utility stats the resonator wants stay relevant.
+export function getRelevantStatKeys(charId: string): Set<string> {
+  const weights = getWeightObj(charId)
+  const keys = new Set(Object.entries(weights).flatMap(([key, weight]) => (
+    weight > 0 && isUtilityStat(charId, key) ? [key] : []
+  )))
+  const profile = activeMainStatProfile(charId)
+  if (profile?.idealSubstatCounts) {
+    for (const [key, count] of Object.entries(profile.idealSubstatCounts)) {
+      if (count > 0) keys.add(key)
+    }
+    for (const mains of Object.values(profile.bestByCost)) {
+      for (const key of mains) keys.add(key)
+    }
+    return keys
+  }
+
+  for (const [key, weight] of Object.entries(weights)) {
+    if (weight >= RELEVANT_WEIGHT_FLOOR) keys.add(key)
+  }
+  return keys
 }
 
 export interface EchoScrRslt {
@@ -325,7 +361,7 @@ export function getEchoScrs(charId: string, echo: EchoInstance | null): EchoScrR
   // score the primary main stat only
   // the secondary stat is fixed by cost and is not treated as the build-defining roll
   const primaryKey = echo.mainStats.primary.key
-  if (!primaryKey.endsWith('Flat') && !UTILITY_SCORE_STATS.has(primaryKey)) {
+  if (!primaryKey.endsWith('Flat') && !isUtilityStat(charId, primaryKey)) {
     const scoreValue = resScrVl(primaryKey, false, cost)
     const weight = getMainWeight(charId, primaryKey, cost)
     mainScore += scoreValue * echo.mainStats.primary.value * weight
@@ -333,7 +369,7 @@ export function getEchoScrs(charId: string, echo: EchoInstance | null): EchoScrR
 
   // score each substat using its normalized value and character weight
   for (const [key, value] of Object.entries(echo.substats)) {
-    if (Number.isNaN(value) || UTILITY_SCORE_STATS.has(key)) {
+    if (Number.isNaN(value) || isUtilityStat(charId, key)) {
       continue
     }
 
@@ -353,26 +389,26 @@ export function getEchoScrs(charId: string, echo: EchoInstance | null): EchoScrR
   }
 }
 
-function utilitySubstatSlots(echo: EchoInstance | null | undefined): number {
+function utilitySubstatSlots(charId: string, echo: EchoInstance | null | undefined): number {
   if (!echo) {
     return 0
   }
 
   return Object.entries(echo.substats).filter(([key, value]) => (
-    UTILITY_SCORE_STATS.has(key) && Number.isFinite(value) && value > 0
+    isUtilityStat(charId, key) && Number.isFinite(value) && value > 0
   )).length
 }
 
 // estimate one echo's matching maximum after removing utility stats from both
-// sides of the ratio. a five-sub echo with one er roll is graded against its
-// best four scorable substats.
+// sides of the ratio. for a utility-er kit, a five-sub echo with one er roll is
+// graded against its best four scorable substats.
 export function getMaxEchoSc(
     charId: string,
     echo?: EchoInstance | null,
 ): number {
-  const substatSlots = Math.max(0, 5 - utilitySubstatSlots(echo))
+  const substatSlots = Math.max(0, 5 - utilitySubstatSlots(charId, echo))
   const includeMainStat = !echo
-    || !UTILITY_SCORE_STATS.has(echo.mainStats.primary.key)
+    || !isUtilityStat(charId, echo.mainStats.primary.key)
   const cacheKey = [
     getWeightSetKey(),
     charId,
@@ -389,7 +425,7 @@ export function getMaxEchoSc(
 
   const scored = Object.entries(weights)
       // only substats that can actually roll on echoes matter here
-      .filter(([key]) => key in SUBSTAT_RANGES && !UTILITY_SCORE_STATS.has(key))
+      .filter(([key]) => key in SUBSTAT_RANGES && !isUtilityStat(charId, key))
       .map(([key, weight]) => {
         const rawScore = resScrVl(key, true, 0) * weight
         const specMax = SUBSTAT_RANGES[key]?.max ?? 0
@@ -479,7 +515,7 @@ function scoreEchoLoadoutReference(
     const echo = echoes[index]
     if (!echo) continue
     const key = echo.mainStats.primary.key
-    if (UTILITY_SCORE_STATS.has(key)) continue
+    if (isUtilityStat(charId, key)) continue
     const cost = getEchoById(echo.id)?.cost ?? 1
     const targetCount = mainTargets[cost]?.[key] ?? 0
     const weight = fullMainIndices.has(index)
@@ -497,7 +533,7 @@ function scoreEchoLoadoutReference(
   // won a tie, and extra over-cap value cannot increase the loadout score.
   for (const [key, count] of Object.entries(idealSubstats)) {
     const maxValue = SUBSTAT_RANGES[key]?.max ?? 0
-    if (count <= 0 || maxValue <= 0 || UTILITY_SCORE_STATS.has(key)) continue
+    if (count <= 0 || maxValue <= 0 || isUtilityStat(charId, key)) continue
 
     const targetValue = Math.max(
       Number.EPSILON,
@@ -549,8 +585,8 @@ function scoreEchoLoadoutReference(
       return null
     }
 
-    const includeMain = !UTILITY_SCORE_STATS.has(echo.mainStats.primary.key)
-    const subSlots = Math.max(0, 5 - utilitySubstatSlots(echo))
+    const includeMain = !isUtilityStat(charId, echo.mainStats.primary.key)
+    const subSlots = Math.max(0, 5 - utilitySubstatSlots(charId, echo))
     const echoMax = (includeMain ? REFERENCE_MAIN_SCORE : 0)
       + (subSlots * referenceSubstatScore())
     const echoScore = Math.min(echoMax, earned[index].main + earned[index].sub)

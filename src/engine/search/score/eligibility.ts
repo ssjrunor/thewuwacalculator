@@ -11,6 +11,7 @@ const OPT_DMG_RCHT = new Set<SkillArch>([
   'skillDamage',
   'tuneRupture',
   'hack',
+  'tuneConcord',
   'spectroFrazzle',
   'aeroErosion',
   'fusionBurst',

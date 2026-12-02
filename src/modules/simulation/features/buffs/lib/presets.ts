@@ -111,6 +111,7 @@ const ALL_SKILL_TYPE_KEYS: SkillTypeKey[] = [
   'shield',
   'tuneRupture',
   'hack',
+  'tuneConcord',
 ]
 
 function isPresetSource(source: DataSrcRef): source is DataSrcRef & { type: BuffPresetSourceKind } {

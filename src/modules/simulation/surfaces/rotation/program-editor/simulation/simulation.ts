@@ -41,6 +41,7 @@ import {
 import { orderStoredRotationProgram } from '@/engine/rotation/programOrder.ts'
 import { collectResonatorIds } from '@/application/persistence/resonatorScope.ts'
 import { ensureResonatorData, getGameDataMode, holdResonatorData } from '@/data/gameData'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 
 function editedRotationSections(
   runtime: ResRuntime | null | undefined,
@@ -365,7 +366,8 @@ function executeSavedRotationJob(
       }
       scheduleSavedWorkerRelease()
     }
-    savedWorker.onerror = () => {
+    savedWorker.onerror = (event) => {
+      if (!event.message) void checkStaleBuild()
       const pending = [...savedWorkerPending.values()]
       savedWorkerPending.clear()
       savedWorkerQueue = []

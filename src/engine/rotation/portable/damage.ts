@@ -43,7 +43,7 @@ export function lowerSkill(team: PortableTeam, lane: number, definition: SkillDe
     definition, hits: definition.hits.map((hit) => ({ count: hit.count, multiplier: ir.constant(hit.multiplier) })),
     multiplier: ir.constant(definition.multiplier), flat: ir.constant(definition.flat),
     buffs: Object.fromEntries(Object.entries(definition.skillBuffs ?? {}).map(([key, value]) => [key, ir.constant(value!)])),
-    scalars: Object.fromEntries(['fixedDmg', 'offTune', 'directOffTune', 'skillHealingBonus', 'skillShieldBonus', 'tuneRuptureCritRate', 'tuneRuptureCritDmg', 'negativeEffectCritRate', 'negativeEffectCritDmg', 'fixedMv'].map((key) => [key, ir.constant((definition as unknown as Record<string, number>)[key] ?? 0)])),
+    scalars: Object.fromEntries(['fixedDmg', 'offTune', 'directOffTune', 'skillFinalDmg', 'skillHealingBonus', 'skillShieldBonus', 'tuneRuptureCritRate', 'tuneRuptureCritDmg', 'negativeEffectCritRate', 'negativeEffectCritDmg', 'fixedMv'].map((key) => [key, ir.constant((definition as unknown as Record<string, number>)[key] ?? 0)])),
   }
   const scalarWrites = new Map<string, Scalar>()
   const sumHits = () => ir.sum(skill.hits.map((hit) => ir.mul(hit.multiplier, ir.constant(hit.count))))
@@ -151,26 +151,32 @@ export function lowerDamage(
       isNoEnemy(enemy) ? ir.one : resistance(ir.sub(ir.sub(c(res), layer('resShred')), layer('resIgnore'))),
       defense(ir.add(top('defIgnore'), layer('defIgnore')), ir.add(top('defShred'), layer('defShred'))),
       percent(ir.add(top('dmgVuln'), layer('dmgVuln'))), percent(ir.add(top('dmgBonus'), layer('dmgBonus'))),
-      percent(ir.add(top('amplify'), layer('amplify'))), percent(top('finalDmg')),
+      percent(ir.add(top('amplify'), layer('amplify'))), percent(ir.add(top('finalDmg'), scalar('skillFinalDmg'))),
     ])
     const rate = ir.div(ir.add(top('critRate'), layer('critRate')), c(100)), critDamage = ir.div(ir.add(top('critDmg'), layer('critDmg')), c(100))
     result = hitSum((hit) => average(ir.mul(ir.add(ir.mul(ir.mul(basePower, hit.multiplier), multiplier), ir.add(top('flatDmg'), skill.flat)), total), rate, critDamage))
     const totalScale = hitSum((hit) => ir.mul(hit.multiplier, multiplier), ir.one)
     const fixed = hitSum((hit) => ir.select(ir.operation(ScalarOp.lt, ir.zero, totalScale), ir.div(ir.mul(ir.max(ir.one, scalar('fixedDmg')), ir.mul(hit.multiplier, multiplier)), totalScale), ir.max(ir.one, scalar('fixedDmg'))), ir.one)
     result = ir.select(ir.operation(ScalarOp.lt, ir.zero, scalar('fixedDmg')), fixed, res === 100 ? ir.zero : result)
-  } else if (definition.archetype === 'tuneRupture' || definition.archetype === 'hack') {
-    const kind = definition.archetype, res = getEnemyRes(enemy, definition.element)
-    if (res === 100) return ir.zero
-    // same damage rules, separate buff identities; general amplification is excluded.
+  } else if (definition.archetype === 'tuneRupture' || definition.archetype === 'hack' || definition.archetype === 'tuneConcord') {
+    const kind = definition.archetype
+    const concord = kind === 'tuneConcord'
+    const res = getEnemyRes(enemy, definition.element)
+    if (!concord && res === 100) return ir.zero
     const perHit = ir.product([
-      resistance(ir.sub(ir.sub(c(res), layer('resShred')), layer('resIgnore'))),
-      defense(ir.add(top('defIgnore'), layer('defIgnore')), ir.add(top('defShred'), layer('defShred')), false),
+      concord ? ir.one : resistance(ir.sub(ir.sub(c(res), layer('resShred')), layer('resIgnore'))),
+      concord ? ir.one : defense(ir.add(top('defIgnore'), layer('defIgnore')), ir.add(top('defShred'), layer('defShred')), false),
       percent(ir.add(top('dmgVuln'), layer('dmgVuln'))), c(getEnemyMaxOffTune(enemy.class)),
-      percent(type(kind, 'dmgBonus')),
+      concord ? ir.one : percent(type(kind, 'dmgBonus')),
       percent(top('tuneBreakBoost')), percent(top('finalDmg')),
     ])
-    const tuneLevel = knownLevel === undefined ? ir.table(ir.clamp(ir.operation(ScalarOp.round, level), 1, 90), Array.from({ length: 91 }, (_, index) => getTuneLevel(index))) : c(getTuneLevel(knownLevel))
-    result = hitSum((hit) => average(ir.product([hit.multiplier, multiplier, tuneLevel, perHit]), kind === 'tuneRupture' ? scalar('tuneRuptureCritRate') : ir.zero, kind === 'tuneRupture' ? scalar('tuneRuptureCritDmg') : ir.one), skill.scalars.tuneRuptureScale ?? c(definition.tuneRuptureScale ?? 16))
+    const tuneLevel = knownLevel === undefined
+      ? ir.table(ir.clamp(ir.operation(ScalarOp.round, level), 1, 90), Array.from({ length: 91 }, (_, index) => getTuneLevel(index)))
+      : c(getTuneLevel(knownLevel))
+    const fallback = concord ? skill.multiplier : skill.scalars.tuneRuptureScale ?? c(definition.tuneRuptureScale ?? 16)
+    const rate = kind === 'tuneRupture' ? scalar('tuneRuptureCritRate') : ir.zero
+    const critDamage = kind === 'tuneRupture' ? scalar('tuneRuptureCritDmg') : ir.one
+    result = hitSum((hit) => average(ir.product([hit.multiplier, multiplier, tuneLevel, perHit]), rate, critDamage), fallback)
   } else {
     const kind = definition.archetype as NegFfctArch
     const element = NEG_EFFECT_ELEM[kind]

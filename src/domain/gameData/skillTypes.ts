@@ -26,6 +26,7 @@ export const skllTypeDspl: Record<string, { icon?: string; label: string, short?
   healing: { icon: '/assets/game/stats/icons/healing.png', label: 'Healing' },
   shield: { label: 'Shield' },
   tuneRupture: { label: 'Tune Rupture' },
+  tuneConcord: { label: 'Tune Concord' },
   hack: { label: 'Hack' },
 }
 

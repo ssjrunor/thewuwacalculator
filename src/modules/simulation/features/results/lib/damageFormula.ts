@@ -9,12 +9,15 @@ import { ATTR_ENEMY_RES, isNoEnemy } from '@/domain/entities/appState.ts'
 import { getNegEffectDef } from '@/engine/gameData/negativeEffects.ts'
 import type { CombatState } from '@/domain/entities/runtime.ts'
 import type { FinalStats, NegEffectKey, SkillDef, SkillTypeKey } from '@/domain/entities/stats.ts'
+import { isSkillImmune } from '@/engine/formulas/immunity.ts'
 import { getNegBase as cmptNegFfctB } from '@/engine/formulas/negativeEffects.ts'
 import {
   calcBasePower,
   defenseReduction,
   enemyDefenseBase,
+  gatherPools,
   getEnemyRes,
+  layerModifier,
   makeSkillBuffs,
   resistMult,
   resolveDamageFactors,
@@ -385,7 +388,10 @@ function modParts(finalStats: FinalStats, skill: SkillDef, shared: ShrdDmgCtx) {
     dmgBonus: spread((source) => source.dmgBonus, finalStats.dmgBonus),
     amp: spread((source) => source.amplify, finalStats.amplify),
     vuln: spread((source) => source.dmgVuln, finalStats.dmgVuln),
-    finalDmg: [{ label: 'Global', value: finalStats.finalDmg }],
+    finalDmg: [
+      { label: 'Global', value: finalStats.finalDmg },
+      { label: 'Skill', value: skill.skillFinalDmg ?? 0 },
+    ],
     critRate: spread((source) => source.critRate, finalStats.critRate, 'Base'),
     critDmg: spread((source) => source.critDmg, finalStats.critDmg, 'Base'),
   }
@@ -398,7 +404,7 @@ function commonLines(finalStats: FinalStats, skill: SkillDef, shared: ShrdDmgCtx
     `mod.dmgBonus = ${fmtPct(shared.dmgBonusPrcn)} = ${fmtSrcDdnd(parts.dmgBonus)}`,
     `mod.amp = ${fmtPct(shared.ampPrcn)} = ${fmtSrcDdnd(parts.amp)}`,
     `mod.vuln = ${fmtPct(shared.dmgVulnPct)} = ${fmtSrcDdnd(parts.vuln)}`,
-    `mod.finalDmg = ${fmtPct(shared.finalDmgPct)} = Global ${fmtPct(finalStats.finalDmg)}`,
+    `mod.finalDmg = ${fmtPct(shared.finalDmgPct)} = ${fmtSrcDdnd(parts.finalDmg)}`,
     `crit.rate = ${fmtPct(shared.critRatePrcn)} = ${fmtSrcDdnd(parts.critRate)}`,
     `crit.dmg = ${fmtPct(shared.critDmgPrcn)} = ${fmtSrcDdnd(parts.critDmg)}`,
   ]
@@ -699,6 +705,43 @@ function spprBrkd(entry: FeatureResult, finalStats: FinalStats): DmgBreakdown {
     summary: `out.normal = 0\nout.crit = 0`,
     equation: `out.avg = ${fmtInt(entry.avg)} = max(1, ((${fmtNum(baseAbility, 2)} x ${fmtMulPct(skill.multiplier)})${nonZero(skill.flat) ? ` + ${fmtNum(skill.flat, 2)}` : ''}) x ${fmtMulPct(ttlMltp)})`,
     sections,
+  }
+}
+
+function tuneConcordBreakdown(
+  entry: FeatureResult,
+  finalStats: FinalStats,
+  enemy: EnemyProfile,
+  level: number,
+): DmgBreakdown {
+  const { skill } = entry
+  const title = dmgTitle(skill.label)
+  const total = fmtInt(entry.normal)
+  if (isSkillImmune(finalStats.immunities, skill)) {
+    return { title, summary: '', equation: 'out.normal = 0 (target immune)', sections: [], outLabel: title, outValue: total }
+  }
+
+  const levelBase = getTuneLevel(level)
+  const maxOffTune = getEnemyMaxOffTune(enemy.class)
+  const hitScale = sumHitScale(resolveHits(skill, skill.multiplier))
+  const dmgVulnPct = finalStats.dmgVuln + layerModifier(gatherPools(finalStats, skill), (pool) => pool.dmgVuln)
+  return {
+    title,
+    summary: '',
+    equation: `out.normal = ${total} = ${fmtNum(levelBase, 2)} x ${fmtNum(maxOffTune, 2)} x ${fmtPct(hitScale * 100)} x ${fmtPct(100 + finalStats.tbb)} x ${fmtPct(100 + finalStats.finalDmg)} x ${fmtPct(100 + dmgVulnPct)}`,
+    sections: [],
+    outLabel: title,
+    outValue: total,
+    chain: mkChain(
+      { key: 'core.level', label: 'Level base', value: fmtNum(levelBase, 2), amount: levelBase },
+      [
+        { key: 'enemy.maxOffTune', label: 'Enemy max Off-Tune', factor: maxOffTune, value: fmtNum(maxOffTune, 2) },
+        { key: 'core.tuneAmp', label: 'Tune AMP', factor: hitScale, value: fmtPct(hitScale * 100) },
+        { key: 'mod.tuneBoost', label: 'Tune Break Boost', factor: 1 + finalStats.tbb / 100, value: fmtPct(100 + finalStats.tbb) },
+        { key: 'mod.finalDmg', label: 'Final DMG', factor: 1 + finalStats.finalDmg / 100, value: fmtPct(100 + finalStats.finalDmg) },
+        { key: 'mod.vuln', label: 'Vulnerability', factor: 1 + dmgVulnPct / 100, value: fmtPct(100 + dmgVulnPct) },
+      ],
+    ),
   }
 }
 
@@ -1116,6 +1159,8 @@ export function formBrkd(
     case 'healing':
     case 'shield':
       return spprBrkd(entry, finalStats)
+    case 'tuneConcord':
+      return tuneConcordBreakdown(entry, finalStats, enemy, level)
     case 'tuneRupture':
       return tuneBrkd(entry, finalStats, enemy, level)
     case 'hack':

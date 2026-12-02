@@ -50,6 +50,7 @@ const skllTypeKeys: Array<keyof SkillTypeBuffs> = [
   'shield',
   'tuneRupture',
   'hack',
+  'tuneConcord',
 ]
 
 const negFfctKeys: NegEffectKey[] = [

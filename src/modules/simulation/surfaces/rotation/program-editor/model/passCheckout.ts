@@ -63,6 +63,7 @@ function stableNode(node: EditorNode): unknown {
       type: 'step',
       owner: node.owner,
       featureId: node.featureId,
+      automaticTuneResponse: node.automaticTuneResponse,
       multiplier: node.multiplier,
       disabled: node.disabled ?? false,
       gate: node.gate,

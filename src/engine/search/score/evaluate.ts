@@ -117,7 +117,7 @@ export function prepareTargetScoring(
     // set identities remain available for result materialization.
     // only share arithmetic when every value read by the packed scorer agrees.
     const effectKey = memoize ? JSON.stringify([
-      setBonuses, setCounts[14] >= 5, setCounts[33] >= 5,
+      setBonuses, setCounts[14] >= 5, setCounts[33] >= 5, setCounts[40] >= 5,
       Array.from(mainEchoBuffs.subarray(mainIndex * MAIN_BUFF_LEN, (mainIndex + 1) * MAIN_BUFF_LEN)),
     ]) : ''
     const calculateBase = (totals: Float64Array) => {

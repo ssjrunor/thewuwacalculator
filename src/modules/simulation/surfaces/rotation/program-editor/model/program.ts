@@ -208,6 +208,7 @@ export interface EditorStep extends EditorNodeBase {
   tag?: string
   /** the authored feature, so the step can be swapped for a neighbouring one */
   featureId?: string
+  automaticTuneResponse?: boolean
 
   color?: string
   /** semantic category that separates damage from healing and shielding. */
@@ -324,9 +325,10 @@ export interface EditorCondition extends EditorNodeBase {
   /** no-op/dead evidence for individual passes of the nearest loop */
   gateByRun?: ByRun<NodeGate>
   /**
-     * the raw value before this write, present only when the node writes one path and every execution read the same
-     * prior value; cleanup reads it to check whether the write can move past rows that undo it locally.
-     */
+   * the raw value stored before this write. present only when the node writes
+   * one path and every execution read the same prior value. cleanup reads it
+   * to decide whether the write can move past rows that undo it locally.
+   */
   prior?: { value: RuntimeValue }
   /** the same prior value for each pass of the nearest loop */
   priorByRun?: ByRun<{ value: RuntimeValue }>

@@ -1837,9 +1837,10 @@ describe('what the last run leaves a row carrying', () => {
 })
 
 /*
-  reordering a persistent setter past skills that only attach a copy of the state
-  around it. a reorder is valid only when every skill reads the same state, so each
-  case reruns the swept program and compares every skill's damage with the original.
+  reordering a persistent setter past skills that only attach a copy of the
+  state around it. a reorder is valid only when every skill reads the same
+  state as before, so each case reruns the swept program and compares every
+  skill's damage with the original run.
 */
 describe('reordering setters to drop attached copies', () => {
   const BUFF_PATH = 'runtime.state.manualBuffs.quick.atk.percent'

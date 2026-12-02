@@ -107,6 +107,7 @@ import {
 } from '@/modules/simulation/surfaces/optimizer/lib/helpers.ts'
 import { useMenuContributions } from '@/application/context-menu/AppContextMenu'
 import type { MenuContribution } from '@/application/context-menu/menuContributions'
+import { checkStaleBuild } from '@/shared/lib/staleBuild'
 
 interface OptimizerSurfaceMenuContext {
   running: boolean
@@ -871,7 +872,8 @@ export function Optimizer() {
         worker?.terminate()
         worker = null
       }
-      worker.onerror = () => {
+      worker.onerror = (event) => {
+        if (!event.message) void checkStaleBuild()
         worker?.terminate()
         worker = null
       }
@@ -1371,7 +1373,8 @@ export function Optimizer() {
         baselineWorker = null
         launchSearch()
       }
-      baselineWorker.onerror = () => {
+      baselineWorker.onerror = (event) => {
+        if (!event.message) void checkStaleBuild()
         baselineWorker?.terminate()
         baselineWorker = null
         launchSearch()

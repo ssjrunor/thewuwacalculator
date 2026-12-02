@@ -5,6 +5,7 @@
                result materialization.
 */
 
+import { lucielleErBonuses } from '@/engine/search/score/lucielle'
 import { ECHO_STAT, MAIN_BUFF } from '@/engine/search/layout/echoLayout'
 import { lilyExcessEr, lilySupportEr, lilyAromaStacks, LILY_SILVERED_BIT } from '@/engine/search/score/lily'
 import { psssCstrs } from '@/engine/search/score/statConstraints.ts'
@@ -46,7 +47,7 @@ import {
   TOGGLES,
   MAIN_BUFF_LEN,
 } from '@/engine/search/layout/constants.ts'
-import { type applySetVec, SETRTTGLST14, SETRTTGLST33 } from '@/engine/search/encode/sets.ts'
+import { type applySetVec, SETRTTGLST14, SETRTTGLST33, SETRTTGLST40 } from '@/engine/search/encode/sets.ts'
 import {
   calcJingranFireOfLifeMultiplier,
   getJingranFortune,
@@ -56,6 +57,7 @@ import {
   calcConvert,
   calcCritConvert,
   calcErToAtk,
+  calcReflectingShadows,
   calcJingranAtk,
   calcJingranFusion,
   calcShoreCritDmg,
@@ -264,9 +266,12 @@ export function tgtMainDamage(
   const finalER = terms.erBase + mainEchoBuffs[mainBase + MAIN_BUFF.energyRegen]
   const s33AtkBonus = ctx.st33ChongmingOn && setCounts[33] >= 5 ? Math.min(Math.max(0, finalER * 0.1), 25) : 0
   const s14ErBonus = ctx.st14FiveOn && setCounts[14] >= 5 && finalER >= 250 ? 30 : 0
+  const vowForTomorrow = (ctx.setRtMask & SETRTTGLST40) !== 0 && setCounts[40] >= 5
+    ? Math.min(Math.max(0, finalER * 0.1), 25)
+    : 0
 
   // the dmg bonus pool with this main echo's buckets
-  let bonus = terms.bonusBase + s14ErBonus + mainElemBonus(mainEchoBuffs, mainBase, ctx.elementIdx)
+  let bonus = terms.bonusBase + s14ErBonus + vowForTomorrow + mainElemBonus(mainEchoBuffs, mainBase, ctx.elementIdx)
   bonus += mainEchoBuffs[mainBase + MAIN_BUFF.basicAtk] * ((skillMask >>> 0) & 1)
   bonus += mainEchoBuffs[mainBase + MAIN_BUFF.heavyAtk] * ((skillMask >>> 1) & 1)
   bonus += mainEchoBuffs[mainBase + MAIN_BUFF.resonanceSkill] * ((skillMask >>> 2) & 1)
@@ -275,6 +280,7 @@ export function tgtMainDamage(
   bonus += mainEchoBuffs[mainBase + MAIN_BUFF.coord] * ((skillMask >>> 7) & 1)
   // generic dmgBonus from the main echo, regardless of skill type or element
   bonus += mainEchoBuffs[mainBase + MAIN_BUFF.dmgBonus]
+  if (ctx.toggle0) bonus += calcReflectingShadows(ctx.charId, finalER)
 
   const hp = terms.hp
   const dmgBonus = ctx.dmgBonus + (bonus / 100)
@@ -315,6 +321,15 @@ export function tgtMainDamage(
     }
   }
 
+  let finalDmgMultiplier = ctx.aux0
+  if (ctx.charId === 1513 && ctx.archetype === ARCH_DAMAGE) {
+    const er = lucielleErBonuses(finalER, ctx.togglesBits, ctx.sequence)
+    atk += ctx.baseAtk * er.atkPct / 100
+    critRateBns += er.critRate / 100
+    critDmgBns += er.critDmg / 100
+    finalDmgMultiplier += er.finalDmg / 100
+  }
+
   let shownCritRate = terms.critRate + critRateBns
   let shownCritDmg = terms.critDmg + critDmgBns
   // the marker's er bonus is a displayed dmg bonus, so limits see it too
@@ -341,7 +356,7 @@ export function tgtMainDamage(
     case ARCH_DAMAGE:
     default: {
       const scaled = (hp * ctx.scalingHp) + (terms.def * ctx.scalingDef) + (atk * ctx.scalingAtk) + (finalER * ctx.scalingER)
-      const baseMul = ctx.resMult * ctx.defMult * ctx.dmgReduction * ctx.dmgAmplify * ctx.aux0
+      const baseMul = ctx.resMult * ctx.defMult * ctx.dmgReduction * ctx.dmgAmplify * finalDmgMultiplier
       const multiplier = ctx.multiplier
         + calcJingranFireOfLifeMultiplier(ctx.charId, ctx.sequence, ctx.skillId, hp, ctx.togglesBits)
       const baseDamage = (scaled * multiplier + ctx.flatDmg) * baseMul * shownBonus
