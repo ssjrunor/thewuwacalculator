@@ -4,12 +4,12 @@
 */
 
 import type {
-  ActivityResponse, ApiError, ProfilesQuery, ProfilesResponse, BoardCountsResponse, BoardQuery, BoardResponse, BoardStatsResponse, BoardsResponse, CellDetailResponse,
-  BuildDetailResponse, BuildHiddenRequest, FeedResponse, FollowImportRequest, FollowsResponse, CardLoginRequest, LiveRulesetResponse, CardStatusResponse, MeResponse,
-  NotificationsResponse, PlayerPatchRequest, ProvidersResponse, LoginProvider, BookmarksResponse,
+  ActivityResponse, ApiError, BoardViewResponse, ProfilesQuery, ProfilesResponse, BoardCountsResponse, BoardPinsResponse, BoardQuery, BoardResponse, BoardSampleResponse, BoardStatsResponse, BoardsResponse, CellBenchmarksResponse, CellDetailResponse,
+  BookmarkImportRequest, BuildDetailResponse, BuildHiddenRequest, FeedResponse, FollowImportRequest, FollowsResponse, CardLoginRequest, LiveRulesetResponse, CardStatusResponse, MeResponse,
+  NotificationsResponse, PlayerPatchRequest, PulseResponse, ProvidersResponse, LoginProvider, BookmarksResponse,
   BuildSocialResponse, DocumentResponse, MediaItem, MediaListResponse, MediaPurpose,
   OwnSanctionsResponse, Appeal, StaffReportsResponse, ReportDetailResponse, ReportNote, StaffReport, SanctionRequest, Sanction,
-  StaffAppealsResponse, StaffCardResponse, StaffBuildDetails, AppealDecision, StaffDocumentsResponse, HistoryResponse, BlocksResponse, CardPreset, CardPresetRequest, CardPresetsResponse, PlayerProfileResponse, PlayerSocialResponse, ReportRequest, SubmitCardRequest, SubmitCardsRequest, SubmitCardsResponse,
+  StaffAppealsResponse, StaffCardResponse, StaffBuildDetails, StaffUnverifiedResponse, AppealDecision, StaffDocumentsResponse, HistoryResponse, BlocksResponse, CardPreset, CardPresetRequest, CardPresetsResponse, PlayerProfileResponse, PlayerSocialResponse, ReportRequest, SubmitCardRequest, SubmitCardsRequest, SubmitCardsResponse,
   SubmitCardResponse,
 } from '@/domain/leaderboard/api'
 import type { CardDoc, ProfileDoc, ViewsDoc } from '@/domain/leaderboard/documents'
@@ -79,18 +79,27 @@ export const lbApi = {
   boards: () => call<BoardsResponse>('/boards'),
   board: ({ resonatorId, ...rest }: BoardQuery) => call<BoardResponse>(`/boards/${resonatorId}${query({ ...rest })}`),
   boardStats: (resonatorId: string) => call<BoardStatsResponse>(`/boards/${resonatorId}/stats`),
+  // a board as it opens: its first page, stats, counts and whole-board sample in one read (api/boardView.ts)
+  boardView: (resonatorId: string, limit: number) => call<BoardViewResponse>(`/boards/${resonatorId}/view${query({ limit })}`),
+  boardSample: ({ resonatorId, ...rest }: BoardQuery) => call<BoardSampleResponse>(`/boards/${resonatorId}/sample${query({ ...rest })}`),
   // how many builds each team and weapon filter matches, under the same sequence and server filters
   boardCounts: (resonatorId: string, filter: Pick<BoardQuery, 'sequence' | 'region'> = {}) =>
     call<BoardCountsResponse>(`/boards/${resonatorId}/counts${query({ ...filter })}`),
+  // where pinned players stand on a board: uids, and builds for players who hide their uid
+  boardPins: (resonatorId: string, pins: { uids: string[]; builds: string[] }) =>
+    call<BoardPinsResponse>(`/boards/${resonatorId}/pins${query({ u: pins.uids.join(',') || undefined, b: pins.builds.join(',') || undefined })}`),
   build: (buildId: string) => call<BuildDetailResponse>(`/builds/${buildId}`),
   buildPlayer: (buildId: string) => call<PlayerProfileResponse>(`/builds/${buildId}/player`),
   // one scored cell's team input and damage split; the detail includes only the best cell's
   cell: (buildId: string, scenarioId: string) => call<CellDetailResponse>(`/builds/${buildId}/cells/${encodeURIComponent(scenarioId)}`),
+  cellBenchmarks: (buildId: string, scenarioId: string) => call<CellBenchmarksResponse>(`/builds/${buildId}/cells/${encodeURIComponent(scenarioId)}/benchmarks`),
   player: (uid: string) => call<PlayerProfileResponse>(`/players/${uid}`),
   // one page of the profiles index
   profiles: ({ reverse, ...rest }: ProfilesQuery) => call<ProfilesResponse>(`/profiles${query({ ...rest, reverse: reverse ? 1 : undefined })}`),
   liveRuleset: () => call<LiveRulesetResponse>('/rulesets/live'),
   activity: (limit = 20, from?: number) => call<ActivityResponse>(`/activity${query({ limit, from })}`),
+  // the versions behind the live reads, and the board in view's; polled by the page (api/pulse.ts)
+  pulse: (board?: string) => call<PulseResponse>(`/pulse${query({ board })}`),
 
   // who is signed in; requested first and ahead of the page's heavier reads, because the chrome renders from it
   me: () => call<MeResponse>('/me', { priority: 'high' }),
@@ -99,8 +108,6 @@ export const lbApi = {
   setHidden: (buildId: string, hidden: boolean) => call<void>(`/builds/${buildId}`, { method: 'PATCH', json: { hidden } satisfies BuildHiddenRequest }),
   // a uid the session has: its hide-uid and anonymous settings
   patchUid: (uid: string, patch: PlayerPatchRequest) => call<MeResponse>(`/players/me/uids/${uid}`, { method: 'PATCH', json: patch }),
-  optOut: (uid: string) => call<MeResponse | { ok: true }>(`/players/me/uids/${uid}/opt-out`, { method: 'POST' }),
-  optIn: (uid: string) => call<MeResponse>(`/players/me/uids/${uid}/opt-out`, { method: 'DELETE' }),
   login: (request: CardLoginRequest) => call<MeResponse>('/auth/card', { method: 'POST', json: request }),
   logout: () => call<void>('/auth/logout', { method: 'POST' }),
   // release a uid this browser claimed; it is unclaimed at once. returns { ok } when it was the last one
@@ -108,6 +115,9 @@ export const lbApi = {
   submit: (request: SubmitCardRequest) => call<SubmitCardResponse>('/cards', { method: 'POST', json: request }),
   // several cards under one bot check; each returns its own result
   submitMany: (request: SubmitCardsRequest) => call<SubmitCardsResponse>('/cards/batch', { method: 'POST', json: request }),
+  // a card's image; the service fetches Kuro's original instead when the file is named as Kuro names one
+  submitImage: (image: File, turnstileToken: string) => call<SubmitCardResponse>(`/cards/image${query({ name: image.name })}`,
+    { method: 'POST', body: image, headers: { 'Content-Type': image.type, 'X-Turnstile-Token': turnstileToken } }),
   cardStatus: (cardId: string) => call<CardStatusResponse>(`/cards/${cardId}`),
   deleteBuild: (buildId: string) => call<void>(`/builds/${buildId}`, { method: 'DELETE' }),
   report: (request: ReportRequest) => call<void>('/reports', { method: 'POST', json: request }),
@@ -142,10 +152,12 @@ export const lbApi = {
   removeLogin: (provider: LoginProvider) => call<void>(`/account/logins/${provider}`, { method: 'DELETE' }),
   unlinkUid: (uid: string) => call<void>(`/account/uids/${uid}`, { method: 'DELETE' }),
 
-  // what people keep: saved builds, board views
+  // what people save: saved builds, board views
   bookmarks: () => call<BookmarksResponse>('/bookmarks'),
   save: (buildId: string) => call<void>(`/builds/${buildId}/bookmark`, { method: 'PUT' }),
   unsave: (buildId: string) => call<void>(`/builds/${buildId}/bookmark`, { method: 'DELETE' }),
+  // builds saved in this browser while signed out; returns the account's saved builds after the merge
+  importSaves: (request: BookmarkImportRequest) => call<BookmarksResponse>('/bookmarks/import', { method: 'POST', json: request }),
   views: () => call<DocumentResponse<ViewsDoc> | null>('/account/documents/views'),
   putViews: (body: ViewsDoc) => call<DocumentResponse<ViewsDoc>>('/account/documents/views', { method: 'PUT', json: body }),
 
@@ -202,11 +214,16 @@ export const lbApi = {
     // the card a build was read from, and what was read off it
     buildCard: (buildId: string) => call<StaffCardResponse>(`/admin/builds/${buildId}/card`),
     card: (id: string) => call<StaffCardResponse>(`/admin/cards/${id}`),
-    // the stored Kuro card; the staff session cookie authorizes it
+    // the stored card image; the staff session cookie authorizes it
     cardImageUrl: (id: string) => `${LB_API}/admin/cards/${id}/image`,
     reread: (cardId: string) => call<unknown>(`/admin/cards/${cardId}/reread`, { method: 'POST' }),
     setUid: (cardId: string, uid: string) => call<{ ok: true; buildId: string }>(`/admin/cards/${cardId}/uid`, { method: 'POST', json: { uid } }),
     rescore: (buildId: string) => call<unknown>(`/admin/builds/${buildId}/rescore`, { method: 'POST' }),
+    // builds read from uploaded images, waiting to be verified
+    unverified: () => call<StaffUnverifiedResponse>('/admin/builds/unverified'),
+    hide: (buildId: string) => call<unknown>(`/admin/builds/${buildId}/hide`, { method: 'POST' }),
+    // confirms a build read from an uploaded image, or takes that back
+    verify: (buildId: string, verified: boolean) => call<unknown>(`/admin/builds/${buildId}/verified`, { method: 'POST', json: { verified } }),
     // fills in what scoring maxes; a name renames the player too
     fillIn: (buildId: string, details: StaffBuildDetails) => call<unknown>(`/admin/builds/${buildId}/details`, { method: 'POST', json: details }),
   },

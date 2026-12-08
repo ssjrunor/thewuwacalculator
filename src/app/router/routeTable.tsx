@@ -72,22 +72,21 @@ function HomeEntry() {
   return useMobileUi() ? <MobileHomePage /> : <HomePage />
 }
 
-// preserve legacy what's new hashes when redirecting to the home release section.
+// the what's new hash goes with the redirect to the home release section
 function WhatsNewRedirect() {
   const location = useLocation()
   const entryId = decodeURIComponent(location.hash.replace(/^#/, ''))
   return <Navigate to={whatsNewHref(entryId || null)} replace />
 }
 
-// one pathless layout renders every simulation surface. moving between its
-// children keeps SimulationPage (and everything it initializes) mounted; the
-// page picks its pane from the matched child's handle.
+// one pathless layout renders every simulation surface; moving between its children leaves SimulationPage (and
+// everything it initializes) mounted, and the page picks its pane from the matched child's handle
 const simulationRoute: RouteObject = {
   element: lazyRoute(<SimulationPage />),
   children: SIMULATION_SURFACE_IDS.map((surface) => ({
     path: SIMULATION_SURFACES[surface].path,
-    // the surface is rendered by the persistent parent from this route's
-    // handle. an explicit inert element keeps the leaf route well-formed.
+    // the surface is rendered by the persistent parent from this route's handle; the leaf route renders an explicit
+    // inert element
     element: <></>,
     handle: { surface } satisfies SimulationSurfaceHandle,
   })),
@@ -97,12 +96,12 @@ export const rootRoutes: RouteObject[] = [
   {
     path: '/',
     element: <AppLayout />,
-    // layout failures require a root-level fallback.
+    // layout failures require a root-level fallback
     errorElement: <RouteErrorPage bare />,
     children: [
       {
         // page failures stay below AppLayout; later navigation remounts the
-        // failed route branch.
+        // failed route branch
         errorElement: <RouteErrorPage />,
         children: [
           { index: true, element: lazyRoute(<HomeEntry />) },
@@ -126,7 +125,7 @@ export const rootRoutes: RouteObject[] = [
           { path: `${APP_ROUTES.leaderboard}/*`, loader: prefetchLb, element: lazyRoute(<LeaderboardPage />) },
           { path: LEGACY_SETTINGS_ROUTE, element: <PreserveLocationRedirect to={APP_ROUTES.calibration} /> },
           { path: APP_ROUTES.guides, element: lazyRoute(<GuidesPage />) },
-          { path: APP_ROUTES.docs, element: lazyRoute(<DocsPage />) },
+          { path: `${APP_ROUTES.docs}/:topic?`, element: lazyRoute(<DocsPage />) },
           { path: APP_ROUTES.changelog, element: lazyRoute(<ChngPage />) },
           { path: LEGACY_WHATS_NEW_ROUTE, element: <WhatsNewRedirect /> },
           { path: APP_ROUTES.privacy, element: lazyRoute(<PrvcPlcyPage />) },

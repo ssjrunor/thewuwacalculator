@@ -1,122 +1,27 @@
 /*
   Author: Runor Ewhro
-  description: resolves route metadata and structured-data payloads used by
-               static seo output and the client head synchronizer.
+  description: the app's side of page identity. the route config and the generated board and docs entries
+               (npm run seo:sync) go through the same resolver the static page writer uses.
 */
 
 import seoConfig from '@/shared/lib/seoRoutes.json'
+import seoExtras from '@/shared/lib/seoExtras.generated.json'
+import {
+  absoluteUrl,
+  buildStructuredData as buildGraph,
+  resolveRoute,
+  type ResolvedSeoRoute,
+  type SeoConfig,
+  type SeoExtras,
+} from '@/shared/lib/seoGraph'
 
-export interface SeoRoute {
-  path: string
-  title: string
-  description: string
-  priority: string
-  socialImage?: string
-  socialImageAlt?: string
-}
-
-interface SeoConfig {
-  siteUrl: string
-  siteName: string
-  defaultTitle: string
-  defaultDescription: string
-  siteCategory: string
-  siteClassification: string
-  siteKeywords: string[]
-  socialImage: string
-  socialImageAlt?: string
-  themeColor: string
-  routes: SeoRoute[]
-}
-
-export interface ResolvedSeoRoute {
-  path: string
-  title: string
-  fullTitle: string
-  description: string
-  canonicalUrl: string
-  imageUrl: string
-  imageAlt: string
-  indexable: boolean
-}
+export type { ResolvedSeoRoute } from '@/shared/lib/seoGraph'
 
 export const SEO_CONFIG = seoConfig as SeoConfig
+export const SEO_EXTRAS = seoExtras as SeoExtras
 
-const routeByPath = new Map(SEO_CONFIG.routes.map((route) => [route.path, route]))
+export const makeAbsoluteUrl = (path: string): string => absoluteUrl(SEO_CONFIG, path)
 
-export function makeAbsoluteUrl(path: string): string {
-  if (/^https?:\/\//i.test(path)) return path
-  return `${SEO_CONFIG.siteUrl}${path.startsWith('/') ? path : `/${path}`}`
-}
+export const resolveSeoRoute = (pathname: string): ResolvedSeoRoute => resolveRoute(SEO_CONFIG, SEO_EXTRAS, pathname)
 
-export function resolveSeoRoute(pathname: string): ResolvedSeoRoute {
-  const normalized = pathname === '/' ? '/' : pathname.replace(/\/+$/, '') || '/'
-  const route = routeByPath.get(normalized)
-  const title = route?.title ?? SEO_CONFIG.defaultTitle
-  const description = route?.description ?? SEO_CONFIG.defaultDescription
-  const path = route?.path ?? normalized
-  const imageAlt = route?.socialImageAlt ?? SEO_CONFIG.socialImageAlt ?? `${title} preview image`
-
-  return {
-    path,
-    title,
-    fullTitle: title === SEO_CONFIG.defaultTitle ? title : `${title} | ${SEO_CONFIG.siteName}`,
-    description,
-    canonicalUrl: makeAbsoluteUrl(path),
-    imageUrl: makeAbsoluteUrl(route?.socialImage ?? SEO_CONFIG.socialImage),
-    imageAlt,
-    indexable: Boolean(route),
-  }
-}
-
-export function buildStructuredData(route: ResolvedSeoRoute) {
-  return {
-    '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'WebSite',
-        '@id': `${SEO_CONFIG.siteUrl}/#website`,
-        url: SEO_CONFIG.siteUrl,
-        name: SEO_CONFIG.siteName,
-        alternateName: SEO_CONFIG.defaultTitle,
-        description: SEO_CONFIG.defaultDescription,
-        inLanguage: 'en',
-      },
-      {
-        '@type': 'SoftwareApplication',
-        '@id': `${SEO_CONFIG.siteUrl}/#app`,
-        name: SEO_CONFIG.siteName,
-        applicationCategory: 'ReferenceApplication',
-        applicationSubCategory: SEO_CONFIG.siteClassification,
-        operatingSystem: 'Web',
-        url: SEO_CONFIG.siteUrl,
-        image: route.imageUrl,
-        description: SEO_CONFIG.defaultDescription,
-        genre: SEO_CONFIG.siteKeywords,
-        keywords: SEO_CONFIG.siteKeywords.join(', '),
-        isAccessibleForFree: true,
-        offers: {
-          '@type': 'Offer',
-          price: '0',
-          priceCurrency: 'USD',
-        },
-      },
-      {
-        '@type': 'WebPage',
-        '@id': `${route.canonicalUrl}#webpage`,
-        url: route.canonicalUrl,
-        name: route.title,
-        description: route.description,
-        genre: SEO_CONFIG.siteCategory,
-        keywords: SEO_CONFIG.siteKeywords.join(', '),
-        isPartOf: {
-          '@id': `${SEO_CONFIG.siteUrl}/#website`,
-        },
-        about: {
-          '@id': `${SEO_CONFIG.siteUrl}/#app`,
-        },
-        inLanguage: 'en',
-      },
-    ],
-  }
-}
+export const buildStructuredData = (route: ResolvedSeoRoute) => buildGraph(SEO_CONFIG, route)

@@ -21,13 +21,11 @@ export interface RulesetRow {
   created_at: number
   live_at: number | null
   archived_at: number | null
-  // tools/lib/fingerprint.mjs: the scorer bundle and ruleset data it was built from
+  // tools/lib/fingerprint.mjs: the scorer's code and the whole package; equal fingerprints score every build alike
   fingerprint?: string | null
-  // the scorer bundle's hash it was published with
+  // the identity of the scorer code it was published with, which its checks come from. a different hash says
+  // only that the code is not the same: what that moved is what the check measures (moderation/checks.ts)
   scorer?: string | null
-  // the scorer's hash in parts: its generator (src/engine/rotationGen) and everything else it scores with
-  generator_fp?: string | null
-  evaluation_fp?: string | null
 }
 
 export interface ScenarioRow {
@@ -45,7 +43,7 @@ export interface ScenarioRow {
   weapon_role: ScenarioDef['weapon']['role']
   // json: member resonator ids in slot order
   members: string
-  fingerprint: string | null
+  // the hash of the units the scenario reads whatever build it scores (tools/lib/fingerprint.mjs)
   data_fingerprint: string | null
 }
 
@@ -60,6 +58,23 @@ export const getRuleset = (db: D1Database, id: string) =>
   db.prepare('SELECT * FROM rulesets WHERE id = ?').bind(id).first<RulesetRow>()
 
 export const rulesetKey = (id: string, path: string) => `rulesets/${id}/${path}`
+
+// a scenario's benchmark cards (ScenarioBenchmarksFile), beside its ruleset: display data no score reads, so a
+// published ruleset accepts them. `path` is '<resonator>/<team>-<weapon>.json'
+export const benchmarksKey = (id: string, path: string) => `benchmarks/${id}/${path}`
+
+// every ruleset file but its manifest is stored once under its sha256, so rulesets that share a file share one object
+// and a publish uploads only the files no ruleset has yet
+export const contentKey = (sha256: string) => `ruleset-files/${sha256}`
+
+// a ruleset file's object: the manifest under its ruleset, any other file by the hash the manifest lists. a ruleset
+// without content-addressed files has them under its own prefix, which the lookup reads when the hashed object is
+// missing
+export async function rulesetObject(bucket: R2Bucket, id: string, path: string,
+  manifest: Pick<RulesetManifest, 'hashes'> | null): Promise<R2ObjectBody | null> {
+  const sha = path === 'manifest.json' ? null : manifest?.hashes[path]?.sha256
+  return (sha ? await bucket.get(contentKey(sha)) : null) ?? bucket.get(rulesetKey(id, path))
+}
 
 // the key of a scenario within its ruleset: '<resonator>:<team>:<weapon>'
 export const scenarioKey = (row: Pick<ScenarioRow, 'id' | 'ruleset_id'>) => row.id.slice(row.ruleset_id.length + 1)
@@ -154,19 +169,15 @@ export function validScenarioFingerprints(value: unknown): Record<string, string
     ? Object.fromEntries(entries) as Record<string, string> : null
 }
 
-// which of a scenario's fingerprints: with the scorer, or of its data alone
-export type ScenarioFingerprintColumn = 'fingerprint' | 'data_fingerprint'
-
-// records scenario fingerprints on a ruleset's scenarios, leaving existing values unchanged
-export const scenarioFingerprintsStatement = (db: D1Database, rulesetId: string, fingerprints: Record<string, string>,
-  column: ScenarioFingerprintColumn = 'fingerprint', { replace = false } = {}) =>
-  db.prepare(`UPDATE scenarios SET ${column} = (SELECT value FROM json_each(?2) WHERE key = substr(scenarios.id, length(?1) + 2))
-    WHERE ruleset_id = ?1${replace ? '' : ` AND ${column} IS NULL`} AND substr(id, length(?1) + 2) IN (SELECT key FROM json_each(?2))`)
+// records data fingerprints on a ruleset's scenarios; without `replace`, existing values stay
+export const dataFingerprintsStatement = (db: D1Database, rulesetId: string, fingerprints: Record<string, string>, { replace = false } = {}) =>
+  db.prepare(`UPDATE scenarios SET data_fingerprint = (SELECT value FROM json_each(?2) WHERE key = substr(scenarios.id, length(?1) + 2))
+    WHERE ruleset_id = ?1${replace ? '' : ' AND data_fingerprint IS NULL'} AND substr(id, length(?1) + 2) IN (SELECT key FROM json_each(?2))`)
     .bind(rulesetId, JSON.stringify(fingerprints))
 
-// a ruleset's recorded fingerprint counts: with the scorer, and of data alone
-export async function fingerprintCounts(db: D1Database, rulesetId: string): Promise<{ scenarios: number; data: number }> {
-  const row = await db.prepare('SELECT COUNT(fingerprint) AS scenarios, COUNT(data_fingerprint) AS data FROM scenarios WHERE ruleset_id = ?')
-    .bind(rulesetId).first<{ scenarios: number; data: number }>()
-  return { scenarios: row?.scenarios ?? 0, data: row?.data ?? 0 }
+// how many of a ruleset's scenarios have a data fingerprint
+export async function dataFingerprintCount(db: D1Database, rulesetId: string): Promise<number> {
+  const row = await db.prepare('SELECT COUNT(data_fingerprint) AS data FROM scenarios WHERE ruleset_id = ?')
+    .bind(rulesetId).first<{ data: number }>()
+  return row?.data ?? 0
 }

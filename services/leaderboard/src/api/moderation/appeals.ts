@@ -24,7 +24,7 @@ import { rateLimit } from '../cards/routes.ts'
 import { liftStatements, movesBoards, sanction } from './tools.ts'
 import { syncPlayerBoards } from '../players.ts'
 
-/** a sanction may be appealed this many times in all. */
+// a sanction may be appealed this many times in all
 const APPEALS_PER_SANCTION = 3
 const MAX_BODY = 2000
 
@@ -34,11 +34,11 @@ const appeal = (row: AppealRow): Appeal => ({ id: row.id, sanctionId: row.sancti
 function text(value: unknown, max: number, what: string): string {
   // eslint-disable-next-line no-control-regex
   const clean = typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : ''
-  if (!clean || clean.length > max) throw new HttpError('bad_request', `hmm... ${what} needs 1 to ${max} characters. check what you wrote and try again :P`)
+  if (!clean || clean.length > max) throw new HttpError('bad_request', `${what} needs 1 to ${max} characters`)
   return clean
 }
 
-/** GET /account/sanctions: the sanctions on the account and its linked uids, each with its latest appeal. */
+// GET /account/sanctions: the sanctions on the account and its linked uids, each with its latest appeal
 export async function ownSanctions(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context, { stopped: true })
   const db = context.env.LB
@@ -51,19 +51,19 @@ export async function ownSanctions(context: RouteContext): Promise<Response> {
   return json(body)
 }
 
-/** POST /sanctions/:id/appeal { body }. */
+// POST /sanctions/:id/appeal { body }
 export async function fileAppeal(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context, { stopped: true })
   await rateLimit(context.env.REPORT_LIMIT, `appeal:${session.accountId}`)
   const db = context.env.LB
   const row = (await sanctionsOfAccount(db, session.accountId)).find((entry) => entry.id === context.params.id)
-  if (!row) throw new HttpError('not_found', "hmm... we couldn't find that sanction. refresh your account standing and try again.")
+  if (!row) throw new HttpError('not_found', "couldn't find that sanction")
   if (row.lifted_at != null || (row.expires_at != null && row.expires_at <= context.now)) {
-    throw new HttpError('bad_request', "this sanction has already ended, so there's nothing left to appeal.")
+    throw new HttpError('bad_request', 'this sanction already ended')
   }
   const latest = (await latestAppeals(db, [row.id])).get(row.id)
-  if (latest?.status === 'open') throw new HttpError('duplicate', "your appeal is already waiting for staff review. check your inbox or account standing for the reply.")
-  if (await appealCount(db, row.id) >= APPEALS_PER_SANCTION) throw new HttpError('forbidden', "this sanction has reached its appeal limit, so another appeal can't be submitted.")
+  if (latest?.status === 'open') throw new HttpError('duplicate', "your appeal's already waiting on staff")
+  if (await appealCount(db, row.id) >= APPEALS_PER_SANCTION) throw new HttpError('forbidden', 'this sanction is out of appeals')
   const body = text((await readJsonBody<Partial<AppealRequest>>(context.request)).body, MAX_BODY, 'an appeal')
   const made = insertAppealStatement(db, { sanctionId: row.id, accountId: session.accountId, body }, context.now)
   await db.batch([made.statement, auditStatement(db, { actorKind: 'account', actorId: session.accountId, action: 'appeal.write',
@@ -73,7 +73,7 @@ export async function fileAppeal(context: RouteContext): Promise<Response> {
 
 const STATUSES: readonly AppealRow['status'][] = ['open', 'upheld', 'granted']
 
-/** GET /admin/appeals?status=open. */
+// GET /admin/appeals?status=open
 export async function listAppeals(context: RouteContext): Promise<Response> {
   await authorize(context, 'sanctions.issue')
   const db = context.env.LB
@@ -86,13 +86,13 @@ export async function listAppeals(context: RouteContext): Promise<Response> {
   return json(body)
 }
 
-/** POST /admin/appeals/:id { status, response }: uphold the sanction, or grant the appeal and lift it. */
+// POST /admin/appeals/:id { status, response }: uphold the sanction, or grant the appeal and lift it
 export async function decideAppeal(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'sanctions.issue')
   const db = context.env.LB
   const row = await getAppeal(db, context.params.id)
-  if (!row) throw new HttpError('not_found', "hmm... we couldn't find that appeal. refresh the appeal list and try again.")
-  if (row.status !== 'open') throw new HttpError('bad_request', "this appeal already has a decision. refresh the page to see it.")
+  if (!row) throw new HttpError('not_found', "couldn't find that appeal")
+  if (row.status !== 'open') throw new HttpError('bad_request', "this appeal's already decided")
   const decision = await readJsonBody<Partial<AppealDecision>>(context.request)
   if (decision.status !== 'upheld' && decision.status !== 'granted') throw new HttpError('bad_request', 'status is upheld or granted')
   const response = text(decision.response, 1000, 'a response')

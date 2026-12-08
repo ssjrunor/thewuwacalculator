@@ -18,7 +18,7 @@ function runGuard() {
   const message = { textContent: '' }
   const stack = { textContent: '' }
   const fallback = { hidden: true }
-  const root = { childElementCount: 0 }
+  const root = { childElementCount: 0, querySelector: () => null }
   const documentElement = {
     dataset: { appEntryStarted: '' },
   }

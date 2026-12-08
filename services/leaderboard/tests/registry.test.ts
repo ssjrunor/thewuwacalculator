@@ -13,7 +13,7 @@ import { RegistryStore } from '../src/cards/registry.ts'
 const READ_REFUSALS = ['uid_unreadable', 'unreadable', 'incomplete_build', 'read_failed']
 
 function card(store: RegistryStore, n: number, now: number) {
-  return store.record({ linkHash: `link-${n}`, contentType: 'image/jpeg', byteSize: 10, imageSha256: `sha-${n}`, lastModified: 1 }, now).card
+  return store.record({ linkHash: `link-${n}`, contentType: 'image/jpeg', byteSize: 10, imageSha256: `sha-${n}`, source: 'kuro', lastModified: 1 }, now).card
 }
 
 describe('card registry refusals', () => {

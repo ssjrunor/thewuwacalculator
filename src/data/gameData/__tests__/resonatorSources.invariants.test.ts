@@ -212,6 +212,26 @@ describe('resonator source invariants', () => {
     })
   })
 
+  it('resolves Death Knell’s S6 shot and shard curves through the existing feature IDs', () => {
+    const sources = JSON.parse(resonatorSourcesRaw) as SrcPkg[]
+    const rows = JSON.parse(resonatorDamageEntriesRaw) as SkillDamageEntry[]
+    const source = sources.find((entry) => entry.source.id === '1107')!
+    const registry = mkGameDataRe([{ ...source, damageEntries: rows.filter((row) => row.resonatorId === '1107') }])
+    const deathKnell = registry.resonatorSkillsById['1107']!.find((skill) => skill.id === '1107019')!
+    const hitsAt = (sequence: number) => resolveSkill({
+      id: '1107', base: { sequence, skillLevels: { resonanceLiberation: 10 } },
+      state: { controls: {}, manualBuffs: makeCustomBuff() }, build: { team: [], echoes: [] },
+    } as unknown as ResRuntime, deathKnell).hits
+    const base = hitsAt(5), enhanced = hitsAt(6)
+    expect(base.map(hit => hit.count)).toEqual([1, 4])
+    expect(enhanced.map(hit => hit.count)).toEqual([1, 8])
+    expect(base[0]!.multiplier).toBeCloseTo(1.8364, 10)
+    expect(enhanced[0]!.multiplier).toBeCloseTo(5.7661, 10)
+    expect(enhanced[1]!.multiplier).toBe(base[1]!.multiplier)
+    expect(source.features?.filter(feature => feature.skillId === '1107019' && feature.variant === 'subHit')
+      .map(feature => feature.damageEntryId)).toEqual(['110703101', '110701102'])
+  })
+
   it('preserves Jinhsi Incandescence on Skill-typed Stella Glamor at its Forte scaling', () => {
     const sources = JSON.parse(resonatorSourcesRaw) as SrcPkg[]
     const jinhsi = sources.find((source) => source.source.id === '1304')

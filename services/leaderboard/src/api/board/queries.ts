@@ -8,12 +8,12 @@
 */
 
 import type {
-  ActivityResponse, ActivityRow, BoardCountsResponse, BoardResponse, BoardRow, BoardsResponse, BoardStatsResponse, BuildDetailResponse,
-  BuildStats, CellDetailResponse, LiveRulesetResponse, PlayerBuild, PlayerProfileResponse, RowLook, ScenarioCell, ScenarioSummary,
+  ActivityResponse, ActivityRow, BoardCountsResponse, BoardViewResponse, BoardPinRow, BoardPinsResponse, BoardResponse, BoardRow, BoardsResponse, BoardSampleResponse, BoardStatSample, BoardStatsResponse, BuildDetailResponse,
+  BuildStats, CellDetailResponse, LiveRulesetResponse, PlayerBuild, PlayerProfileResponse, RowLook, SampledStat, ScenarioCell, ScenarioSummary,
 } from '@lb/contract/api'
 import type { ScenarioInput } from '@lb/contract/scenarioInput'
 import { teamDamageOf } from '@lb/contract/api'
-import { canonicalResonatorId } from '@lb/contract/identity'
+import { canonicalResonatorId, sharedResonatorId } from '@lb/contract/identity'
 import { loadoutKey, type CardDoc, type ProfileDoc } from '@lb/contract/documents'
 import type { ApiEnv } from '../../env.ts'
 import { HttpError } from '../../lib/http.ts'
@@ -24,8 +24,8 @@ import { getPlayer, isMasked, maskedSql, type PlayerRow } from '../../db/identit
 import { getRuleset, liveRulesetId, scenarioCatalog, summaryOf } from '../../db/rulesets.ts'
 import { followedUploads } from '../../db/social.ts'
 import { shownDocuments } from '../documents/routes.ts'
-import { linkOf } from '../../db/accounts.ts'
-import { profilesOf, type Person } from '../people.ts'
+import { angelSql, isAngel, linkOf } from '../../db/accounts.ts'
+import { profilesOf, rowLookOf, type Person } from '../people.ts'
 import { profileCount } from '../profiles.ts'
 import { playerResonators } from '../players.ts'
 import { isOpen, rowsOf } from '../crossBoard.ts'
@@ -42,7 +42,7 @@ const MAX_OFFSET = 10_000_000
 
 export async function requireLiveRuleset(db: D1Database): Promise<string> {
   const id = await liveRulesetId(db)
-  if (!id) throw new HttpError('not_found', "no boards yet... scoring hasn't started. check back later :P")
+  if (!id) throw new HttpError('not_found', 'no boards yet')
   return id
 }
 
@@ -54,7 +54,7 @@ const optionalText = (params: URLSearchParams, name: string, pattern: RegExp): s
 }
 
 export function parseResonator(resonatorId: string): number {
-  if (!/^\d{4}$/.test(resonatorId)) throw new HttpError('bad_request', "hmm... we couldn't identify that resonator. reopen its board and try again.")
+  if (!/^\d{4}$/.test(resonatorId)) throw new HttpError('bad_request', "who's that resonator?")
   return Number(canonicalResonatorId(resonatorId))
 }
 
@@ -101,17 +101,10 @@ async function scenarioNames(db: D1Database, rulesetId: string) {
 
 const statsOf = (bytes: Uint8Array | null): BuildStats | null => bytes ? unpackStats(bytes) : null
 
-// a tuned profile's row look: its accent and approved images; null for a profile with no accent and no banner
-function lookOf(doc: ProfileDoc | undefined): RowLook | null {
-  if (!doc || (!doc.accent && !doc.banner)) return null
-  return { displayName: doc.displayName ?? null, accent: doc.accent ?? null, avatar: doc.avatar ?? null, banner: doc.banner ?? null,
-    avatarFrame: doc.avatarFrame ?? null, bannerFrame: doc.bannerFrame ?? null }
-}
-
 // row looks by uid from each uid's account profile; anonymous players get none
 async function looksOf(db: D1Database, uids: string[]): Promise<(uid: string) => RowLook | null> {
   const profile = await profilesOf(db, uids)
-  return (uid) => lookOf(profile(uid))
+  return (uid) => rowLookOf(profile(uid))
 }
 
 type Who = { uid: string | null; name: string | null; region: string | null; anonymous?: true }
@@ -128,33 +121,113 @@ const pageWho = (row: PageRow) => whoOf({ uid: uidToText(row.uid), name: row.nam
 
 function boardRow(resonator: number, row: PageRow, scenario: ScenarioSummary, look: RowLook | null): BoardRow {
   return {
-    rank: row.rank, buildId: formatBuildId({ resonator, local: row.local }), ...pageWho(row), sequence: row.seq, score: row.score,
+    // a summary row without a form uses the shared id
+    rank: row.rank, buildId: formatBuildId({ resonator, local: row.local }), formId: row.formId ?? sharedResonatorId(String(resonator)), ...pageWho(row), sequence: row.seq, score: row.score,
     damage: row.damage ?? 0, drawnAt: row.drawnAt, scenario, stats: statsOf(row.stats), sets: row.sets, dpr: row.dpr, look,
   }
 }
 
 export async function board(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, query: BoardQuery): Promise<BoardResponse> {
   const page = await boardOf(env, query.resonator).page(query.resonator, query)
-  if (!page) throw new HttpError('not_found', "this board isn't ready for scoring yet. check back later :P")
+  if (!page) throw new HttpError('not_found', "this board isn't ready yet")
+  return pageResponse(env, query.resonator, page)
+}
+
+// a board's whole opening read from one board object call: the first page, the field, the counts and the sample
+export async function boardView(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, resonator: number, limit: number): Promise<BoardViewResponse> {
+  const read = await boardOf(env, resonator).view(resonator, { offset: 0, limit })
+  if (!read) throw new HttpError('not_found', "this board isn't ready yet")
+  return {
+    page: await pageResponse(env, resonator, read.page),
+    stats: { rulesetId: read.field.rulesetId, resonatorId: String(resonator), total: read.field.total, field: read.field.field },
+    counts: read.counts,
+    sample: { rulesetId: read.sample.rulesetId, resonatorId: String(resonator), total: read.sample.total, sample: sampleOf(read.sample.sample) },
+  }
+}
+
+// a page as the board object returns it
+interface PageRead { rulesetId: string; total: number; offset: number; rows: Array<Parameters<typeof boardRow>[1]> }
+
+async function pageResponse(env: Pick<ApiEnv, 'LB'>, resonator: number, page: PageRead): Promise<BoardResponse> {
   const [names, look] = await Promise.all([scenarioNames(env.LB, page.rulesetId),
     looksOf(env.LB, page.rows.filter((row) => !row.masked).map((row) => uidToText(row.uid)))])
   return {
     rulesetId: page.rulesetId, total: page.total, offset: page.offset,
-    rows: page.rows.map((row) => boardRow(query.resonator, row, names.byCell.get(`${query.resonator}:${row.cell}`)!,
+    rows: page.rows.map((row) => boardRow(resonator, row, names.byCell.get(`${resonator}:${row.cell}`)!,
       row.masked ? null : look(uidToText(row.uid)))),
   }
 }
 
+// at most this many pins in one request: the pin cap (db/social.ts FOLLOW_CAP)
+const PIN_REFS_MAX = 500
+
+// the pinned players a board is asked about: uids (`u`) and, for players who hide their uid, one of their builds
+// (`b`), each comma separated
+export function parsePinRefs(params: URLSearchParams): { uids: string[]; builds: string[] } {
+  const list = (name: string) => [...new Set((params.get(name) ?? '').split(',').filter(Boolean))]
+  const uids = list('u'), builds = list('b')
+  if (uids.some((uid) => !/^\d{9}$/.test(uid)) || builds.some((id) => !parseBuildId(id))) throw new HttpError('bad_request', 'bad pins')
+  if (uids.length + builds.length > PIN_REFS_MAX) throw new HttpError('bad_request', `up to ${PIN_REFS_MAX} pins at once`)
+  return { uids, builds }
+}
+
+// where pinned players stand on one board: each one's listed build there (player_boards.listed, their best), best
+// first. a uid that hides itself is never answered by its digits, only through a build of the player's, and
+// anonymous players are left out, as pins leave them out (db/social.ts playerByRef)
+export async function boardPins(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, resonator: number, refs: { uids: string[]; builds: string[] }): Promise<BoardPinsResponse> {
+  if (!refs.uids.length && !refs.builds.length) return { rows: [] }
+  const pick = `SELECT pb.uid, pb.listed, p.last_name, p.region, p.hide_uid FROM player_boards pb JOIN listed_players p ON p.uid = pb.uid
+    WHERE pb.resonator_id = ?1 AND pb.listed IS NOT NULL AND NOT ${maskedSql('p')}`
+  const { results } = await env.LB.prepare(`${pick} AND p.hide_uid = 0 AND pb.uid IN (SELECT value FROM json_each(?2))
+    UNION ${pick} AND pb.uid IN (SELECT a.uid FROM player_boards a WHERE a.active IN (SELECT value FROM json_each(?3)))`)
+    .bind(String(resonator), JSON.stringify(refs.uids), JSON.stringify(refs.builds))
+    .all<{ uid: string; listed: string; last_name: string | null; region: string | null; hide_uid: 0 | 1 }>()
+  const found = results.flatMap((row) => {
+    const key = parseBuildId(row.listed)
+    return key && key.resonator === resonator ? [{ row, local: key.local }] : []
+  })
+  if (!found.length) return { rows: [] }
+  const [views, look] = await Promise.all([boardOf(env, resonator).standings(resonator, found.map((x) => x.local)),
+    looksOf(env.LB, found.map((x) => x.row.uid))])
+  const rows = found.flatMap(({ row, local }, i): BoardPinRow[] => {
+    const view = views[i]
+    if (!view || view.state !== 'active' || view.ownerHidden || view.rank == null || view.score == null) return []
+    const who = whoOf({ uid: row.uid, name: row.last_name, region: row.region, hideUid: row.hide_uid === 1, masked: false })
+    return [{ rank: view.rank, buildId: formatBuildId({ resonator, local }), formId: view.formId, uid: who.uid, name: who.name,
+      region: who.region, score: view.score, look: look(row.uid) }]
+  })
+  return { rows: rows.sort((a, b) => a.rank - b.rank) }
+}
+
 export async function boardCounts(env: Pick<ApiEnv, 'BOARDS'>, resonator: number, filter: SrFilter): Promise<BoardCountsResponse> {
   const counts = await boardOf(env, resonator).counts(resonator, filter)
-  if (!counts) throw new HttpError('not_found', "this board isn't ready for scoring yet. check back later :P")
+  if (!counts) throw new HttpError('not_found', "this board isn't ready yet")
   return counts
 }
 
 export async function boardStats(env: Pick<ApiEnv, 'BOARDS'>, resonator: number): Promise<BoardStatsResponse> {
   const field = await boardOf(env, resonator).field(resonator)
-  if (!field) throw new HttpError('not_found', "this board isn't ready for scoring yet. check back later :P")
+  if (!field) throw new HttpError('not_found', "this board isn't ready yet")
   return { rulesetId: field.rulesetId, resonatorId: String(resonator), total: field.total, field: field.field }
+}
+
+export async function boardSample(env: Pick<ApiEnv, 'BOARDS'>, query: BoardQuery): Promise<BoardSampleResponse> {
+  const read = await boardOf(env, query.resonator).sample(query.resonator, { pick: query.pick, filter: query.filter })
+  if (!read) throw new HttpError('not_found', "this board isn't ready yet")
+  return { rulesetId: read.rulesetId, resonatorId: String(query.resonator), total: read.total, sample: sampleOf(read.sample) }
+}
+
+const SAMPLED: readonly SampledStat[] = ['atk', 'hp', 'def', 'energyRegen', 'critRate', 'critDmg', 'attributeBonus', 'basicAttack', 'heavyAttack',
+  'resonanceSkill', 'resonanceLiberation']
+
+// the sample in columns, each value cut to three decimals (display only; a cut never rounds up)
+function sampleOf(rows: Array<{ at: number; stats: Uint8Array }>): BoardStatSample {
+  const stats = Object.fromEntries(SAMPLED.map((key) => [key, [] as number[]])) as Record<SampledStat, number[]>
+  for (const row of rows) {
+    const unpacked = unpackStats(row.stats)
+    for (const key of SAMPLED) stats[key].push(Math.trunc(unpacked[key] * 1000) / 1000)
+  }
+  return { at: rows.map((row) => row.at), stats }
 }
 
 // every board's total and its top row, from D1: each board writes its first row there with its summary
@@ -186,6 +259,14 @@ export async function boardsVersion(db: D1Database): Promise<string> {
   return String((await db.prepare('SELECT MAX(updated_at) AS at FROM boards').first<{ at: number | null }>())?.at ?? 0)
 }
 
+// the version of the uploads list and its strip: the newest shown upload and how many the strip counts, so a removed
+// upload changes it too
+export async function activityVersion(db: D1Database): Promise<string> {
+  const row = await db.prepare(`SELECT (SELECT MAX(at) FROM recent_uploads WHERE shown = 1) AS at,
+    (SELECT COALESCE(SUM(entries), 0) FROM upload_slots) AS n`).first<{ at: number | null; n: number }>()
+  return `${row?.at ?? 0}.${row?.n ?? 0}`
+}
+
 // a build's detail object (R2), written once its job finishes; null while it is still being written
 async function detailOf(env: Pick<ApiEnv, 'LB_DATA'>, rulesetId: string, resonator: number, buildId: string,
   detailId: string | null): Promise<DetailObject | null> {
@@ -204,15 +285,15 @@ export async function buildDetail(env: Pick<ApiEnv, 'LB' | 'LB_DATA' | 'BOARDS'>
   const uid = uidToText(view.row.uid)
   // a board the live ruleset does not score has no cells; its builds still open
   const [player, rulesetId] = await Promise.all([getPlayer(env.LB, uid), view.row.rulesetId ?? liveRulesetId(env.LB)])
-  if (!player) throw new HttpError('not_found', "hmm... this build isn't available. it may have been hidden or deleted.")
-  if (!rulesetId) throw new HttpError('not_found', "no boards yet... scoring hasn't started. check back later :P")
+  if (!player) throw new HttpError('not_found', "this build isn't available")
+  if (!rulesetId) throw new HttpError('not_found', 'no boards yet')
   const resonatorId = String(resonator)
   // the card looks are the account's, for every build of the resonator across its uids
   const loadout = await linkOf(env.LB, uid).then((link) => link ? loadoutKey(link.account_id, resonatorId) : null)
   const [names, docs, detail] = await Promise.all([scenarioNames(env.LB, rulesetId),
     loadout ? shownDocuments(env.LB, ['card'], [loadout], own) : Promise.resolve(new Map()),
     view.row.cellKey ? detailOf(env, rulesetId, resonator, buildId, view.row.detailId) : Promise.resolve(null)])
-  // only the active, shown build is ranked; other builds keep their scores unranked
+  // only the active, shown build is ranked; other builds have their scores and no rank
   const ranked = view.row.state === 'active' && !view.row.ownerHidden
   const bestDetail = view.row.cellKey ? await filledDetail(env, resonator, buildId, view.row.cellKey, detail?.cells[view.row.cellKey] ?? null) : null
   const cells: ScenarioCell[] = view.cells.map((cell) => {
@@ -232,7 +313,7 @@ export async function buildDetail(env: Pick<ApiEnv, 'LB' | 'LB_DATA' | 'BOARDS'>
     rulesetId, buildId, uid: masked ? null : uid, name: anonymous ? null : player.last_name,
     ...(anonymous ? { anonymous: true } : {}),
     scoringStatus: view.scoringStatus,
-    submittedAt: view.row.submittedAt, drawnAt: view.row.drawnAt,
+    verified: view.row.verified, submittedAt: view.row.submittedAt, drawnAt: view.row.drawnAt,
     snapshot: masked ? { ...snapshot, uid: '', ...(anonymous ? { name: null } : {}) } : snapshot,
     best, cells,
     // before any scenario scores it, the stats are the submitted build's: its weapon, no teammates
@@ -243,7 +324,7 @@ export async function buildDetail(env: Pick<ApiEnv, 'LB' | 'LB_DATA' | 'BOARDS'>
   }
 }
 
-// a cell's team damage per rotation from the kept breakdown (teamDamageOf); null for a lean cell (no breakdown yet)
+// a cell's team damage per rotation from the stored breakdown (teamDamageOf); null for a lean cell (no breakdown yet)
 // or a cell without a team ledger
 const teamDprOf = (dpr: number | null, resonatorId: string, cell: CellDetail | null): number | null =>
   teamDamageOf(dpr, resonatorId, cell?.contribution?.team)
@@ -264,10 +345,10 @@ async function filledDetail(env: Pick<ApiEnv, 'BOARDS'>, resonator: number, buil
 // one scored cell's input and damage split, from the build's detail object
 export async function cellDetail(env: Pick<ApiEnv, 'LB_DATA' | 'BOARDS'>, resonator: number, buildId: string, rulesetId: string,
   scenarioId: string, detailId: string | null): Promise<CellDetailResponse> {
-  if (!scenarioId.startsWith(`${rulesetId}:`)) throw new HttpError('not_found', "this team and weapon aren't available for this build anymore. refresh the build to see the available choices.")
+  if (!scenarioId.startsWith(`${rulesetId}:`)) throw new HttpError('not_found', "that team and weapon isn't available for this build")
   const key = scenarioId.slice(rulesetId.length + 1)
   const cell = await filledDetail(env, resonator, buildId, key, (await detailOf(env, rulesetId, resonator, buildId, detailId))?.cells[key] ?? null)
-  if (!cell) throw new HttpError('not_found', "hmm... we don't have the details for this team and weapon yet. try again later.")
+  if (!cell) throw new HttpError('not_found', 'no details for this team and weapon yet')
   return { scenarioId, contribution: cell.contribution ?? null, input: (cell.input as ScenarioInput | null) ?? null,
     anchors: cell.anchors ?? null, programSha256: cell.program ?? null }
 }
@@ -282,31 +363,35 @@ export async function liveRuleset(db: D1Database): Promise<LiveRulesetResponse> 
 // a kept build as a profile and the feed show it
 function buildFields(buildId: string, resonatorId: string, row: RowView, names: Awaited<ReturnType<typeof scenarioNames>>) {
   return {
-    buildId, resonatorId, scoring: row.scoring,
+    buildId, resonatorId, formId: row.formId, scoring: row.scoring,
     rank: row.rank, total: row.total, score: row.score, damage: row.damage, sequence: row.seq, scenario: names.ofKey(row.cellKey),
     weaponId: row.weaponId, stats: statsOf(row.stats), sets: row.sets, dpr: row.dpr,
   }
 }
 
 // a person's profile: every kept build of their uids, ranked or not, newest first, plus the account's profile
-// document. `face` is the uid used to reach it (name, region and uid line; null for an account with no uid yet).
-// the caller refuses opted-out players and sets uid visibility; the owner's view adds their hidden builds, marked
+// document. `face` is the uid used to reach it (name, region and uid line; null for an account with no uid yet). the
+// caller sets uid visibility; the owner's view adds their hidden builds, marked
 export async function playerProfile(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, rulesetId: string, face: PlayerRow | null, showUid: boolean,
   person: Person, { withHidden = false }: { withHidden?: boolean } = {}): Promise<PlayerProfileResponse> {
-  const [boards, docs, names] = await Promise.all([Promise.all(person.uids.map(async (uid) => ({ uid, resonators: await playerResonators(env.LB, uid) }))),
-    person.accountId ? shownDocuments(env.LB, ['profile'], [person.accountId], withHidden) : new Map(), scenarioNames(env.LB, rulesetId)])
+  const [boards, docs, names, angel] = await Promise.all([Promise.all(person.uids.map(async (uid) => ({ uid, resonators: await playerResonators(env.LB, uid) }))),
+    person.accountId ? shownDocuments(env.LB, ['profile'], [person.accountId], withHidden) : new Map(), scenarioNames(env.LB, rulesetId),
+    isAngel(env.LB, person.accountId)])
   const perBoard = await Promise.all(boards.flatMap(({ uid, resonators }) => resonators.map(async (resonatorId) => {
     const resonator = Number(resonatorId)
     const rows = await boardOf(env, resonator).playerBuilds(resonator, Number(uid), withHidden)
     return rows.map((row): PlayerBuild => ({
-      ...buildFields(formatBuildId({ resonator, local: row.local }), resonatorId, row, names), drawnAt: row.drawnAt,
+      ...buildFields(formatBuildId({ resonator, local: row.local }), resonatorId, row, names), verified: row.verified, drawnAt: row.drawnAt,
+      ...(row.wouldRank != null ? { wouldRank: row.wouldRank } : {}),
       submittedAt: row.submittedAt, ...(withHidden ? { hidden: row.ownerHidden } : {}),
     }))
   })))
   return {
     rulesetId, uid: face && showUid ? face.uid : null, name: face?.last_name ?? null, region: face && showUid ? face.region : null,
     ...(face && isMasked(face) ? { anonymous: true } : {}),
+    ...(face ? { firstSeenAt: face.first_seen_at } : {}),
     profile: (person.accountId ? docs.get(`profile:${person.accountId}`) as ProfileDoc | undefined : undefined) ?? null,
+    ...(angel ? { angel: true } : {}),
     builds: perBoard.flat().sort((a, b) => b.submittedAt - a.submittedAt || (a.buildId < b.buildId ? 1 : -1)),
   }
 }
@@ -316,10 +401,11 @@ export async function profileVersion(db: D1Database, person: Person): Promise<st
   const row = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(p.ver), 0) AS ver,
       (SELECT MAX(updated_at) FROM player_boards WHERE uid IN (SELECT value FROM json_each(?1))) AS at,
       (SELECT MAX(updated_at) FROM documents WHERE kind = 'profile' AND owner_id = ?2) AS doc,
-      (SELECT MAX(linked_at) FROM account_uids WHERE account_id = ?2) AS linked
+      (SELECT MAX(linked_at) FROM account_uids WHERE account_id = ?2) AS linked,
+      ${angelSql('?2')} AS angel
     FROM players p WHERE p.uid IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(person.uids), person.accountId)
-    .first<{ n: number; ver: number; at: number | null; doc: number | null; linked: number | null }>()
-  return `${row?.n ?? 0}.${row?.ver ?? 0}.${row?.at ?? 0}.${row?.doc ?? 0}.${row?.linked ?? 0}`
+    .first<{ n: number; ver: number; at: number | null; doc: number | null; linked: number | null; angel: number | null }>()
+  return `${row?.n ?? 0}.${row?.ver ?? 0}.${row?.at ?? 0}.${row?.doc ?? 0}.${row?.linked ?? 0}.${row?.angel ?? 0}`
 }
 
 // the strip draws fifteen local days; sixteen covers them from any time zone
@@ -329,7 +415,7 @@ export const SLOT_MS = 15 * 60 * 1000
 type UploadRow = { build_id: string; uid: string; resonator_id: string; at: number }
 
 // uploads as feed rows: each one's standing from its board, its player from D1; an upload whose build is hidden or
-// deleted, or whose player left the boards, is dropped
+// deleted, or whose player is not listed, is dropped
 async function uploadRows(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, rulesetId: string, uploads: UploadRow[]): Promise<ActivityRow[]> {
   if (!uploads.length) return []
   const [rows, names, { results: players }] = await Promise.all([rowsOf(env, uploads.map((upload) => upload.build_id)),

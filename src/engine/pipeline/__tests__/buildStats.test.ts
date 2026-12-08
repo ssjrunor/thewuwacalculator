@@ -16,12 +16,27 @@ describe('build stats', () => {
     if (!seed) throw new Error('Missing Jingran seed')
     const runtime = makeResRuntime(seed)
     const stats = getBuildStats(runtime, resResBaseSt(seed, runtime.base.level))
-    const healingBonus = Math.min(stats.hp.final * 0.0062, 310)
+    const healingBonus = Math.min(Math.floor(stats.hp.final / 1000), 50) * 6.2
 
     expect(stats.healingBonus).toBeCloseTo(healingBonus, 10)
     expect(
       makeStatsView(runtime, stats).secondaryStats.find((row) => row.key === 'healingBonus')?.total,
     ).toBeCloseTo(healingBonus, 10)
+  })
+
+  it('changes Jingran’s HP conversion only when a full 1,000 HP is reached', () => {
+    const seed = getResSeedBy('1212')!
+    const runtime = makeResRuntime(seed)
+    runtime.build.weapon = { id: '21010015', level: 90, rank: 1, baseAtk: 587.5 }
+    const baseStats = resResBaseSt(seed, runtime.base.level)
+    const below = getBuildStats(runtime, { ...baseStats, hp: 25_999 })
+    const at = getBuildStats(runtime, { ...baseStats, hp: 26_000 })
+    const capped = getBuildStats(runtime, { ...baseStats, hp: 51_500 })
+
+    expect(below.healingBonus).toBeCloseTo(25 * 6.2, 10)
+    expect(at.healingBonus).toBeCloseTo(26 * 6.2, 10)
+    expect(capped.healingBonus).toBeCloseTo(50 * 6.2, 10)
+    expect(below.hp.final).toBe(25_999)
   })
 
   it('does not promote live combat controls into build stats', () => {

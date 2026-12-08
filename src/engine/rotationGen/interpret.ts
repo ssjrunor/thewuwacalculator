@@ -62,7 +62,6 @@ export function interpretedProgram(result: Extract<InterpretationResult, { statu
 // the interpretation of `inputScenario` reusing one made for a scenario the generator reads the same way: the
 // scenario seated as interpretTeamActions seats it, with that program and opener. the caller checks that the reads
 // match (domain/leaderboard/programKey.ts); this function does not.
-//
 // `shared: true` is for callers treating programs as read-only (the leaderboard's group scorer): the program and
 // diagnostics are used by reference without copying, and `inputScenario`, built by the caller for this build, is
 // seated as a shallow copy sharing its members, because a deep copy of a large program per build dominates a rebase
@@ -110,7 +109,7 @@ async function interpretKnownTeamActions(
       Promise.all(ids.map(async id => [id, await environment.gameData(`resonators/runtime-bundles/${id}`)])),
       Promise.all(members.map(async member => {
         const id = member.loadout.weapon.id
-        if (!id || options.allowPartial && !environment.weaponSources.some(source => String(source.source.id) === id)) {
+        if (!id || options.allowPartial && !environment.weaponIds.has(id)) {
           if (id) omit(policy, 'missing-weapon-source', { sourceId: id })
           return [id, {}]
         }
@@ -149,7 +148,7 @@ async function interpretKnownTeamActions(
       code: 'missing-context-timeline',
       message: `No captured timeline for ${members[scored]?.resonatorId} at sequence ${members[scored]?.progression.sequence}`,
     } }
-    const kits = timeline ? timelineKits(rulesets, boundPlan) : rulesets
+    const kits = timeline ? timelineKits(rulesets, boundPlan, timeline) : rulesets
     // bind after the timeline kits exist, because governed effects bind differently
     bindEquipmentConditions(editor, combat, rulesets, timeline ? kits : null)
     combat.memberEffectControls = editor.memberEffectControls

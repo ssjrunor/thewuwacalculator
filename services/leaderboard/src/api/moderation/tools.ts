@@ -8,14 +8,14 @@
 */
 
 import type {
-  HistoryEvent, HistoryResponse, MediaListResponse, ReportDetailResponse, ReportNote, RoleRequest, Sanction, SanctionRequest,
+  HistoryEvent, HistoryResponse, MediaListResponse, ReportDetailResponse, ReportNote, RoleRequest, RoleResponse, Sanction, SanctionRequest,
   StaffDocumentsResponse, StaffReport,
 } from '@lb/contract/api'
 import { isDocumentKind, readDocument } from '@lb/contract/documents'
-import { ROLES } from '@lb/contract/permissions'
+import { isRole, ROLE_DEFS, ROLES } from '@lb/contract/permissions'
 import { actionsBy, historyOf, type AuditRow, type SubjectKind } from '../../lib/audit.ts'
 import { HttpError, json, readJsonBody } from '../../lib/http.ts'
-import { getAccount, linkOf, setRoleStatement } from '../../db/accounts.ts'
+import { accountsOf, getAccount, grantRoleStatement, linkOf, linksOf, revokeRoleStatement, roleHolders, rolesOf } from '../../db/accounts.ts'
 import { notifyStatement } from '../../db/notifications.ts'
 import { deleteDocumentStatement, documentQueue, documentsOf, markReviewedStatement } from '../../db/documents.ts'
 import { getPlayer } from '../../db/identity.ts'
@@ -31,7 +31,7 @@ import { parseBuildId } from '../../lib/ids.ts'
 import { syncPlayerBoards } from '../players.ts'
 import { boardOf, cardRef } from '../stubs.ts'
 import type { RouteContext } from '../router.ts'
-import { authorize, staffAudit as audit, staffName } from '../auth/staff.ts'
+import { authorize, outranks, staffAudit as audit, staffName } from '../auth/staff.ts'
 import { mediaItem } from '../media/routes.ts'
 
 const DAY_MS = 86_400_000
@@ -58,7 +58,7 @@ const historyEvent = (row: AuditRow): HistoryEvent => ({
 
 async function reportOr404(db: D1Database, id: string): Promise<ReportRow> {
   const report = await getReport(db, id)
-  if (!report) throw new HttpError('not_found', "hmm... we couldn't find that report. refresh the queue and try again.")
+  if (!report) throw new HttpError('not_found', "couldn't find that report")
   return report
 }
 
@@ -74,7 +74,7 @@ export async function reportDetail(context: RouteContext): Promise<Response> {
   return json(body)
 }
 
-// POST /admin/reports/:id/assign { take }: take the report, or let it go
+// POST /admin/reports/:id/assign { take }: assign the report to the caller, or unassign it
 export async function assignReport(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'reports.review')
   const db = context.env.LB
@@ -136,8 +136,8 @@ export async function issueSanction(context: RouteContext): Promise<Response> {
   if (body.subjectKind === 'account') {
     const account = await getAccount(db, body.subjectId)
     if (!account) throw new HttpError('not_found', 'no such account')
-    // staff are sanctioned only by someone who can change their role
-    if (account.role !== 'user') await authorize(context, 'roles.assign')
+    // an account with roles is sanctioned only by someone ranked above its top role
+    if (!outranks(who, await rolesOf(db, account.id))) throw new HttpError('forbidden', 'that account is ranked at or above you')
   }
   const expiresAt = (kind === 'suspend' || kind === 'mute') && body.days != null ? context.now + body.days * DAY_MS : null
   const made = insertSanctionStatement(db, { subjectKind: body.subjectKind, subjectId: body.subjectId, kind, reason: body.reason.trim(),
@@ -160,8 +160,8 @@ export async function liftSanction(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'sanctions.issue')
   const db = context.env.LB
   const row = await getSanction(db, context.params.id)
-  if (!row) throw new HttpError('not_found', "hmm... we couldn't find that sanction. refresh your account standing and try again.")
-  if (row.lifted_at != null) throw new HttpError('bad_request', "this sanction has already been lifted. refresh the page to see its status.")
+  if (!row) throw new HttpError('not_found', "couldn't find that sanction")
+  if (row.lifted_at != null) throw new HttpError('bad_request', "this sanction's already lifted")
   await db.batch([...await liftStatements(db, row, staffName(who), context.now),
     audit(context, who, { action: 'sanction.lift', subjectKind: auditSubject(row.subject_kind), subjectId: row.subject_id,
       data: { sanctionId: row.id } })])
@@ -215,18 +215,56 @@ async function heldHistory(context: RouteContext, kind: SubjectKind, id: string)
 
 // roles
 
-// POST /admin/accounts/:id/role { role }
+// an account id, or one of the account's uids, to its account
+async function accountOr404(db: D1Database, subject: string) {
+  const uid = /^\d{9}$/.test(subject)
+  const accountId = uid ? (await accountsOf(db, [subject])).get(subject) : subject
+  const account = accountId ? await getAccount(db, accountId) : null
+  if (!account) throw new HttpError('not_found', uid ? 'that uid is on no account' : 'no such account')
+  return account
+}
+
+// GET /admin/accounts/:id/roles: the roles an account holds, highest first; the id is an account id or one of its
+// uids
+export async function accountRoles(context: RouteContext): Promise<Response> {
+  await authorize(context, 'roles.assign')
+  const account = await accountOr404(context.env.LB, context.params.id)
+  return json({ id: account.id, roles: await rolesOf(context.env.LB, account.id) })
+}
+
+// POST /admin/accounts/:id/roles { role, granted }: give or take one role. staff manage only roles ranked below their
+// own top role, on accounts whose top role is below it too, so no one changes their own roles or a peer's
 export async function assignRole(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'roles.assign')
   const db = context.env.LB
-  const account = await getAccount(db, context.params.id)
-  if (!account) throw new HttpError('not_found', 'no such account')
-  const { role } = await readJsonBody<Partial<RoleRequest>>(context.request)
-  if (!ROLES.includes(role as never)) throw new HttpError('bad_request', `role is ${ROLES.join(', ')}`)
-  if (who.actorKind === 'account' && who.actorId === account.id) throw new HttpError('bad_request', 'you cannot change your own role')
-  await db.batch([setRoleStatement(db, account.id, role!),
-    audit(context, who, { action: 'account.role', subjectKind: 'account', subjectId: account.id, data: { from: account.role, to: role } })])
-  return json({ id: account.id, role })
+  const account = await accountOr404(db, context.params.id)
+  const { role, granted } = await readJsonBody<Partial<RoleRequest>>(context.request)
+  if (!isRole(role)) throw new HttpError('bad_request', `role is ${ROLES.join(', ')}`)
+  if (typeof granted !== 'boolean') throw new HttpError('bad_request', 'granted is true or false')
+  if (who.actorKind === 'account' && who.actorId === account.id) throw new HttpError('bad_request', 'you cannot change your own roles')
+  if (ROLE_DEFS[role].rank >= who.rank) throw new HttpError('forbidden', `only someone ranked above ${ROLE_DEFS[role].name} can give or take it`)
+  const held = await rolesOf(db, account.id)
+  if (!outranks(who, held)) throw new HttpError('forbidden', 'that account is ranked at or above you')
+  if (held.includes(role) === granted) return json({ id: account.id, roles: held, changed: false } satisfies RoleResponse)
+  await db.batch([
+    granted ? grantRoleStatement(db, account.id, role, staffName(who), context.now) : revokeRoleStatement(db, account.id, role),
+    audit(context, who, { action: granted ? 'account.role_grant' : 'account.role_revoke', subjectKind: 'account', subjectId: account.id,
+      data: { role } })])
+  const roles = granted ? ROLES.filter((r) => r === role || held.includes(r)) : held.filter((r) => r !== role)
+  return json({ id: account.id, roles, changed: true } satisfies RoleResponse)
+}
+
+// GET /admin/roles: every role, highest first, with its rank, grants and holders (earliest granted first, each with
+// its linked uids and in-game names)
+export async function listRoles(context: RouteContext): Promise<Response> {
+  await authorize(context, 'roles.assign')
+  const db = context.env.LB
+  return json({ roles: await Promise.all(ROLES.map(async (role) => {
+    const holders = await roleHolders(db, role)
+    const links = await Promise.all(holders.map((holder) => linksOf(db, holder.id)))
+    return { role, ...ROLE_DEFS[role], holders: holders.map((holder, i) => ({ id: holder.id, grantedAt: holder.granted_at,
+      grantedBy: holder.granted_by, uids: links[i].map((link) => ({ uid: link.uid, name: link.last_name })) })) }
+  })) })
 }
 
 // documents
@@ -274,7 +312,7 @@ export async function reviewDocument(context: RouteContext): Promise<Response> {
   const db = context.env.LB
   if (!(await documentsOf(db, [kind], [ownerId])).has(`${kind}:${ownerId}`)) throw new HttpError('not_found', 'no such document')
   const marked = await markReviewedStatement(db, kind, ownerId, updatedAt, staffName(who), context.now).run()
-  if (!marked.meta.changes) throw new HttpError('duplicate', "hold on... this content changed while you were reviewing it. refresh it before marking it reviewed.")
+  if (!marked.meta.changes) throw new HttpError('duplicate', 'this changed while you were reviewing it')
   await audit(context, who, { action: 'document.reviewed', subjectKind: 'document', subjectId: `${kind}:${ownerId}`, data: { updatedAt } }).run()
   return json({ ok: true })
 }
@@ -295,7 +333,7 @@ export async function reviewMedia(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'media.review')
   const db = context.env.LB
   const media = await getMedia(db, context.params.id)
-  if (!media || media.status === 'deleted' || media.status === 'rejected') throw new HttpError('not_found', "hmm... that image isn't available. it may have been removed or may still be awaiting review.")
+  if (!media || media.status === 'deleted' || media.status === 'rejected') throw new HttpError('not_found', "that image isn't available")
   const { status } = await readJsonBody<{ status?: unknown }>(context.request)
   if (status !== 'approved' && status !== 'rejected') throw new HttpError('bad_request', 'status is approved or rejected')
   await db.batch([setMediaStatusStatement(db, media.id, status, staffName(who), context.now),

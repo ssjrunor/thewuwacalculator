@@ -12,6 +12,9 @@
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="stylesheet" href="/src/index.css" />
     <style>
+      /* each page's readable body (tools/seo/writeStaticRoutes.mjs) is for readers without javascript; the app
+         replaces it when it mounts */
+      [data-seo-static] { display: none; }
       #boot-fallback[hidden] { display: none; }
       #boot-fallback {
         position: fixed; inset: 0; z-index: 9999; overflow: auto;
@@ -41,32 +44,47 @@
         background: transparent; color: inherit; font: inherit; cursor: pointer;
       }
     </style>
+    <noscript>
+      <style>
+        [data-seo-static] {
+          display: block; max-width: 52rem; margin: 0 auto; padding: 2rem 1.25rem 4rem;
+          background: #101820; color: #dddddd; font: 1rem/1.6 system-ui, sans-serif;
+        }
+        [data-seo-static] a { color: #9fd3ff; }
+        [data-seo-static] nav ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0; list-style: none; }
+        [data-seo-static] nav ol { display: flex; gap: 0.5rem; padding: 0; list-style: none; }
+        [data-seo-static] img { max-width: 100%; height: auto; }
+        [data-seo-static] pre { overflow: auto; padding: 0.75rem; background: #0a1016; }
+        [data-seo-static] table { border-collapse: collapse; }
+        [data-seo-static] th, [data-seo-static] td { padding: 0.25rem 0.5rem; border: 1px solid #2a3542; text-align: left; }
+      </style>
+    </noscript>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Plan builds, simulate rotations, compare upgrades, create showcase cards, and optimize Echoes for Wuthering Waves." />
-    <meta name="robots" content="index,follow" />
+    <meta name="description" content="thewuwacalculator is a free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboard. Plan builds, compare upgrades and rank your Resonators." />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
     <meta name="theme-color" content="#101820" />
-    <meta name="category" content="Reference" />
-    <meta name="classification" content="Reference calculator, formula tool, build analysis utility" />
-    <meta name="keywords" content="Wuthering Waves calculator, Wuthering Waves damage calculator, Wuthering Waves optimizer, Wuthering Waves build planner, Wuwa calculator, damage formula calculator, reference calculator, build analysis tool" />
+    <meta name="keywords" content="thewuwacalculator, Wuthering Waves calculator, Wuthering Waves damage calculator, Wuthering Waves Echo optimizer, Wuthering Waves build planner, Wuthering Waves rotation calculator, Wuthering Waves leaderboard, Wuthering Waves build score, WuWa calculator, WuWa optimizer" />
     <meta name="application-name" content="thewuwacalculator" />
     <link rel="canonical" href="https://thewuwacalculator.com/" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="The Wuwa Calculator" />
-    <meta property="og:title" content="Wuthering Waves Calculator" />
-    <meta property="og:description" content="Plan builds, simulate rotations, compare upgrades, create showcase cards, and optimize Echoes for Wuthering Waves." />
+    <meta property="og:site_name" content="thewuwacalculator" />
+    <meta property="og:title" content="thewuwacalculator | Wuthering Waves Calculator, Echo Optimizer &amp; Leaderboards" />
+    <meta property="og:description" content="thewuwacalculator is a free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboard. Plan builds, compare upgrades and rank your Resonators." />
     <meta property="og:url" content="https://thewuwacalculator.com/" />
     <meta property="og:image" content="https://thewuwacalculator.com/assets/app/social/home.jpg" />
-    <meta property="og:image:alt" content="The Wuwa Calculator home page preview" />
+    <meta property="og:image:alt" content="thewuwacalculator home page" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:locale" content="en_US" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Wuthering Waves Calculator" />
-    <meta name="twitter:description" content="Plan builds, simulate rotations, compare upgrades, create showcase cards, and optimize Echoes for Wuthering Waves." />
+    <meta name="twitter:title" content="thewuwacalculator | Wuthering Waves Calculator, Echo Optimizer &amp; Leaderboards" />
+    <meta name="twitter:description" content="thewuwacalculator is a free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboard. Plan builds, compare upgrades and rank your Resonators." />
     <meta name="twitter:image" content="https://thewuwacalculator.com/assets/app/social/home.jpg" />
-    <meta name="twitter:image:alt" content="The Wuwa Calculator home page preview" />
-    <title>Wuthering Waves Calculator</title>
-    <script type="application/ld+json" data-seo-id="app-route">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://thewuwacalculator.com/#website","url":"https://thewuwacalculator.com","name":"The Wuwa Calculator","alternateName":"Wuthering Waves Calculator","description":"A fan-made, non-playable Wuthering Waves reference calculator for damage formulas, build analysis, optimizer math, and team setup planning.","inLanguage":"en"},{"@type":"SoftwareApplication","@id":"https://thewuwacalculator.com/#app","name":"The Wuwa Calculator","applicationCategory":"ReferenceApplication","applicationSubCategory":"Reference calculator, formula tool, build analysis utility","operatingSystem":"Web","url":"https://thewuwacalculator.com","image":"https://thewuwacalculator.com/assets/app/social/home.jpg","description":"A fan-made, non-playable Wuthering Waves reference calculator for damage formulas, build analysis, optimizer math, and team setup planning.","genre":["Wuthering Waves calculator","Wuthering Waves damage calculator","Wuthering Waves optimizer","Wuthering Waves build planner","Wuwa calculator","damage formula calculator","reference calculator","build analysis tool"],"keywords":"Wuthering Waves calculator, Wuthering Waves damage calculator, Wuthering Waves optimizer, Wuthering Waves build planner, Wuwa calculator, damage formula calculator, reference calculator, build analysis tool","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},{"@type":"WebPage","@id":"https://thewuwacalculator.com/#webpage","url":"https://thewuwacalculator.com/","name":"Wuthering Waves Calculator","description":"Plan builds, simulate rotations, compare upgrades, create showcase cards, and optimize Echoes for Wuthering Waves.","genre":"Reference","keywords":"Wuthering Waves calculator, Wuthering Waves damage calculator, Wuthering Waves optimizer, Wuthering Waves build planner, Wuwa calculator, damage formula calculator, reference calculator, build analysis tool","isPartOf":{"@id":"https://thewuwacalculator.com/#website"},"about":{"@id":"https://thewuwacalculator.com/#app"},"inLanguage":"en"}]}</script>
+    <meta name="twitter:image:alt" content="thewuwacalculator home page" />
+    <meta name="apple-mobile-web-app-title" content="thewuwacalculator" />
+    <meta name="author" content="ssjrunor" />
+    <title>thewuwacalculator | Wuthering Waves Calculator, Echo Optimizer &amp; Leaderboards</title>
+    <script type="application/ld+json" data-seo-id="app-route">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://thewuwacalculator.com/#website","url":"https://thewuwacalculator.com/","name":"thewuwacalculator","alternateName":["the wuwa calculator","wuwa calculator","Wuthering Waves Calculator","thewuwacalculator.com"],"description":"thewuwacalculator is a free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboard. Plan builds, compare upgrades and rank your Resonators.","publisher":{"@id":"https://thewuwacalculator.com/#organization"},"inLanguage":"en"},{"@type":"Organization","@id":"https://thewuwacalculator.com/#organization","name":"thewuwacalculator","alternateName":["the wuwa calculator","wuwa calculator","Wuthering Waves Calculator","thewuwacalculator.com"],"url":"https://thewuwacalculator.com/","logo":{"@type":"ImageObject","url":"https://thewuwacalculator.com/icon-512.png","width":512,"height":512},"sameAs":["https://discord.gg/wNaauhE4uH","https://ko-fi.com/ssjrunor"],"founder":{"@id":"https://thewuwacalculator.com/#developer"}},{"@type":"Person","@id":"https://thewuwacalculator.com/#developer","name":"Runor Ewhro","url":"https://whoami.ssjrunor.com/","sameAs":["https://github.com/ssjrunor","https://whoami.ssjrunor.com/"]},{"@type":"WebApplication","@id":"https://thewuwacalculator.com/#app","name":"thewuwacalculator","alternateName":["the wuwa calculator","wuwa calculator","Wuthering Waves Calculator","thewuwacalculator.com"],"url":"https://thewuwacalculator.com/","description":"thewuwacalculator is a free, fan-made Wuthering Waves toolkit: a damage calculator and build planner, a GPU-accelerated Echo optimizer, a team rotation simulator, main stat, Sonata set and weapon suggestions, showcase build cards, build scores, and leaderboards that rank real player builds by simulated damage.","applicationCategory":"GameApplication","applicationSubCategory":"Wuthering Waves damage calculator, Echo optimizer and build leaderboard","operatingSystem":"Any","browserRequirements":"Requires JavaScript","image":"https://thewuwacalculator.com/assets/app/social/home.jpg","screenshot":"https://thewuwacalculator.com/assets/app/social/home.jpg","featureList":["Resonator damage calculator","Build planner with stats, weapons, Echoes and teammates","Build score against 0%, 100% and 200% reference builds","Echo score and Crit Value","Team rotation editor and simulator","Per-member team damage totals and timelines","Echo optimizer for a single skill or a whole rotation","Inventory and theoretical Echo searches","GPU-accelerated optimizer search","Main stat, Sonata set and weapon suggestions ranked by damage","Resonance Chain and weapon comparisons","Showcase build cards (Seal and Classic) with image export","Echo inventory with build card and screenshot import","Build leaderboards ranked by simulated damage per resonator","Player profiles with every ranked build","Build and rotation share links","Damage formula, scoring and optimizer documentation","Illustrated guides for every page","Optional Google Drive backup"],"keywords":"thewuwacalculator, Wuthering Waves calculator, Wuthering Waves damage calculator, Wuthering Waves Echo optimizer, Wuthering Waves build planner, Wuthering Waves rotation calculator, Wuthering Waves leaderboard, Wuthering Waves build score, WuWa calculator, WuWa optimizer","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@id":"https://thewuwacalculator.com/#developer"},"publisher":{"@id":"https://thewuwacalculator.com/#organization"},"about":{"@id":"https://thewuwacalculator.com/#game"},"isPartOf":{"@id":"https://thewuwacalculator.com/#website"},"inLanguage":"en"},{"@type":"VideoGame","@id":"https://thewuwacalculator.com/#game","name":"Wuthering Waves","url":"https://wutheringwaves.kurogames.com/en/","sameAs":["https://en.wikipedia.org/wiki/Wuthering_Waves"]},{"@type":"WebPage","@id":"https://thewuwacalculator.com/#webpage","url":"https://thewuwacalculator.com/","name":"Wuthering Waves Calculator, Echo Optimizer & Leaderboards","headline":"Wuthering Waves Calculator, Echo Optimizer & Leaderboards","description":"thewuwacalculator is a free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboard. Plan builds, compare upgrades and rank your Resonators.","isPartOf":{"@id":"https://thewuwacalculator.com/#website"},"about":[{"@id":"https://thewuwacalculator.com/#app"},{"@id":"https://thewuwacalculator.com/#game"}],"primaryImageOfPage":{"@type":"ImageObject","url":"https://thewuwacalculator.com/assets/app/social/home.jpg"},"breadcrumb":{"@id":"https://thewuwacalculator.com/#breadcrumb"},"inLanguage":"en","mainEntity":{"@id":"https://thewuwacalculator.com/#app"}},{"@type":"BreadcrumbList","@id":"https://thewuwacalculator.com/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"thewuwacalculator","item":"https://thewuwacalculator.com/"}]},{"@type":"FAQPage","@id":"https://thewuwacalculator.com/#faq","isPartOf":{"@id":"https://thewuwacalculator.com/#webpage"},"mainEntity":[{"@type":"Question","name":"What is thewuwacalculator?","acceptedAnswer":{"@type":"Answer","text":"thewuwacalculator is a free Wuthering Waves damage calculator, build planner, Echo optimizer, rotation simulator and build leaderboard, made by a fan of the game."}},{"@type":"Question","name":"Is thewuwacalculator free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Every tool is free and needs no account. Builds are saved in your browser, with an optional Google Drive backup."}},{"@type":"Question","name":"How do I find the best Echoes for my character?","acceptedAnswer":{"@type":"Answer","text":"Open the Optimizer, pick the skill or rotation to maximize, and search your saved Echoes or theoretical ones. Suggestions ranks main stats, Sonata sets and weapons by the damage each one adds."}},{"@type":"Question","name":"What is a build score?","acceptedAnswer":{"@type":"Answer","text":"A build score compares your build's damage with three generated references for the same Resonator, weapon, team and rotation: 0% is the build with no Echoes, 100% is a realistic well-invested Echo build, and 200% is the maximum. Scores can go past 100%. Scoring uses level 90, maxed skills and a level 100 enemy with 20% resistance so every score is comparable."}},{"@type":"Question","name":"How do the leaderboards rank builds?","acceptedAnswer":{"@type":"Answer","text":"Each submitted build is read from its Kuro build card, simulated in a fixed set of team and weapon scenarios for its Resonator, and ranked on that Resonator's board by its best build score."}},{"@type":"Question","name":"Is thewuwacalculator made by Kuro Games?","acceptedAnswer":{"@type":"Answer","text":"No. It is a fan-made tool and is not affiliated with Kuro Games."}}]},{"@type":"ItemList","@id":"https://thewuwacalculator.com/#tools","name":"thewuwacalculator tools","itemListElement":[{"@type":"ListItem","position":1,"name":"Modulation: damage calculator and build planner","url":"https://thewuwacalculator.com/modulation"},{"@type":"ListItem","position":2,"name":"Rotation: team DPS calculator","url":"https://thewuwacalculator.com/rotation"},{"@type":"ListItem","position":3,"name":"Optimizer: Echo optimizer","url":"https://thewuwacalculator.com/optimizer"},{"@type":"ListItem","position":4,"name":"Suggestions: main stats, Echo sets and weapons","url":"https://thewuwacalculator.com/suggestions"},{"@type":"ListItem","position":5,"name":"Showcase: build card maker","url":"https://thewuwacalculator.com/showcase"},{"@type":"ListItem","position":6,"name":"Leaderboards: top builds ranked","url":"https://thewuwacalculator.com/leaderboard"},{"@type":"ListItem","position":7,"name":"Docs: damage, scoring and optimizer math","url":"https://thewuwacalculator.com/docs"},{"@type":"ListItem","position":8,"name":"Guides: how to use each page","url":"https://thewuwacalculator.com/guides"}]}]}</script>
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-W502BDD62S"></script>
     <script>
@@ -78,7 +96,7 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"></div><!--/root-->
     <main id="boot-fallback" hidden role="alert">
       <div>
         <p>Stopped before the app could start</p>
@@ -97,7 +115,7 @@
         let earlyError = null
 
         function show(error) {
-          if (document.documentElement.dataset.appEntryStarted === 'true' || root?.childElementCount) return
+          if (document.documentElement.dataset.appEntryStarted === 'true' || root?.querySelector(':scope > :not([data-seo-static])')) return
           const message = error instanceof Error ? error.message : String(error)
           const stack = error instanceof Error ? error.stack || message : message
           document.getElementById('boot-fallback-message').textContent = message
@@ -128,7 +146,6 @@
         })
       })()
     </script>
-    <noscript data-seo-route="/"><main><h1>Wuthering Waves Calculator</h1><p>Plan builds, simulate rotations, compare upgrades, create showcase cards, and optimize Echoes for Wuthering Waves.</p></main></noscript>
     <div id="tooltip-portal"></div>
     <script type="module" src="/src/appearanceEntry.ts"></script>
     <script type="module" data-app-entry="true" src="/src/main.tsx"></script>

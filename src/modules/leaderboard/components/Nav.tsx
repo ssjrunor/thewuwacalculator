@@ -9,9 +9,10 @@ import { useQuery } from '@tanstack/react-query'
 import type { FeedResponse } from '@/domain/leaderboard/api'
 import { queryClient } from '@/shared/lib/queryClient'
 import { lbApi } from '../api/client'
-import { LIVE_MS, lbKeys, lbq } from '../api/queries'
-import { grp, resFace, resName } from '../model/format'
+import { lbKeys, lbq } from '../api/queries'
+import { boardFace, grp, initialOf, resFace, resName } from '../model/format'
 import { rankedOf } from '../model/players'
+import { readies } from '../model/ready'
 import { TROUBLE_WORD, troubleOf } from '../model/standing'
 import { toggleBoardPin, togglePlayerPin, usePins, type PinnedPlayer } from '../model/pins'
 import type { ScopeCtxValue } from '../state/ctx'
@@ -66,7 +67,7 @@ function PinnedList({ ctx, feed, onClose }: { ctx: ScopeCtxValue; feed: FeedResp
   const prow = ({ p, h }: { p: PinnedPlayer; h: Heard | null }) => (
     <div key={p.uid ?? p.buildId} className="pr" role="button" tabIndex={0} onClick={() => go(ctx.playerTo(p))}
       onKeyDown={(event) => { if (event.key === 'Enter') go(ctx.playerTo(p)) }}>
-      <span className="mono">{p.name[0]?.toUpperCase() ?? '?'}</span>
+      <span className="mono">{initialOf(p.name)}</span>
       <span className="pr-n">{p.name}{p.uid ? <small>UID {p.uid}</small> : null}</span>
       <span className="pr-r">
         {h?.fresh ? <span className="nw">{h.fresh} new</span> : null}
@@ -99,20 +100,20 @@ function PinnedList({ ctx, feed, onClose }: { ctx: ScopeCtxValue; feed: FeedResp
       ) : null}
       <div className="bpop-l">
         {tab === 'players'
-          ? !pins.players.length ? <div className="empty">no pinned players yet! open a profile and pin someone to keep them here :P</div>
-            : !players.length ? <div className="empty">hmm... no pinned player matches "{q.trim()}".</div>
+          ? !pins.players.length ? <div className="empty">no pinned players yet</div>
+            : !players.length ? <div className="empty">nothing matches "{q.trim()}"</div>
             : <>
               {order === 'new' && fresh.length ? <><h6>New builds <b>{fresh.length}</b></h6>{fresh.map(prow)}</> : null}
               {order === 'new' && fresh.length && rest.length ? <h6>Earlier</h6> : null}
               {rest.map(prow)}
             </>
-          : !pins.boards.length ? <div className="empty">no pinned boards yet! pin one from its board page :P</div>
-            : !boards.length ? <div className="empty">hmm... no pinned board matches "{q.trim()}".</div>
+          : !pins.boards.length ? <div className="empty">no pinned boards yet</div>
+            : !boards.length ? <div className="empty">nothing matches "{q.trim()}"</div>
             : boards.map((id) => {
               const b = mine.find((x) => x.resonatorId === id), h = heard.boards.get(id), total = totals.get(id) ?? 0
               return (
                 <div key={id} className="pr" role="button" tabIndex={0} onClick={() => go(boardPath(id))} onKeyDown={(event) => { if (event.key === 'Enter') go(boardPath(id)) }}>
-                  <img src={resFace(id)} alt="" />
+                  <img src={boardFace(id)} alt="" />
                   <span className="pr-n">{resName(id)}<small>{plural(total, 'build')}</small></span>
                   <span className="pr-r">
                     {h?.fresh ? <span className="nw">{h.fresh} new</span> : null}
@@ -124,9 +125,9 @@ function PinnedList({ ctx, feed, onClose }: { ctx: ScopeCtxValue; feed: FeedResp
             })}
       </div>
       <div className="bpop-f">
-        {feed ? <><span>{fresh.length ? `${plural(fresh.length, 'player')} uploaded since you last looked` : 'Nothing new since you last looked'}</span>
+        {feed ? <><span>{fresh.length ? `${plural(fresh.length, 'player')} uploaded since you last looked` : 'nothing new since you last looked'}</span>
           <button onClick={() => go(`${LB}?kind=pins`)}>Show their builds</button></>
-          : <span>your pins stay in this browser. sign in to sync them across devices :P</span>}
+          : <span>your pins live in this browser</span>}
       </div>
     </div>
   )
@@ -139,7 +140,7 @@ export function Nav({ ctx, tab, staff, today, finder }: { ctx: ScopeCtxValue; ta
   const account = ctx.me?.account?.id ?? null
   // the feed marks pins that uploaded since the viewer last read it; it requires an account and is keyed by it, waits
   // for the page's own reads, and refetches each minute in view
-  const feed = useQuery({ ...lbq.feed(account ?? ''), enabled: Boolean(account), refetchInterval: LIVE_MS }).data ?? null
+  const feed = useQuery({ ...lbq.feed(account ?? ''), enabled: Boolean(account) }).data ?? null
   // a running mute, suspension or ban marks the You channel with a warning
   const sanctions = useQuery({ ...lbq.sanctions(), enabled: Boolean(account), staleTime: 5 * 60_000 }).data?.sanctions
   const trouble = troubleOf(ctx.me, sanctions)
@@ -164,7 +165,7 @@ export function Nav({ ctx, tab, staff, today, finder }: { ctx: ScopeCtxValue; ta
 
   const mine = ctx.mine?.builds.length ?? 0
   const ch = (key: Exclude<Tab, null>, path: string, icon: ReactNode, label: string, sub: string, bad = false) => (
-    <button className={`ch${tab === key ? ' on' : ''}${bad ? ' bad' : ''}`} onClick={() => ctx.go(path)} aria-current={tab === key ? 'page' : undefined}>
+    <button className={`ch${tab === key ? ' on' : ''}${bad ? ' bad' : ''}`} onClick={() => ctx.go(path)} {...readies(path)} aria-current={tab === key ? 'page' : undefined}>
       <span className="k-well">{icon}</span><span className="ch-t"><b>{label}</b><small>{sub}</small></span>
     </button>
   )

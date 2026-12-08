@@ -4,4 +4,4 @@
                can alter what a card reads as, so stored cards can be re-read and their diffs reviewed.
 */
 
-export const CARD_PARSER_VER = '2026-11-26.13'
+export const CARD_PARSER_VER = '2026-12-02.14'

@@ -7,7 +7,7 @@ import type { RuntimeValue } from '../types.ts'
 import type { ActionPlan, ActionTimeline } from '../../../domain/rotationActions/types'
 import { PlanTranslationError } from '../planCoverage'
 import { advanceEffectState, createEffectState, findAction, holdEffect, holdStatus,
-  playCast, playSupport, playSwap, playTick } from './execute.ts'
+  playCast, playHpCost, playInfliction, playSupport, playSwap, playTick } from './execute.ts'
 import { echoAction, equippedEchoActionId } from '../gear/echo.ts'
 import { readTimeline } from '../../../domain/rotationActions/timelines.ts'
 import { omit } from '../omissions'
@@ -18,9 +18,9 @@ const TICKED = new Set(['spectroFrazzle', 'aeroErosion', 'fusionBurst', 'glacioC
 const HELD = new Set([...TICKED, 'havocBane', 'electroRage', 'heliacalEmber'])
 // Shifting is active on the reference timeline until the break; equipment responds to each reapplication, including
 // Glint of Clouds, as a separate event
-const SHIFTING = new Set(['tuneStrainShifting', 'tuneRuptureShifting', 'tuneHackShifting'])
+const SHIFTING = new Set(['tuneStrainShifting', 'tuneRuptureShifting', 'tuneHackShifting', 'tuneConcordShifting'])
 const shiftingOf = (name?: string): string | undefined => {
-  const match = /^Tune (Strain|Rupture|Hack) - Shifting$/.exec(name ?? '')
+  const match = /^Tune (Strain|Rupture|Hack|Concord) - Shifting$/.exec(name ?? '')
   return match ? `tune${match[1]}Shifting` : undefined
 }
 
@@ -33,13 +33,30 @@ const EFFECT_OPS = new Set(['grantEffect', 'removeEffect', 'setEffectStacks', 'd
 
 const normalizeName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+function* withMarkerAfterBreak(events: RuntimeValue[], breaksAt: Map<number, number>) {
+  const deferred: [number, RuntimeValue][] = []
+  for (const [index, event] of events.entries()) {
+    const breakIndex = breaksAt.get(event[0])
+    if (breakIndex != null && index < breakIndex && event[1] === 'state' &&
+      event[3] === 'Interfered Marker' && event[4] > 0) {
+      deferred.push([index, event])
+      continue
+    }
+    yield [index, event] as const
+    if (index === breakIndex && deferred.length) {
+      yield* deferred
+      deferred.length = 0
+    }
+  }
+}
+
 // the timeline for this scenario's scored seat and sequence, if the plan has one
 export function timelineFor(plan: ActionPlan, seat: number, sequence: number, policy?: RuntimeValue): ActionTimeline | null {
   const exact = readTimeline(plan.timelines, seat, sequence)
   if (exact || !policy?.allowPartial || !plan.timelines) return exact
   const candidates = Object.keys(plan.timelines.runs).map(key => key.split(':').map(Number))
-    .filter(([slot, value]) => slot === seat && Number.isInteger(value)).map(([, value]) => value)
-    .sort((a, b) => Number(a > sequence) - Number(b > sequence) || Math.abs(a - sequence) - Math.abs(b - sequence))
+    .filter(([slot, value]) => slot === seat && Number.isInteger(value) && value < sequence).map(([, value]) => value)
+    .sort((a, b) => b - a)
   for (const candidate of candidates) {
     const timeline = readTimeline(plan.timelines, seat, candidate)
     if (!timeline) continue
@@ -52,7 +69,14 @@ export function timelineFor(plan: ActionPlan, seat: number, sequence: number, po
 
 // each kit as the timeline replays it: effects the timeline governs (and every negative status) become plain holders
 // the timeline sets, and only rules on the rest run
-export function timelineKits(rulesets: RuntimeValue, plan: ActionPlan): RuntimeValue {
+export function timelineKits(rulesets: RuntimeValue, plan: ActionPlan, timeline?: ActionTimeline): RuntimeValue {
+  const observed = new Map<string, Set<string>>()
+  for (const event of timeline?.events ?? []) if (event[1] === 'infliction' && event[5] != null) {
+    const owner = String(plan.team[event[2]].resonatorId)
+    const statuses = observed.get(owner) ?? new Set<string>()
+    statuses.add(event[3])
+    observed.set(owner, statuses)
+  }
   return Object.fromEntries(Object.entries(rulesets as Record<string, RuntimeValue>).map(([id, rules]) => {
     const owned = new Set(plan.timelines?.owns[id] ?? [])
     const governed = new Set(Object.entries(rules.effects as Record<string, RuntimeValue>)
@@ -83,6 +107,9 @@ export function timelineKits(rulesets: RuntimeValue, plan: ActionPlan): RuntimeV
       : operation.op === 'grantEffect' ? rules.effects[operation.effect]?.status?.key ??
         (rules.effects[operation.effect]?.name === 'Heliacal Ember' ? 'heliacalEmber' : shiftingOf(rules.effects[operation.effect]?.name)) : undefined
     const signal = (operation: RuntimeValue): RuntimeValue => {
+      // recorded casts already encode cancelled hits. native effect lifecycles
+      // still need their sentOff callbacks, without cancelling those casts again
+      if (operation.op === 'sendOthersOff') return { op: 'signalSentOff' }
       const status = statusOf(operation)
       if (!status || !HELD.has(status) && !SHIFTING.has(status)) return operation
       if (HELD.has(status)) inflicts.add(status)
@@ -93,7 +120,7 @@ export function timelineKits(rulesets: RuntimeValue, plan: ActionPlan): RuntimeV
     // refreshes, and timeline snapshots set stacks
     const refreshable = (operation: RuntimeValue): boolean => operation.op === 'grantEffect' &&
       refreshableEffect(String(operation.effect))
-    const kept = (operation: RuntimeValue) => operation.op === 'signalStatus' || operation.refreshOnly === true ||
+    const kept = (operation: RuntimeValue) => operation.op === 'signalStatus' || operation.op === 'signalSentOff' || operation.refreshOnly === true ||
       operation.op === 'grantEffect' && rules.effects[operation.effect]?.replayGrants === true || !TIMELINE_OPS.has(operation.op) &&
       !(EFFECT_OPS.has(operation.op) && governed.has(Number(operation.effect)))
     const ruleList = (rules.rules as RuntimeValue[]).map((rule) => ({ ...rule, operations: rule.operations
@@ -101,7 +128,8 @@ export function timelineKits(rulesets: RuntimeValue, plan: ActionPlan): RuntimeV
         const signaled = signal(operation)
         return signaled !== operation ? signaled : refreshable(operation) && !rules.effects[operation.effect]?.replayGrants
           ? { ...operation, refreshOnly: true } : operation
-      }).filter(kept) }))
+      }).filter((operation: RuntimeValue) => kept(operation) && !(operation.op === 'signalStatus' &&
+        observed.get(id)?.has(operation.status))) }))
       .filter((rule) => rule.operations.length)
     return [id, { ...rules, effects, sourceEffects: rules.effects, rules: ruleList, clockRules: [], enemyStatuses: {}, statusConversions: {}, governed, inflicts }]
   }))
@@ -121,8 +149,10 @@ function resolveActionId(member: RuntimeValue, name: string, landed: number): nu
     .filter(([, action]) => normalizeName(action.name) === normalizeName(name))
   // a name two forms share: the one with room for every hit that landed
   if (found.length > 1) {
-    const fits = found.filter(([, action]) => action.events.filter((event: RuntimeValue) => event.damage).length >= landed)
-    return Number((fits[0] ?? found[0])[0])
+    const exact = found.filter(([, action]) => action.name === name)
+    const candidates = exact.length ? exact : found
+    const fits = candidates.filter(([, action]) => action.events.filter((event: RuntimeValue) => event.damage).length >= landed)
+    return Number((fits[0] ?? candidates[0])[0])
   }
   try { return findAction(member, name)[0] }
   catch (error) {
@@ -177,6 +207,7 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
   const consumptions = new Map<string, RuntimeValue[]>()
   const hitControls = new Map<string, RuntimeValue[]>()
   const hitInflictions = new Map<string, RuntimeValue[]>()
+  const parsedScalars = new Map<string, RuntimeValue>()
   for (const event of events) if (event[1] === 'hitInfliction') {
     const key = `${event[0]}|${event[2]}|${event[3]}`
     const rows = hitInflictions.get(key) ?? []
@@ -186,7 +217,13 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
   for (const event of events) if (event[1] === 'hitControl') {
     const key = `${event[0]}|${event[2]}|${event[3]}`
     const changes = hitControls.get(key) ?? []
-    changes.push({ hit: event[4], owner: seat(event[5]), path: event[6], value: JSON.parse(event[7]) })
+    const serialized: string = event[7]
+    let value = parsedScalars.get(serialized)
+    if (value === undefined) {
+      value = JSON.parse(serialized)
+      if (value === null || typeof value !== 'object') parsedScalars.set(serialized, value)
+    }
+    changes.push({ hit: event[4], owner: seat(event[5]), path: event[6], value })
     hitControls.set(key, changes)
   }
   for (const event of events) if (event[1] === 'consume') {
@@ -211,21 +248,30 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
   const held = (effectId: number, target: RuntimeValue): RuntimeValue => fight.effects.find((effect: RuntimeValue) =>
     effect.id === effectId && effect.target === target && effect.until > fight.frame)
   const lastCastAt = new Map<number, number>()
+  const swapsAt = new Map<number, { index: number, incoming: number }>()
+  const breaksAt = new Map<number, number>()
   events.forEach((event, index) => {
+    if (event[1] === 'swap') swapsAt.set(event[0], { index, incoming: seat(event[2]) })
+    if (event[1] === 'cast' && event[3] === '#tuneBreak' && !breaksAt.has(event[0])) breaksAt.set(event[0], index)
     if (event[1] !== 'cast' || event[3].startsWith('#')) return
     const owner = seat(event[2]), member = fight.members[owner]
     const action = member.ruleset.actions[resolveActionId(member, event[3], event[4])]
     if (action?.timing?.timeStop)
       lastCastAt.set(event[0], index)
   })
-  for (const [index, event] of events.entries()) {
+  // a folded roster can see the new Marker on the hit that caused the same-frame Tune Break: apply that grant after
+  // the break, with the source indices used by editor exports
+  for (const [index, event] of breaksAt.size ? withMarkerAfterBreak(events, breaksAt) : events.entries()) {
     const [frame, kind] = event
     const lastCast = lastCastAt.get(frame)
+    const swap = swapsAt.get(frame)
+    const waitingForStop = lastCast != null && index <= lastCast
     advanceEffectState(fight, Math.min(Math.max(frame, fight.frame), fight.frameLimit),
-      (kind === 'heal' || kind === 'shield') && event[3] !== 1 ? true : lastCast != null && index <= lastCast
-        // an ordinary tail due on this frame precedes the next cast; only captured hits shifted onto the time-stop
-        // frame wait for its cast
-        ? (pending: RuntimeValue) => pending.capturedTimingShift === true : false)
+      (kind === 'heal' || kind === 'shield' || kind === 'hpCost') && event[3] !== 1 ? true : !waitingForStop && !swap ? false : (pending: RuntimeValue) => {
+        // an observed handoff settles whether this hit pays before or after swap expiry
+        if (swap && pending.onFieldAtHit != null) return pending.onFieldAtHit === swap.incoming && index <= swap.index
+        return waitingForStop && pending.capturedTimingShift === true
+      })
     switch (kind) {
       case 'section': fight.trace.push({ type: 'section', index: event[2], frame: fight.frame }); break
       case 'swap': playSwap(fight, seat(event[2])); break
@@ -264,15 +310,20 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
           }
         }
         const castTrace = playCast(fight, owner, castId, landed, event[5], index,
-          useRecordedHits ? event[6] : undefined, incoming, useRecordedHits ? event[7] : undefined, hitInflictions.get(consumptionKey))
-        const changes = hitControls.get(`${event[0]}|${event[2]}|${event[3]}`)
+          useRecordedHits ? event[6] : undefined, incoming, useRecordedHits ? event[7] : undefined, hitInflictions.get(consumptionKey),
+          useRecordedHits ? event[9]?.map((slot: number | null) => slot == null ? null : seat(slot)) : undefined)
+        const changes = hitControls.get(consumptionKey)
         if (changes?.length) {
           castTrace.hitControls = changes
           const damageEvents = member.ruleset.actions[castId]?.events.filter((event: RuntimeValue) => event.damage) ?? []
+          const targetStates: Record<string, RuntimeValue>[] = damageEvents.map(() => Object.create(null))
+          for (const change of changes) {
+            const target = targetStates[change.hit]
+            if (target && change.path.startsWith('enemy.combat.')) target[change.path.slice('enemy.combat.'.length)] = change.value
+          }
           fight.observedTargetStates ??= {}
           fight.observedTargetStates[castTrace.instance] = Object.fromEntries(damageEvents.map((event: RuntimeValue, hit: number) =>
-            [event.id, Object.fromEntries(changes.filter((change: RuntimeValue) => change.hit === hit &&
-              change.path.startsWith('enemy.combat.')).map((change: RuntimeValue) => [change.path.slice('enemy.combat.'.length), change.value]))]))
+            [event.id, targetStates[hit]]))
         }
         if (spent.length) castTrace.spentEffects = (spentBy.get(index) ?? []).map((prior: RuntimeValue, at: number) =>
           ({ owner: prior.owner, effectId: prior.id, stacks: prior.stacks,
@@ -329,9 +380,19 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
         break
       }
       case 'tick': if (TICKED.has(event[3])) playTick(fight, seat(event[2]), event[3], event[4], pairedRage.get(index)); break
+      case 'infliction': {
+        const owner = seat(event[2]), status = event[3]
+        const action = event[5] == null ? undefined : resolveActionId(fight.members[owner], event[5], -1)
+        playInfliction(fight, owner, status, event[4], action ?? undefined, !SHIFTING.has(status))
+        break
+      }
       case 'heal': case 'shield': {
-        const owner = seat(event[2]), actionId = event[4] == null ? undefined : resolveActionId(fight.members[owner], event[4], -1)
-        playSupport(fight, owner, kind, actionId)
+        const owner = seat(event[2]), actionId = event[4] ? resolveActionId(fight.members[owner], event[4], -1) : undefined
+        playSupport(fight, owner, kind, actionId, event[5] === 'self')
+        break
+      }
+      case 'hpCost': {
+        playHpCost(fight, seat(event[2]), event[4])
         break
       }
       case 'control': {

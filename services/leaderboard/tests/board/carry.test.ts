@@ -17,7 +17,7 @@ const B = 600_000_002
 
 function place(store: BoardStore, uid: number, salt: number, now: number) {
   return store.place({ uid, player: facts(uid), card: `c${uid}-${salt}`, snap: snapOf(uid, 0, salt), snapHash: `h${uid}-${salt}`, seq: 0,
-    drawnAt: now, owner: true, now }).placement
+    drawnAt: now, owner: true, verified: true, now }).placement
 }
 
 function score(store: BoardStore, local: number, value: number, now: number, rs = 1) {

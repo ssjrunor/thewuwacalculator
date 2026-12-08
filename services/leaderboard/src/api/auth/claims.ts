@@ -89,6 +89,6 @@ export const endSessionStatements = (context: Pick<RouteContext, 'env' | 'now'>,
 
 export function requireFresh(fresh: boolean): void {
   if (!fresh) {
-    throw new HttpError('not_fresh', "oopsies... this card was first generated too long ago. change your build in game, generate a new card and send it within 15 minutes. requesting the same unchanged build can give you the old card again :P")
+    throw new HttpError('not_fresh', 'this card is over 15 minutes old')
   }
 }

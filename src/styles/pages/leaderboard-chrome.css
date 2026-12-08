@@ -42,7 +42,7 @@
 
 .lbd { position: fixed; inset: auto 0 0; z-index: 85; pointer-events: none }
 .lbd-comp, .lbd-stack { pointer-events: auto }
-.lbd-comp { position: fixed; left: 50%; bottom: 1.1rem; width: 25rem; transform: translateX(-50%); transition: width .3s var(--ez) }
+.lbd-comp { position: fixed; left: 50%; bottom: 1.1rem; width: 25rem; transform: translateX(-50%); transition: width .3s var(--ez), opacity .2s }
 .lbd-comp.open { width: min(40rem, calc(100vw - 2rem)) }
 .lbd-bar { display: flex; align-items: center; gap: .65rem; width: 100%; height: 2.6rem; padding: 0 .55rem 0 1rem; border-radius: 999px; font-size: .8rem; color: var(--say);
   background: color-mix(in srgb, var(--sheet) 92%, transparent); backdrop-filter: blur(8px); box-shadow: inset 0 0 0 1px var(--hair-2), 0 18px 40px -16px rgba(0, 0, 0, .5); transition: box-shadow .2s, color .2s }
@@ -53,10 +53,13 @@
 .lbd-sheet::before { content: ""; position: absolute; inset: 0 1.4rem auto; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent) }
 @keyframes lbd-rise { from { opacity: 0; transform: translateY(8px) } }
 .lbd-field { display: flex; align-items: center; gap: .6rem; height: 2.8rem; padding: 0 .35rem 0 .85rem; border-radius: .7rem; background: var(--bg); box-shadow: inset 0 0 0 1px var(--hair-2); color: var(--whisper) }
-.lbd-field:focus-within { box-shadow: inset 0 0 0 1px var(--accent) }
+.lbd-field:focus-within, .lbd-field.over { box-shadow: inset 0 0 0 1px var(--accent) }
 .lbd-field svg { width: 1rem; height: 1rem; flex: none }
 .lbd-field input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font: .82rem var(--mono-font); color: var(--text) }
 .lbd-field input::placeholder { color: var(--whisper) }
+.lbd-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: .82rem var(--mono-font); color: var(--text) }
+.lbd-img { display: grid; place-items: center; flex: none; width: 2.1rem; height: 2.1rem; border-radius: .5rem; color: var(--say) }
+.lbd-img:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent) }
 .lbd-go { height: 2.1rem; padding: 0 1rem; border-radius: .5rem; background: var(--accent); color: var(--bg); font: 700 .74rem var(--display-font) }
 .lbd-go:disabled { opacity: .6; cursor: default }
 .lbd-n { flex: none; font: 500 .62rem var(--mono-font); color: var(--whisper); font-variant-numeric: tabular-nums }
@@ -92,163 +95,89 @@
 .lbd-x { align-self: stretch; padding: 0 .65rem; color: var(--whisper) }
 .lbd-x:hover { color: var(--text) }
 .lbd-x svg { width: .8rem; height: .8rem }
+.lfq-btn { position: fixed; left: calc(50% + 13rem); bottom: 1.1rem; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; pointer-events: auto; color: var(--say);
+  background: color-mix(in srgb, var(--sheet) 92%, transparent); backdrop-filter: blur(8px); box-shadow: inset 0 0 0 1px var(--hair-2), 0 18px 40px -16px rgba(0, 0, 0, .5); transition: color .2s, box-shadow .2s, opacity .2s }
+.lfq-btn:hover { color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 18px 40px -16px rgba(0, 0, 0, .5) }
+.lfq-btn svg { width: 1rem; height: 1rem }
+.lbd .lfq-btn kbd { position: absolute; right: -.3rem; top: -.45rem; margin: 0; background: var(--bg) }
+.lfq-btn.gone, .lbd-comp.asking { opacity: 0; pointer-events: none }
+.lfq { --lfq-ease: cubic-bezier(.16, 1, .3, 1); --h: max(14.5rem, calc(var(--b) + 3.875rem)); --m: max(7.25rem, calc(var(--b) + .625rem)); position: fixed; inset: 0; pointer-events: auto; outline: none }
+.lfq-haze { position: fixed; inset: 0; opacity: 0; transition: opacity .5s;
+  background: linear-gradient(to top, color-mix(in srgb, var(--bg) 97%, transparent), color-mix(in srgb, var(--bg) 93%, transparent) calc(var(--h) + 3rem), color-mix(in srgb, var(--bg) 65%, transparent) calc(var(--h) + 12.5rem), color-mix(in srgb, var(--bg) 50%, transparent)) }
+.lfq.on .lfq-haze { opacity: 1 }
+.lfq.menu .lfq-haze { background: linear-gradient(to top, color-mix(in srgb, var(--bg) 97%, transparent), color-mix(in srgb, var(--bg) 90%, transparent) calc(var(--m) + 3.25rem), color-mix(in srgb, var(--bg) 62%, transparent) calc(var(--m) + 18.75rem), color-mix(in srgb, var(--bg) 45%, transparent)) }
+.lfq.log .lfq-haze { background: color-mix(in srgb, var(--bg) 94%, transparent) }
+.lfq-box { position: fixed; left: calc(50% - 12.5rem); bottom: 1.1rem; width: 28.1rem; height: 2.6rem; border-radius: 1.3rem; overflow: hidden;
+  background-color: color-mix(in srgb, var(--sheet) 92%, transparent); box-shadow: inset 0 0 0 1px var(--hair-2);
+  transition: left .6s var(--lfq-ease), bottom .6s var(--lfq-ease), width .6s var(--lfq-ease), height .6s var(--lfq-ease), border-radius .6s var(--lfq-ease), background-color .2s, box-shadow .2s }
+.lfq-box::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; opacity: 0; transform: scaleX(.2); transform-origin: 0 50%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--text) 55%, transparent), color-mix(in srgb, var(--text) 16%, transparent) 55%, transparent); transition: opacity .3s .25s, transform .7s .25s var(--lfq-ease) }
+.lfq.on .lfq-box { left: calc(50% - 27.25rem); bottom: 2rem; width: 54.5rem; height: var(--h); border-radius: 0; background-color: transparent; box-shadow: inset 0 0 0 1px transparent }
+.lfq.on .lfq-box::after { opacity: 1; transform: none }
+.lfq.on.menu .lfq-box { height: var(--m) }
+.lfq.on.log .lfq-box { height: calc(100vh - 10.5rem) }
+.lfq-in { position: absolute; inset: 0; padding: 1.75rem 0 2.125rem; opacity: 0; transition: opacity .2s; cursor: pointer }
+.lfq.on .lfq-in { opacity: 1; transition: opacity .3s .3s }
+.lfq-top { display: flex; align-items: center; gap: .75rem; height: 1.375rem; color: var(--text) }
+.lfq-rip { width: 1.25rem; height: 1.25rem; flex: none }
+.lfq-top.talking .lfq-rip { color: var(--accent) }
+.lfq-top.talking .lfq-rip path { animation: lfq-rip 1.1s ease-in-out infinite }
+.lfq-top.talking .lfq-rip path + path { animation-delay: .2s }
+@keyframes lfq-rip { 0%, 100% { opacity: .2 } 45% { opacity: 1 } }
+.lfq-top b { font: 800 .95rem/1 var(--display-font); letter-spacing: .06em }
+.lfq-top > span { flex: 1; height: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--text) 26%, transparent), transparent) }
+.lfq-top em { font: normal 500 .64rem var(--mono-font); color: var(--whisper); font-variant-numeric: tabular-nums }
+.lfq-t { display: flex; align-items: center; gap: .4rem; font: 500 .7rem var(--mono-font); color: var(--whisper) }
+.lfq-t:hover, .lfq-t[aria-pressed=true] { color: var(--text) }
+.lfq-t svg { width: .95rem; height: .95rem }
+.lfq-t:disabled { cursor: default; color: color-mix(in srgb, var(--whisper) 70%, transparent); font-variant-numeric: tabular-nums }
+.lfq.held .lfq-haze { cursor: default }
+.lbd .lfq-t kbd { margin: 0; padding: 0; box-shadow: none; font-size: .58rem }
+.lfq-x { margin-left: .5rem }
+.lfq-line { width: 51.25rem; margin: 1.375rem 0 0; font-size: 1.32rem; line-height: 1.6; color: var(--text); text-wrap: pretty }
+.lfq-rest { color: transparent }
+.lfq-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0 }
+.lfq-more { position: absolute; right: 0; bottom: 1.625rem; width: 1rem; height: 1rem; color: var(--text); opacity: 0; transition: opacity .2s }
+.lfq-more.on { opacity: 1; animation: lfq-bob 1s ease-in-out infinite }
+@keyframes lfq-bob { 50% { transform: translateY(4px) } }
+.lfq-log { position: absolute; left: 0; right: 0; top: 5.25rem; bottom: 2.125rem; overflow: auto; padding-right: 1rem; scrollbar-width: thin; cursor: auto }
+.lfq-log p { margin: 0; font-size: 1.14rem; line-height: 1.82; color: var(--text) }
+.lfq-opts { position: fixed; left: calc(50% - 27.25rem); bottom: calc(var(--m) + 3.5rem); transition: bottom .6s var(--lfq-ease); display: flex; flex-direction: column; align-items: flex-start; gap: .625rem; pointer-events: none }
+.lfq-opt { display: inline-flex; align-items: center; gap: .75rem; max-width: 47.5rem; padding: .75rem 1.625rem; border-radius: 1.625rem; text-align: left; background: var(--text); color: var(--bg);
+  font: 600 .98rem/1.32 var(--display-font); box-shadow: 0 14px 34px -16px rgba(0, 0, 0, .9); opacity: 0; transform: translateY(26px) scale(.96);
+  transition: transform .5s var(--lfq-ease), opacity .3s, background-color .2s, box-shadow .2s; transition-delay: calc(var(--i) * 45ms), calc(var(--i) * 45ms), 0s, 0s }
+.lfq-opt span { text-wrap: balance }
+.lfq.on.menu .lfq-opt { opacity: 1; transform: none; pointer-events: auto }
+.lfq-opt.kb, .lfq-opt:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent), 0 14px 34px -16px rgba(0, 0, 0, .9) }
+.lfq-opt.done { background: color-mix(in srgb, var(--text) 55%, transparent) }
+.lfq-opt.done.kb { background: var(--text) }
+.lfq-opt i { font: normal 600 .6rem var(--mono-font); color: color-mix(in srgb, var(--accent) 60%, var(--bg)) }
+.lfq-opt.bye { background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--say); box-shadow: inset 0 0 0 1px var(--hair-2) }
+.lfq-opt.bye.kb { color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 60%, transparent) }
+.lfq-picked { position: fixed; z-index: 1; left: calc(50% - 27.25rem); bottom: calc(2rem + var(--h) - 1rem); max-width: 52.5rem; margin: 0; padding: .625rem 1.375rem; border-radius: 1.2rem;
+  background: var(--text); color: var(--bg); font: 700 .9rem/1.25 var(--display-font); text-wrap: balance; box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .9); pointer-events: none;
+  animation: lfq-pick .45s var(--lfq-ease) both; transition: bottom .6s var(--lfq-ease) }
+.lfq.log .lfq-picked { bottom: calc(100vh - 9.5rem) }
+@keyframes lfq-pick { from { opacity: 0; transform: translateY(8px) } }
+
 :is(.reduce-animation, .no-entrance-anim) :is(.lbi-pop, .lbd-sheet, .lbd-card, .lbd-face.wait, .lbd-card.wait .lbd-tx small::before) { animation: none }
+:is(.reduce-animation, .no-entrance-anim) :is(.lfq-picked, .lfq-more.on, .lfq-top.talking .lfq-rip path) { animation: none }
+.reduce-animation :is(.lfq-box, .lfq-box::after, .lfq-haze, .lfq-in, .lfq-opt, .lfq-picked, .lfq-btn) { transition: none }
 .reduce-animation .lbd-comp { transition: none }
 
-.ax .ax-g.lbi-on { color: var(--accent) }
-
 .lbm-panel { --amdl-w: 34rem }
-.lbm-panel:has(.ped) { --amdl-w: 56rem }
 .lbm { --say: color-mix(in srgb, var(--amdl-text) 72%, transparent); --whisper: color-mix(in srgb, var(--amdl-text) 48%, transparent);
   --hair: color-mix(in srgb, var(--amdl-text) 10%, transparent); --hair-2: color-mix(in srgb, var(--amdl-text) 18%, transparent);
   display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto }
 .lbm-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: .95rem .95rem 1.1rem }
-.lbm-lead { margin: .6rem 0 .7rem; max-width: 60ch; font-size: .8rem; line-height: 1.5; color: var(--say); text-align: left }
-.lbm-quiet { margin: .6rem 0; font: 500 .66rem var(--amdl-mono); color: var(--whisper) }
-.lbm-note { margin: .8rem 0 0; font-size: .76rem; color: var(--amdl-bad) }
 .lbm .lk { padding: 0; border: 0; background: linear-gradient(var(--hair-2), var(--hair-2)) 0 100% / 100% 1px no-repeat, linear-gradient(var(--amdl-accent), var(--amdl-accent)) 0 100% / 0 1px no-repeat;
   color: var(--say); font: inherit; cursor: pointer; transition: background-size .25s, color .18s }
 .lbm .lk:hover { color: var(--amdl-text); background-size: 100% 1px, 100% 1px }
 .lbm .amdl__foot .lucide { width: .8rem; height: .8rem }
 
-.lsi-prov { display: grid; gap: .45rem }
-.lsi-pv { display: flex; align-items: center; gap: .7rem; height: 2.6rem; padding: 0 .9rem 0 .5rem; border-radius: .6rem; color: var(--amdl-text); text-decoration: none;
-  font-size: .84rem; font-weight: 600; box-shadow: inset 0 0 0 1px var(--hair-2); transition: box-shadow .18s, background .18s }
-.lsi-pv:hover { background: color-mix(in srgb, var(--amdl-text) 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amdl-accent) 55%, transparent) }
-.lsi-mk { display: grid; place-items: center; flex: none; width: 1.7rem; height: 1.7rem; border-radius: .45rem; font: 800 .74rem/1 var(--amdl-mono);
-  color: var(--amdl-text); background: color-mix(in srgb, var(--amdl-text) 8%, transparent) }
-.lsi-mk.discord, .lsi-pv.discord .lsi-mk { color: #fff; background: #5865f2 }
-.lsi-mk.google, .lsi-pv.google .lsi-mk { color: #1f1f1f; background: #f1f1f1 }
-.lsi-list { display: grid; margin: .5rem 0 .3rem }
-.lsi-row { display: flex; align-items: center; gap: .7rem; min-height: 2.8rem; padding: .35rem .2rem; border-bottom: 1px solid var(--hair) }
-.lsi-row:last-child { border-bottom: 0 }
-.lsi-mono { display: grid; place-items: center; flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; font: 800 .72rem/1 var(--amdl-mono); color: var(--say); box-shadow: inset 0 0 0 1px var(--hair-2) }
-.lsi-tx { display: grid; gap: .2rem; flex: 1; min-width: 0; text-align: left }
-.lsi-tx b { font-size: .84rem; font-weight: 600 }
-.lsi-tx small { font: 500 .62rem/1.2 var(--amdl-mono); color: var(--whisper) }
-.lsi-ic { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; padding: 0; border: 0; border-radius: .45rem; background: none; color: var(--whisper); cursor: pointer }
-.lsi-ic:hover:not(:disabled) { color: var(--amdl-text); background: color-mix(in srgb, var(--amdl-text) 6%, transparent) }
-.lsi-ic svg { width: .85rem; height: .85rem }
-.lsi-foot { font: 500 .6rem var(--amdl-mono); color: var(--whisper) }
-
 .frm { display: block; overflow: hidden }
 .frm > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: var(--fx, 50%) var(--fy, 50%);
   transform: scale(var(--fz, 1)); transform-origin: var(--fx, 50%) var(--fy, 50%) }
-
-.ped-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.6rem; align-items: start }
-.ped-f { display: grid; gap: .35rem; margin-top: .7rem; text-align: left }
-.ped-f > span { font-size: .74rem; font-weight: 600; color: var(--say) }
-.ped-f > small { justify-self: end; font: 500 .58rem var(--amdl-mono); color: var(--whisper) }
-.ped input, .ped textarea { width: 100%; box-sizing: border-box; padding: .5rem .65rem; border: 0; border-radius: .5rem; background: var(--amdl-sunk); color: var(--amdl-text);
-  font: 500 .82rem/1.4 var(--body-font); text-align: left; box-shadow: inset 0 0 0 1px var(--hair); outline: 0; resize: vertical }
-.ped input:focus, .ped textarea:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amdl-accent) 60%, transparent) }
-.ped-link { display: grid; grid-template-columns: 8rem minmax(0, 1fr) 1.8rem; gap: .4rem; margin-top: .55rem }
-.ped-x { display: grid; place-items: center; padding: 0; border: 0; border-radius: .45rem; background: none; color: var(--whisper); cursor: pointer }
-.ped-x:hover { color: var(--amdl-text); background: color-mix(in srgb, var(--amdl-text) 6%, transparent) }
-.ped-x svg { width: .85rem; height: .85rem }
-.ped-add { display: inline-flex; align-items: center; gap: .35rem; margin-top: .6rem; padding: .3rem 0; border: 0; background: none; color: var(--say); font: 500 .66rem var(--amdl-mono); cursor: pointer }
-.ped-add:hover { color: var(--amdl-accent) }
-.ped-add svg { width: .8rem; height: .8rem }
-.ped-feat { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .7rem }
-.ped-chip { display: inline-flex; align-items: center; gap: .4rem; height: 1.9rem; padding: 0 .65rem 0 .25rem; border: 0; border-radius: 999px; background: none; color: var(--say);
-  font: 500 .74rem var(--body-font); box-shadow: inset 0 0 0 1px var(--hair); cursor: pointer }
-.ped-chip img { width: 1.4rem; height: 1.4rem; border-radius: 50% }
-.ped-chip b { display: grid; place-items: center; width: 1rem; height: 1rem; margin-left: .2rem; border-radius: 50%; font: 800 .56rem/1 var(--amdl-mono); color: var(--bg); background: var(--amdl-accent) }
-.ped-chip.on { color: var(--amdl-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amdl-accent) 60%, transparent); background: color-mix(in srgb, var(--amdl-accent) 8%, transparent) }
-.ped-chip:disabled { opacity: .4; cursor: default }
-.ped-hint { margin: .5rem 0 0; font: 500 .6rem var(--amdl-mono); color: var(--whisper); text-align: left }
-
-.ped-look { --me: var(--accent); --raise: color-mix(in srgb, var(--amdl-text) 5%, var(--bg)); margin: .7rem 0 1.6rem }
-.ped-band { container-type: inline-size; position: relative; isolation: isolate; aspect-ratio: 73 / 7.05; border-bottom: 1px solid color-mix(in srgb, var(--amdl-text) 9%, transparent) }
-.ped-band > * { --u: calc(100cqw / 73) }
-.ped-fe { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab }
-.ped-fe.moving { cursor: grabbing }
-.ped-fe:focus-visible { outline: 2px solid color-mix(in srgb, var(--me) 75%, transparent); outline-offset: 2px }
-.ped-fe.empty { display: grid; place-items: center; padding: 0; border: 0; cursor: pointer; color: var(--whisper); font: 500 .62rem var(--amdl-mono) }
-.ped-fe.empty > span { display: inline-flex; align-items: center; gap: .4rem }
-.ped-fe.empty svg { width: .9rem; height: .9rem }
-.ped-fe.empty:hover { color: var(--amdl-text) }
-
-.ped-band-ban { --fy: 35%; position: absolute; z-index: -1; inset: 0; border-radius: calc(.9 * var(--u)) calc(.9 * var(--u)) 0 0; opacity: .3;
-  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent); mask-image: linear-gradient(180deg, #000 30%, transparent); transition: opacity .2s, -webkit-mask-size .2s }
-.ped-band-ban:is(:hover, :focus-visible, .moving) { opacity: .9; -webkit-mask-image: none; mask-image: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--me) 60%, transparent) }
-.ped-band-ban.empty { opacity: 1; -webkit-mask-image: none; mask-image: none; background: linear-gradient(100deg, color-mix(in srgb, var(--me) 16%, transparent), transparent 55%); place-items: center end; padding-right: 1rem }
-.ped-band-id { position: absolute; left: calc(1.25 * var(--u)); top: calc(1.4 * var(--u)); display: flex; align-items: center; gap: calc(1.1 * var(--u)); pointer-events: none }
-.ped-band-av { pointer-events: auto; flex: none; width: calc(4.5 * var(--u)); height: calc(4.5 * var(--u)); border-radius: calc(1.1 * var(--u)); background: color-mix(in srgb, var(--me) 10%, var(--bg));
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--me) }
-.ped-band-av.empty .mono { font: 800 calc(2 * var(--u))/1 var(--display-font); color: color-mix(in srgb, var(--me) 62%, var(--amdl-text)) }
-.ped-band-nm { display: grid; gap: calc(.55 * var(--u)); text-align: left }
-.ped-band-nm b { font: 800 calc(2.15 * var(--u))/1.02 var(--display-font); letter-spacing: -.03em; color: var(--amdl-text) }
-.ped-band-nm span { font: 400 calc(.75 * var(--u))/1 var(--amdl-mono); color: var(--whisper) }
-.ped-band-nm span:empty { display: none }
-.ped-look-row { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; gap: .9rem 1.6rem; margin-top: .9rem }
-.ped-fc { display: grid; gap: .45rem; text-align: left }
-.ped-fc-h { display: flex; align-items: center; gap: .7rem }
-.ped-fc-h b { font-size: .8rem; font-weight: 600 }
-.ped-fc-h i { font: 600 .56rem/1 var(--amdl-mono); font-style: normal; letter-spacing: .12em; text-transform: uppercase; color: var(--amdl-ok) }
-.ped-fc-h i.warn { color: var(--amdl-warn) }
-.ped-fc-h .lk { font-size: .72rem }
-.ped-zoom { display: grid; grid-template-columns: auto minmax(0, 1fr) 2.6rem 1.6rem; align-items: center; gap: .6rem }
-.ped-zoom.off { opacity: .45 }
-.ped-zoom > span, .ped-zoom output { font: 500 .6rem var(--amdl-mono); color: var(--whisper) }
-.ped-zoom output { text-align: right; font-variant-numeric: tabular-nums }
-.ped-zoom input { width: 100%; accent-color: var(--me) }
-.ped-ic { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: .45rem; color: var(--whisper) }
-.ped-ic:hover:not(:disabled) { color: var(--amdl-text); background: color-mix(in srgb, var(--amdl-text) 6%, transparent) }
-.ped-ic:disabled { opacity: .35 }
-.ped-ic svg { width: .8rem; height: .8rem }
-
-.ped-seen { grid-column: 2; grid-row: 1 / span 2; display: grid; gap: .35rem; align-content: start; justify-items: start }
-.ped-seen-h { font: 600 .54rem/1 var(--amdl-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--whisper) }
-.ped-seen-h + * + .ped-seen-h { margin-top: .35rem }
-.ped-pvc { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: .7rem; width: 19rem; height: 4.2rem; padding: .8rem .85rem .65rem;
-  border-radius: .75rem; background: var(--raise); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amdl-text) 12%, transparent) }
-.ped-pvc-ban { position: absolute; z-index: -1; inset: 0; opacity: .38; scale: 1.08; -webkit-mask-image: linear-gradient(#000 25%, transparent); mask-image: linear-gradient(#000 25%, transparent) }
-.ped-pvc-ban.wash { scale: 1; opacity: 1; background: radial-gradient(120% 140% at 0 0, color-mix(in srgb, var(--me) 24%, transparent), transparent 70%) }
-.ped-pvc-av { flex: none; width: 2.7rem; height: 2.7rem; border-radius: 50%; box-shadow: 0 0 0 2px var(--raise), 0 0 0 3.5px var(--me) }
-.ped-pvc b { font: 800 1.05rem/1.1 var(--display-font); color: var(--amdl-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.ped-nc { position: relative; isolation: isolate; overflow: hidden; display: inline-flex; align-items: center; gap: .42rem; max-width: 19rem; height: 2.06rem; padding: 0 .8rem 0 .42rem;
-  border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--me) 34%, transparent) }
-.ped-nc-bg { --fx: 60%; --fy: 28%; position: absolute; z-index: -1; inset: 0; background-color: color-mix(in srgb, var(--me) 34%, #141014);
-  -webkit-mask-image: linear-gradient(90deg, #000 30%, rgba(0, 0, 0, .55)); mask-image: linear-gradient(90deg, #000 30%, rgba(0, 0, 0, .55)) }
-.ped-nc-bg > img { mix-blend-mode: multiply }
-.ped-nc-av { flex: none; width: 1.35rem; height: 1.35rem; border-radius: 50%; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--me) 80%, #fff) }
-.ped-nc b { font-size: .92rem; font-weight: 700; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-:is(.ped-pvc-av, .ped-nc-av).mono { display: grid; place-items: center; color: #fff; font: 800 .62rem/1 var(--display-font); background: color-mix(in srgb, var(--me) 55%, #141014) }
-.ped-pvc-av.mono { font-size: 1rem }
-
-.ped-acc { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .75rem }
-.ped-acc button { width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 2px var(--bg), 0 0 0 2px transparent; transition: box-shadow .15s }
-.ped-acc button.none { background: conic-gradient(var(--accent) 0 50%, color-mix(in srgb, var(--amdl-text) 20%, transparent) 0) }
-.ped-acc button.on, .ped-acc-own.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--amdl-text) }
-.ped-acc-own { width: 1.5rem; height: 1.5rem; margin-left: .3rem; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amdl-text) 22%, transparent);
-  background: conic-gradient(from 90deg, #e5534b, #e5b84b, #6fcf6f, #4fb3c8, #6f6fe5, #c86fd8, #e5534b); -webkit-mask: radial-gradient(circle, transparent 38%, #000 40%); mask: radial-gradient(circle, transparent 38%, #000 40%) }
-.ped-acc-own.on { -webkit-mask: none; mask: none }
-.ped-pick { display: grid; grid-template-columns: minmax(0, 1fr) 6.4rem; gap: .5rem .6rem; align-items: center; margin-top: .7rem }
-.ped-pad { grid-column: 1 / -1; position: relative; height: 4.2rem }
-.ped-pad canvas { display: block; width: 100%; height: 100%; border-radius: .55rem; cursor: crosshair; touch-action: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amdl-text) 10%, transparent) }
-.ped-pad i { position: absolute; width: .8rem; height: .8rem; margin: -.4rem 0 0 -.4rem; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, .5) }
-.ped-hue { -webkit-appearance: none; appearance: none; width: 100%; height: .7rem; margin: 0; border-radius: 999px; cursor: pointer;
-  background: linear-gradient(90deg, hsl(0 75% 58%), hsl(60 75% 58%), hsl(120 75% 58%), hsl(180 75% 58%), hsl(240 75% 58%), hsl(300 75% 58%), hsl(359 75% 58%)) }
-.ped-hue::-webkit-slider-thumb { -webkit-appearance: none; width: .95rem; height: .95rem; border-radius: 50%; background: transparent; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, .5) }
-.ped-hue::-moz-range-thumb { width: .95rem; height: .95rem; border: 0; border-radius: 50%; background: transparent; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, .5) }
-.ped-hex { display: flex; align-items: center; gap: .4rem; height: 1.8rem; padding: 0 .5rem; border-radius: .5rem; background: var(--amdl-sunk) }
-.ped-hex span { flex: none; width: .8rem; height: .8rem; border-radius: 50%; background: conic-gradient(var(--accent) 0 50%, color-mix(in srgb, var(--amdl-text) 20%, transparent) 0) }
-.ped-hex input { min-width: 0; width: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--amdl-text); font: 500 .7rem var(--amdl-mono); text-transform: lowercase }
-.ped-tg { position: relative; display: flex; align-items: center; gap: .8rem; padding: .6rem 0; border-bottom: 1px solid var(--hair); cursor: pointer; text-align: left }
-.ped-tg:last-child { border-bottom: 0 }
-.ped-tg > span { display: grid; gap: .2rem; flex: 1 }
-.ped-tg b { font-size: .8rem; font-weight: 600 }
-.ped-tg small { font-size: .7rem; color: var(--whisper) }
-.ped-tg input { position: absolute; opacity: 0; width: 1px; height: 1px }
-.ped-tg i { flex: none; position: relative; width: 2rem; height: 1.1rem; border-radius: 999px; background: color-mix(in srgb, var(--amdl-text) 14%, transparent); transition: background .18s }
-.ped-tg i::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .8rem; height: .8rem; border-radius: 50%; background: var(--amdl-text); transition: transform .18s }
-.ped-tg input:checked + i { background: var(--amdl-accent) }
-.ped-tg input:checked + i::after { transform: translateX(.9rem); background: var(--bg) }
-.ped-tg input:focus-visible + i { outline: 2px solid color-mix(in srgb, var(--amdl-accent) 70%, transparent); outline-offset: 2px }
-.ped-note { font-size: .74rem; color: var(--amdl-bad) }
-.ped-foot { font: 500 .6rem var(--amdl-mono); color: var(--whisper) }
-.reduce-animation .ped-tg i, .reduce-animation .ped-tg i::after { transition: none }
 
 .pfm { min-width: 11rem; padding: .3rem; }
 .pfm-i { display: flex; align-items: center; gap: .55rem; width: 100%; height: 2.1rem; padding: 0 .7rem; border: 0; border-radius: .45rem; background: none;

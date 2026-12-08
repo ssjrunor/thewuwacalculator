@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
   description: the ruleset units a scenario score reads
-               (scripts/anchorgen/deps/units.mjs names them): its def, plan and
+               (services/leaderboard/tools/lib/units.mjs names them): its def, plan and
                selections, each member's resonator data and authored build
                (weapon, sets and the echoes that build resolves to), the scenario
                weapon, the scored seat's own echoes and sets, and `shared` for

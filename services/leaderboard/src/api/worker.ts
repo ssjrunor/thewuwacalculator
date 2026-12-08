@@ -9,11 +9,12 @@
 import type { ApiEnv, ReadMessage } from '../env.ts'
 import { HttpError, errorResponse, json, preflight, withCors } from '../lib/http.ts'
 import { API_PREFIX, Router, type ApiServices } from './router.ts'
-import { getCardStatus, submitCard, submitCards } from './cards/routes.ts'
-import { cardLogin, logout, me, optIn, optOut, patchPlayer, releaseUid } from './auth/routes.ts'
+import { loadBoard, loadRegistry, putObject, transferStatus } from './moderation/transfer.ts'
+import { getCardStatus, submitCard, submitCards, uploadCard } from './cards/routes.ts'
+import { cardLogin, logout, me, patchPlayer, releaseUid } from './auth/routes.ts'
 import { deleteOwnBuild, hideOwnBuild, ownProfile } from './builds/routes.ts'
 import {
-  getActivity, getBoard, getBoardStats, getBoards, getBuildDetail, getBuildPlayer, getLiveRuleset, getPlayerProfile, getBoardCounts, getCellDetail,
+  getActivity, getBoard, getBoardPins, getBoardSample, getBoardStats, getBoards, getBuildDetail, getBuildPlayer, getBoardView, getLiveRuleset, getPulse, getPlayerProfile, getBoardCounts, getCellDetail, getCellBenchmarks,
 } from './board/routes.ts'
 import { getProfiles } from './profiles.ts'
 import { submitReport } from './moderation/reports.ts'
@@ -25,13 +26,13 @@ import { ingestCard } from './read/ingest.ts'
 import { maintain, settleDeadReads } from './maintenance.ts'
 import { withSlowSql } from '../lib/slowSql.ts'
 import { health, timings } from './moderation/health.ts'
-import { markSetupPlayers } from './moderation/setup.ts'
-import { cardImage, editBuildDetails, inspectBuildCard, inspectCard, rereadCard, rescoreBuild, setCardUid } from './moderation/cards.ts'
+import { cardImage, editBuildDetails, inspectBuildCard, inspectCard, rereadCard, listUnverified, rescoreBuild, setCardUid, verifyBuild } from './moderation/cards.ts'
 import { createSeedBatch, finishSeedBatch, insertSeedRows, listSeedBatches, purgeSeedBatches } from './moderation/seed.ts'
 import { checkSamples, recordCheck } from './moderation/checks.ts'
-import { cancelRollout, listRulesets, rescoreBuilds, stampFingerprint, startRollout, sweepNow, uploadRulesetFile } from './moderation/rollouts.ts'
+import { cancelRollout, listRulesets, missingRulesetFiles, rescoreBuilds, stampFingerprint, startRollout, sweepNow, uploadRulesetFile } from './moderation/rollouts.ts'
+import { missingBenchmarks, uploadBenchmarks } from './moderation/benchmarks.ts'
 import {
-  assignReport, assignRole, clearDocument, listDocuments, reviewDocument, issueSanction, liftSanction, listMedia, noteReport, reportDetail, reviewMedia, subjectHistory,
+  assignReport, accountRoles, assignRole, clearDocument, listRoles, listDocuments, reviewDocument, issueSanction, liftSanction, listMedia, noteReport, reportDetail, reviewMedia, subjectHistory,
 } from './moderation/tools.ts'
 import { deleteAccount, finishSignIn, getProviders, removeLogin, startSignIn, unlinkUid } from './auth/account.ts'
 import {
@@ -44,7 +45,7 @@ import {
   unfollowBoard, unfollowPlayer,
 } from './social/follows.ts'
 import { listNotifications, readNotifications } from './social/notifications.ts'
-import { bookmarkBuild, buildSocial, listBookmarks, unbookmarkBuild } from './social/bookmarks.ts'
+import { bookmarkBuild, buildSocial, importBookmarks, listBookmarks, unbookmarkBuild } from './social/bookmarks.ts'
 import { decideAppeal, fileAppeal, listAppeals, ownSanctions } from './moderation/appeals.ts'
 import { createPreset, deletePreset, getSharedPreset, listPresets, updatePreset } from './presets/routes.ts'
 import { paceState, serving } from '../board/pace.ts'
@@ -54,6 +55,7 @@ export const READ_DLQ = 'lb-read-dlq'
 export const router = new Router()
   .on('POST', '/cards', submitCard)
   .on('POST', '/cards/batch', submitCards)
+  .on('POST', '/cards/image', uploadCard)
   .on('GET', '/cards/:id', getCardStatus)
   .on('POST', '/auth/card', cardLogin)
   .on('POST', '/auth/logout', logout)
@@ -86,6 +88,7 @@ export const router = new Router()
   .on('POST', '/feed/seen', markFeedSeen)
   .on('GET', '/players/:ref/social', playerSocial)
   .on('GET', '/bookmarks', listBookmarks)
+  .on('POST', '/bookmarks/import', importBookmarks)
   .on('PUT', '/builds/:id/bookmark', bookmarkBuild)
   .on('DELETE', '/builds/:id/bookmark', unbookmarkBuild)
   .on('GET', '/presets', listPresets)
@@ -102,22 +105,25 @@ export const router = new Router()
   .on('GET', '/notifications', listNotifications)
   .on('POST', '/notifications/read', readNotifications)
   .on('PATCH', '/players/me/uids/:uid', patchPlayer)
-  .on('POST', '/players/me/uids/:uid/opt-out', optOut)
-  .on('DELETE', '/players/me/uids/:uid/opt-out', optIn)
   .on('GET', '/players/me/profile', ownProfile)
   .on('DELETE', '/builds/:id', deleteOwnBuild)
   .on('PATCH', '/builds/:id', hideOwnBuild)
   .on('GET', '/builds/:id', getBuildDetail)
   .on('GET', '/builds/:id/player', getBuildPlayer)
   .on('GET', '/builds/:id/cells/:scenarioId', getCellDetail)
+  .on('GET', '/builds/:id/cells/:scenarioId/benchmarks', getCellBenchmarks)
   .on('GET', '/boards', getBoards)
   .on('GET', '/boards/:resonatorId', getBoard)
+  .on('GET', '/boards/:resonatorId/view', getBoardView)
   .on('GET', '/boards/:resonatorId/stats', getBoardStats)
+  .on('GET', '/boards/:resonatorId/sample', getBoardSample)
   .on('GET', '/boards/:resonatorId/counts', getBoardCounts)
+  .on('GET', '/boards/:resonatorId/pins', getBoardPins)
   .on('GET', '/players/:uid', getPlayerProfile)
   .on('GET', '/activity', getActivity)
   .on('GET', '/profiles', getProfiles)
   .on('GET', '/rulesets/live', getLiveRuleset)
+  .on('GET', '/pulse', getPulse)
   // returns whether the isolate's thread is free, without touching storage; dev's watchdog calls it
   // (tools/dev-wrangler.mjs)
   .on('GET', '/healthz', async ({ now }) => json({ ok: true, ...paceState(now) }))
@@ -134,7 +140,9 @@ export const router = new Router()
   .on('POST', '/admin/sanctions', issueSanction)
   .on('POST', '/admin/sanctions/:id/lift', liftSanction)
   .on('GET', '/admin/history/:kind/:id', subjectHistory)
-  .on('POST', '/admin/accounts/:id/role', assignRole)
+  .on('GET', '/admin/accounts/:id/roles', accountRoles)
+  .on('POST', '/admin/accounts/:id/roles', assignRole)
+  .on('GET', '/admin/roles', listRoles)
   .on('DELETE', '/admin/documents/:kind/:ownerId', clearDocument)
   .on('GET', '/admin/documents', listDocuments)
   .on('POST', '/admin/documents/:kind/:ownerId/reviewed', reviewDocument)
@@ -144,7 +152,6 @@ export const router = new Router()
   .on('POST', '/admin/media/:id', reviewMedia)
   .on('POST', '/admin/builds/:id/hide', hideBuild)
   .on('POST', '/admin/builds/:id/restore', restoreBuild)
-  .on('POST', '/admin/players/setup', markSetupPlayers)
   .on('GET', '/admin/seed', listSeedBatches)
   .on('POST', '/admin/seed', createSeedBatch)
   .on('POST', '/admin/seed/purge', purgeSeedBatches)
@@ -153,13 +160,22 @@ export const router = new Router()
   .on('POST', '/admin/cards/:id/block', blockCard)
   .on('GET', '/admin/cards/:id', inspectCard)
   .on('GET', '/admin/cards/:id/image', cardImage)
+  .on('GET', '/admin/builds/unverified', listUnverified)
+  .on('GET', '/admin/transfer', transferStatus)
+  .on('POST', '/admin/transfer/boards/:name', loadBoard)
+  .on('POST', '/admin/transfer/registry/:name', loadRegistry)
+  .on('PUT', '/admin/transfer/objects/:bucket', putObject)
   .on('GET', '/admin/builds/:id/card', inspectBuildCard)
   .on('POST', '/admin/cards/:id/reread', rereadCard)
   .on('POST', '/admin/cards/:id/uid', setCardUid)
   .on('POST', '/admin/builds/:id/rescore', rescoreBuild)
   .on('POST', '/admin/builds/:id/details', editBuildDetails)
+  .on('POST', '/admin/builds/:id/verified', verifyBuild)
   .on('GET', '/admin/rulesets', listRulesets)
   .on('PUT', '/admin/rulesets/:id/files', uploadRulesetFile)
+  .on('PUT', '/admin/rulesets/:id/benchmarks', uploadBenchmarks)
+  .on('POST', '/admin/rulesets/:id/benchmarks/missing', missingBenchmarks)
+  .on('POST', '/admin/ruleset-files/missing', missingRulesetFiles)
   .on('POST', '/admin/rulesets/:id/publish', publishRuleset)
   .on('POST', '/admin/rulesets/:id/rollout', startRollout)
   .on('POST', '/admin/rulesets/:id/fingerprint', stampFingerprint)
@@ -186,7 +202,7 @@ export async function handle(request: Request, env: ApiEnv, ctx: ExecutionContex
     if (error instanceof HttpError) response = errorResponse(error)
     else {
       console.error('unhandled', error)
-      response = errorResponse(new HttpError('internal', "oopsies... something went wrong on our side. try again in a little while :("))
+      response = errorResponse(new HttpError('internal', 'something broke on our end (x_x)'))
     }
   }
   return withCors(response, request, env.APP_ORIGIN)
@@ -201,8 +217,7 @@ export async function consumeReads(batch: MessageBatch<ReadMessage>, env: ApiEnv
     { keepWarm: keepsReaderWarm(batch.messages.map((message) => message.body)) })
   for (const message of batch.messages) {
     try {
-      const outcome = await ingestCard(env, message.body.cardId, { reader, sessionUids: message.body.ownerUids ?? [],
-        byPlayer: message.body.byPlayer === true, now: Date.now() })
+      const outcome = await ingestCard(env, message.body.cardId, { reader, sessionUids: message.body.ownerUids ?? [], now: Date.now() })
       console.log('read', message.body.cardId, outcome.kind, 'reason' in outcome ? outcome.reason : '')
       message.ack()
     } catch (error) {

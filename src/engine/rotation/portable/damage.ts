@@ -35,7 +35,7 @@ export function matchesSkill(skill: SkillDef, match: SkllMtchRule | undefined): 
     && (!match.labelIncludes?.length || match.labelIncludes.some((text) => skill.label.includes(text)))
 }
 
-// resolve skill variants, scaling, hit data, and scoped modifiers into scalar expressions for portable execution.
+// resolve skill variants, scaling, hit data, and scoped modifiers into scalar expressions for portable execution
 export function lowerSkill(team: PortableTeam, lane: number, definition: SkillDef, feature: FeatDef): PortableSkill {
   team.sync()
   const { ir } = team
@@ -93,8 +93,8 @@ export function lowerSkill(team: PortableTeam, lane: number, definition: SkillDe
   return skill
 }
 
-/** damage arithmetic is lowered once; candidate scoring executes only scalar
- * instructions, including caps, immunity and each archetype's distinct factors. */
+// damage arithmetic is lowered once; candidate scoring executes only scalar
+// instructions, including caps, immunity and each archetype's distinct factors
 export function lowerDamage(
   team: PortableTeam, lane: number, skill: PortableSkill, plane: readonly Scalar[],
   combat: Readonly<Record<string, Scalar>>, multiplier: Scalar,
@@ -108,9 +108,8 @@ export function lowerDamage(
   const layer = (field: keyof ModBuff) => ir.sum([attribute('all', field), attribute(definition.element, field), types(field), skill.buffs[field] ?? ir.zero])
   const scalar = (key: string) => skill.scalars[key] ?? ir.zero
   const percent = (value: Scalar) => ir.add(ir.one, ir.div(value, c(100)))
-  // absent scaling terms must disappear before liveness analysis: retaining
-  // ATK * 0 would incorrectly make ATK a Theory search dependency for an HP
-  // skill, multiplying the candidate space without changing damage.
+  // absent scaling terms are dropped before liveness analysis: ATK * 0 would make ATK a Theory search dependency of
+  // an HP skill, multiplying the candidate space without changing damage
   const scaling = [
     [definition.scaling.atk, plane[finalCoreCell('atk', 'final')]!],
     [definition.scaling.hp, plane[finalCoreCell('hp', 'final')]!],
@@ -156,7 +155,9 @@ export function lowerDamage(
     const rate = ir.div(ir.add(top('critRate'), layer('critRate')), c(100)), critDamage = ir.div(ir.add(top('critDmg'), layer('critDmg')), c(100))
     result = hitSum((hit) => average(ir.mul(ir.add(ir.mul(ir.mul(basePower, hit.multiplier), multiplier), ir.add(top('flatDmg'), skill.flat)), total), rate, critDamage))
     const totalScale = hitSum((hit) => ir.mul(hit.multiplier, multiplier), ir.one)
-    const fixed = hitSum((hit) => ir.select(ir.operation(ScalarOp.lt, ir.zero, totalScale), ir.div(ir.mul(ir.max(ir.one, scalar('fixedDmg')), ir.mul(hit.multiplier, multiplier)), totalScale), ir.max(ir.one, scalar('fixedDmg'))), ir.one)
+    const fixedValue = ir.mul(ir.max(ir.one, scalar('fixedDmg')), multiplier)
+    const fixed = hitSum((hit) => ir.select(ir.operation(ScalarOp.lt, ir.zero, totalScale),
+      ir.div(ir.mul(fixedValue, ir.mul(hit.multiplier, multiplier)), totalScale), fixedValue), ir.one)
     result = ir.select(ir.operation(ScalarOp.lt, ir.zero, scalar('fixedDmg')), fixed, res === 100 ? ir.zero : result)
   } else if (definition.archetype === 'tuneRupture' || definition.archetype === 'hack' || definition.archetype === 'tuneConcord') {
     const kind = definition.archetype

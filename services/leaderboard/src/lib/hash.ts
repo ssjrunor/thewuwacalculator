@@ -19,8 +19,13 @@ export async function hmacSha256Hex(key: string, message: string): Promise<strin
   return toHex(await crypto.subtle.sign('HMAC', cryptoKey, encoder.encode(message)))
 }
 
-/** hash of the normalized kuro address (parseCardInput output), keyed by LINK_HASH_KEY.
-    a link, a proxy link and a file name for the same card hash the same. */
+// hash of the normalized kuro address (parseCardInput output), keyed by LINK_HASH_KEY.
+// a link, a proxy link and a file name for the same card hash the same
 export function linkHash(key: string, normalizedUrl: string): Promise<string> {
   return hmacSha256Hex(key, normalizedUrl)
+}
+
+// the link hash of an uploaded image: a keyed hash of its bytes, prefixed so no address hashes the same
+export function uploadHash(key: string, imageSha256: string): Promise<string> {
+  return hmacSha256Hex(key, `upload:${imageSha256}`)
 }

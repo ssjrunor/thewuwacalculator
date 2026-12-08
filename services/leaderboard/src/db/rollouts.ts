@@ -7,7 +7,9 @@
                once every board has scored it (moderation/rollouts.ts).
 */
 
-export type RolloutKeep = 'scenario' | 'data' | 'none'
+// reuse: an old score stands where its reads are unchanged and the scorer is the same code or its scenario's check
+// confirms the new one (BoardDO.cellsOf); none: every build scores again
+export type RolloutKeep = 'reuse' | 'none'
 
 export interface RolloutRow {
   ruleset_id: string

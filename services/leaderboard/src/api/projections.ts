@@ -18,7 +18,8 @@ const publicId = (gbid: number) => formatBuildId(fromGbid(gbid))
 function statementsOf(db: D1Database, resonator: string, op: OutboxOp, now: number): D1PreparedStatement[] {
   switch (op.op) {
     case 'player_board':
-      return [op.standing > 0
+      // the row stays while any build is kept, since it names the boards the player is on
+      return [(op.kept ?? op.standing) > 0
         ? db.prepare(`INSERT INTO player_boards (uid, resonator_id, standing, active, listed, listed_at, sequence, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uid, resonator_id) DO UPDATE SET standing = excluded.standing,
             active = excluded.active, listed = excluded.listed, listed_at = excluded.listed_at, sequence = excluded.sequence,
@@ -30,6 +31,11 @@ function statementsOf(db: D1Database, resonator: string, op: OutboxOp, now: numb
       return [db.prepare(`INSERT INTO recent_uploads (build_id, uid, resonator_id, at, shown) VALUES (?, ?, ?, ?, ?)
           ON CONFLICT (build_id) DO UPDATE SET at = excluded.at, shown = excluded.shown`)
         .bind(publicId(op.gbid), uidToText(op.uid), resonator, op.at, op.shown ? 1 : 0)]
+    case 'unverified':
+      return [op.waiting
+        ? db.prepare('INSERT INTO unverified_builds (build_id, uid, at) VALUES (?, ?, ?) ON CONFLICT (build_id) DO NOTHING')
+          .bind(publicId(op.gbid), uidToText(op.uid), op.at)
+        : db.prepare('DELETE FROM unverified_builds WHERE build_id = ?').bind(publicId(op.gbid))]
     case 'board':
       return [db.prepare(`INSERT INTO boards (resonator_id, ruleset_id, total, top, top_score, head, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (resonator_id) DO UPDATE SET ruleset_id = excluded.ruleset_id, total = excluded.total, top = excluded.top,
@@ -47,10 +53,11 @@ function statementsOf(db: D1Database, resonator: string, op: OutboxOp, now: numb
           JSON.stringify(op.data), op.at, uidToText(op.uid))]
     }
     case 'build_gone': {
-      // rows attached to a deleted build: its uploads row, bookmarks and notifications
+      // rows attached to a deleted build: its uploads row, review row, bookmarks and notifications
       const id = publicId(op.gbid)
       return [
         db.prepare('DELETE FROM recent_uploads WHERE build_id = ?').bind(id),
+        db.prepare('DELETE FROM unverified_builds WHERE build_id = ?').bind(id),
         db.prepare('DELETE FROM bookmarks WHERE build_id = ?').bind(id),
         db.prepare('DELETE FROM notifications WHERE build_id = ?').bind(id),
       ]

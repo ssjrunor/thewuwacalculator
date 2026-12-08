@@ -35,7 +35,7 @@ import {
   normalizePckrFreqState,
 } from '@/engine/runtime/pickerFrequency'
 
-// strip retired keys before strict validation so older persisted layouts remain readable.
+// strip keys outside the current layout before strict validation, so stored layouts of every version stay readable
 function stripRetiredUiKeys(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return value
@@ -264,6 +264,7 @@ const formExprSchm: z.ZodMiniType<FormExpr> = z.lazy(() =>
         min: z.optional(z.number()),
         max: z.optional(z.number()),
       }),
+      z.strictObject({ type: z.literal('floor'), value: formExprSchm }),
     ]),
 )
 
@@ -406,7 +407,7 @@ const condExprSchm: z.ZodMiniType<CondExpr> = z.lazy(() =>
     ]),
 )
 
-// input-only compatibility shape. rotItemsSchm migrates and removes it.
+// input-only compatibility shape. rotItemsSchm migrates and removes it
 const legacyRotWhenRuleS = z.lazy(() => z.strictObject({
   loops: z.optional(z.array(z.strictObject({
     loopId: z.string(),
@@ -433,7 +434,7 @@ const rotNoteNodeS = z.lazy(() => z.strictObject({
 }))
 const rotNoteFieldS = { note: z.optional(rotNoteNodeS) }
 
-// persisted nodes include legacy changes normalized by the rotation migration.
+// persisted nodes can include node-level changes, normalized by the rotation migration
 const rotNodeSchm: z.ZodMiniType<unknown> = z.lazy(() =>
     z.discriminatedUnion('type', [
       rotNoteNodeS,
@@ -451,7 +452,7 @@ const rotNodeSchm: z.ZodMiniType<unknown> = z.lazy(() =>
         negativeEffectStacks: z.optional(z.number()),
         negativeEffectInstances: z.optional(z.number()),
         negativeEffectStableWidth: z.optional(z.number()),
-        // legacy pre-attach write list; loaders fold this into attached.conditions
+        // node-level write list; loaders fold it into attached.conditions
         changes: z.optional(z.array(rtChngSchm)),
         attached: z.optional(z.strictObject({
           conditions: z.array(rotNodeSchm),
@@ -579,8 +580,8 @@ const optSetsSchm = z.lazy(() => z.strictObject({
   lowMemoryMode: z.boolean(),
   enableGpu: z.boolean(),
   lockedMainEchoId: z.nullable(z.string()),
-  // keys are optional so snapshots exported before a cost tier existed still validate;
-  // cloneOptSets() backfills any missing tier from defaults during hydration.
+  // keys are optional so snapshots without a cost tier validate; cloneOptSets() fills any missing tier from defaults
+  // during hydration
   allowedSets: z.strictObject({
     1: z.optional(z.array(z.number())),
     3: z.optional(z.array(z.number())),
@@ -588,10 +589,10 @@ const optSetsSchm = z.lazy(() => z.strictObject({
   }),
   mainStatFilter: z.array(z.string()),
   selectedBonus: z.nullable(z.string()),
-  // inventory-mode toggle. optional + default so older snapshots backfill.
+  // inventory-mode toggle, optional with a default for snapshots without it
   excludeEquipped: z._default(z.optional(z.boolean()), false),
-  // theory-mode weapon search toggle. optional + default so snapshots exported
-  // before it existed still validate; cloneOptSets backfills the default.
+  // theory-mode weapon search toggle, optional with a default for snapshots without it; cloneOptSets fills in the
+  // default
   includeWeapons: z._default(z.optional(z.boolean()), false),
   statConstraints: z.record(z.string(), z.strictObject({
     minTotal: z.optional(z.string()),
@@ -790,7 +791,7 @@ const enemyProfSchm = z.lazy(() => z.pipe(z.transform(migrateLegacyEnemyProfile)
     }),
   })))
 
-// legacy active/target projection accepted only while importing old snapshots.
+// active/target projection, accepted only while importing snapshots that have it
 const cmbtSssnSchm = z.lazy(() => z.strictObject({
   activeResonatorId: z.nullable(z.string()),
   enemyProfile: enemyProfSchm,
@@ -852,7 +853,7 @@ const dormantScenarioMembersSchm = z.record(z.string(), z.strictObject({
   })),
 }))
 
-/** incremental persistence reuses previously validated immutable sections. */
+// incremental persistence reuses previously validated immutable sections
 export const parseScenarioMember = (value: unknown) => scenarioMemberSchm.safeParse(value)
 export const parseScenarioTarget = (value: unknown) => enemyProfSchm.safeParse(value)
 export const parseScenarioEnvironment = (value: unknown) => scenarioEnvironmentSchm.safeParse(value)
@@ -987,7 +988,7 @@ const combatScenarioSchm = z.lazy(() => z.pipe(z.transform((value) => {
   })
 }))))
 
-/** validate and normalize a standalone scenario carried by an import artifact. */
+// validate and normalize a standalone scenario carried by an import artifact
 export function parseCombatScenario(value: unknown) {
   return combatScenarioSchm.safeParse(value)
 }
@@ -1180,8 +1181,7 @@ const uiPersistSchema = z.strictObject({
   historyMax: histMaxSchm,
   itemFreq: pckrFreqSttS,
   optimizerCpuHintSeen: z._default(z.boolean(), false),
-  // export files default to the compact .wwcalc format; plain json is the
-  // readable fallback.
+  // export files default to the compact .wwcalc format; plain json is the readable fallback
   compressedExports: z._default(z.boolean(), true),
   rotationEditorPreferences: z._default(rotEditorPrefsS, makeDefaultRotationEditorPreferences()),
   savedRotationPreferences: z._default(svdRotPrefsS, {
@@ -1341,8 +1341,8 @@ export const prssCombatWorkspace = z.lazy(() => z.pipe(z.transform((value) => {
 }))))
 
 export const prssSimulationOptS = z.lazy(() => z.strictObject({
-  // optional only while reading v28 records written before settings gained an
-  // owner key. initAppState backfills the selected context resonator.
+  // optional only while reading v28 records without an owner key; initAppState fills in the selected context
+  // resonator
   optimizerSettingsResonatorId: z.optional(z.nullable(z.string())),
   optimizerSettings: optSetsSchm,
 }))
@@ -1372,8 +1372,8 @@ function makePersistSchema(version: typeof APP_STATE_VER) {
   return z.strictObject({
     version: z.literal(version),
     ui: z.pipe(z.transform(stripRetiredUiKeys), uiPersistSchema),
-    // optional only at the schema boundary so v22 state can materialize its
-    // first scenario from legacy profiles/session during initialization.
+    // optional only at the schema boundary, so v22 state can materialize its first scenario from its stored profiles
+    // and session during initialization
     combat: z.optional(prssCombatWorkspace),
     library: z.optional(savedArtifactLibrarySchm),
     simulation: z.strictObject({

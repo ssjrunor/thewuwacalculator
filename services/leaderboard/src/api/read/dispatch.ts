@@ -10,13 +10,18 @@
                included, for /admin/health.
 */
 
-import puppeteer, { type Browser, type BrowserWorker, type Page } from '@cloudflare/puppeteer'
+import type { Browser, BrowserWorker, Page } from '@cloudflare/puppeteer'
+
+// half the api's bundle, needed only by a read that reaches a browser: loaded then, so other requests' isolates
+// never evaluate it
+let driver: Promise<typeof import('@cloudflare/puppeteer').default> | null = null
+const puppeteerDriver = () => driver ??= import('@cloudflare/puppeteer').then((module) => module.default)
 import type { CardReadResult } from '@lb/contract/read'
 import { CARD_PARSER_VER } from '@lb/parser-version'
 import type { ReadMessage } from '../../env.ts'
 
 export type CardReader = ((bytes: Uint8Array<ArrayBuffer>, contentType: string) => Promise<CardReadResult>) & {
-  // ends this reader's hold on its browser; a reader from tests may have none
+  // releases this reader's browser; a reader from tests may have none
   release?: () => Promise<void>
 }
 
@@ -25,7 +30,7 @@ const READY_TIMEOUT_MS = 30_000
 const KEEP_ALIVE_MS = 60_000
 // reads a page runs before its browser is closed and relaunched, which bounds a slow leak
 const RECYCLE_AFTER = 300
-// a batch's lease on a page: a queue consumer's longest run, so a crashed holder never locks a page for good
+// a batch's lease on a page: a queue consumer's longest run, so a crashed batch never locks a page for good
 const LEASE_MS = 15 * 60_000
 // idle sessions tried before launching; each try is a connection round trip
 const REUSE_TRIES = 3
@@ -57,7 +62,7 @@ const leasePage = (page: Page): Promise<boolean> =>
 async function reuse(binding: BrowserWorker, target: string): Promise<Held | null> {
   let sessions
   try {
-    sessions = await puppeteer.sessions(binding)
+    sessions = await (await puppeteerDriver()).sessions(binding)
   } catch {
     return null
   }
@@ -65,7 +70,7 @@ async function reuse(binding: BrowserWorker, target: string): Promise<Held | nul
   for (const session of sessions.slice(0, REUSE_TRIES)) {
     let browser: Browser
     try {
-      browser = await puppeteer.connect(binding, session.sessionId)
+      browser = await (await puppeteerDriver()).connect(binding, session.sessionId)
     } catch {
       continue
     }
@@ -84,7 +89,7 @@ async function reuse(binding: BrowserWorker, target: string): Promise<Held | nul
 
 async function launch(binding: BrowserWorker, target: string, keepWarm: boolean): Promise<Held> {
   // a lone card's browser is closed on release and requests no keep-alive
-  const browser = await puppeteer.launch(binding, keepWarm ? { keep_alive: KEEP_ALIVE_MS } : undefined)
+  const browser = await (await puppeteerDriver()).launch(binding, keepWarm ? { keep_alive: KEEP_ALIVE_MS } : undefined)
   try {
     const page = await browser.newPage()
     await page.goto(target, { waitUntil: 'domcontentloaded' })

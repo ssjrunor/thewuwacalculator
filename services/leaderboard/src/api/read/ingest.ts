@@ -14,20 +14,20 @@ import type { BuildSnapshot } from '@lb/contract/snapshot'
 import type { ApiEnv } from '../../env.ts'
 import { formatBuildId, parseBuildId } from '../../lib/ids.ts'
 import { packSnapshot } from '../../lib/snapshotPack.ts'
-import { getPlayer, upsertPlayerStatement } from '../../db/identity.ts'
+import { addPlayerStatement, getPlayer, upsertPlayerStatement } from '../../db/identity.ts'
 import { insertReportStatement, openCardReport } from '../../db/moderation.ts'
 import { stoppedBy } from '../../db/sanctions.ts'
-import { cardImageKey, cardReadKey, type CardRecord } from '../../cards/registry.ts'
+import { cardImageKey, cardNameAt, cardReadKey, type CardRecord } from '../../cards/registry.ts'
 import type { Placement } from '../../board/types.ts'
+import { buildDeleted } from '../cards/routes.ts'
 import { loadCardImage } from '../cards/store.ts'
-import { endSetupStatements } from '../builds/lifecycle.ts'
 import { playerFacts } from '../players.ts'
 import { boardOf, cardRef } from '../stubs.ts'
 import type { CardReader } from './dispatch.ts'
 
 export type IngestOutcome =
-  | { kind: 'skipped'; reason: 'missing' | 'blocked' | 'image_missing' }
-  | { kind: 'rejected'; reason: 'uid_unreadable' | 'unreadable' | 'opted_out' | 'suspended'; read: CardReadResult }
+  | { kind: 'skipped'; reason: 'missing' | 'blocked' | 'deleted' | 'image_missing' }
+  | { kind: 'rejected'; reason: 'uid_unreadable' | 'unreadable' | 'suspended'; read: CardReadResult }
   | { kind: 'placed'; uid: string; buildId: string; resonatorId: string; placement: Placement; read: CardReadResult }
 
 // what identifies a build for "the same build again": the card's stats, without its name or data version
@@ -41,8 +41,6 @@ export interface IngestOptions {
   sessionUids?: string[]
   // the card itself proves control (a fresh card logging in)
   freshLogin?: boolean
-  // set for a player's submission (staff and re-reads leave it unset); ends a setup uid's setup state
-  byPlayer?: boolean
   now: number
 }
 
@@ -54,6 +52,8 @@ export async function ingestCard(env: IngestEnv, cardId: string, options: Ingest
   const card = ref ? await ref.stub.get(ref.shard, ref.no) : null
   if (!ref || !card) return { kind: 'skipped', reason: 'missing' }
   if (card.status === 'blocked') return { kind: 'skipped', reason: 'blocked' }
+  // a repeated read message does not bring back a deleted build: its owner sending the card again sets it pending
+  if (card.status === 'read' && !options.freshLogin && await buildDeleted(env, card)) return { kind: 'skipped', reason: 'deleted' }
   const bytes = await loadCardImage(env.CARDS, cardImageKey(card))
   if (!bytes) return { kind: 'skipped', reason: 'image_missing' }
 
@@ -68,8 +68,8 @@ export async function ingestCard(env: IngestEnv, cardId: string, options: Ingest
     return { kind: 'rejected', reason, read }
   }
   if (read.outcome !== 'ok' || !read.snapshot || !read.uid || read.uid === '0' || !resonatorId) {
-    // a card kept out by its uid alone goes to staff, who read the uid off the image (POST /admin/cards/:id/uid)
-    if (read.awaitingUid && !await openCardReport(db, card.id)) {
+    // a kuro card refused for its uid alone goes to staff, who read the uid off the image (POST /admin/cards/:id/uid)
+    if (card.source === 'kuro' && read.awaitingUid && !await openCardReport(db, card.id)) {
       const guess = /^\d{9}$/.test(read.awaitingUid.uid) ? ` (best read ${read.awaitingUid.uid})` : ''
       await insertReportStatement(db, { buildId: null, cardId: card.id, subjectUid: null, reason: 'misread',
         details: `Automatic: the UID could not be read${guess}, so the card was refused. Everything else read; enter the UID from the card to place the build.` },
@@ -94,28 +94,30 @@ export async function placeRead(env: IngestEnv, card: CardRecord, read: CardRead
   }
   const uid = read.uid
   const player = await getPlayer(db, uid)
-  if (player?.opted_out_at != null) return reject('opted_out')
   // a suspended or banned uid stores nothing new; the card can be read again once the sanction ends
   if (await stoppedBy(db, 'uid', uid, options.now)) return reject('suspended')
-  const claimSetup = player?.setup_at != null && options.byPlayer === true
-  await db.batch([upsertPlayerStatement(db, { uid, name: read.snapshot.name, nameAt: card.kuro_last_modified }, options.now),
-    ...(claimSetup ? endSetupStatements(db, uid, null, options.now) : [])])
+  // an unverified card names no one: staff verifying its build does (moderation/cards.ts verifyBuild)
+  const verified = card.source === 'kuro'
+  await (verified ? upsertPlayerStatement(db, { uid, name: read.snapshot.name, nameAt: cardNameAt(card) }, options.now)
+    : addPlayerStatement(db, uid, options.now)).run()
   const facts = (await playerFacts(db, uid))!
   const resonator = Number(resonatorId)
   // ownership applies only to the fresh-card login or a session holding the uid read from this image
   const { placement } = await boardOf(env, resonator).place(resonator, {
     uid: Number(uid), player: facts, card: card.id, snap: packSnapshot(read.snapshot), snapHash: await snapshotHash(read.snapshot),
     seq: read.snapshot.resonator.sequence, drawnAt: card.kuro_last_modified,
-    owner: options.freshLogin === true || (options.sessionUids ?? []).includes(uid), claimSetup, now: options.now,
+    owner: options.freshLogin === true || (options.sessionUids ?? []).includes(uid),
+    verified, now: options.now,
   })
   const buildId = formatBuildId({ resonator, local: placement.local })
   await ref.stub.setPlaced(ref.shard, card.no, Number(uid), resonator, buildId)
   // a re-read that reads the card as another build replaces the build its earlier read made
   const before = card.build && card.build !== buildId ? parseBuildId(card.build) : null
   if (before) await boardOf(env, before.resonator).retireCardBuild(before.resonator, before.local, card.id)
-  // doubts do not block the build; they open one report for a moderator to check against the card
-  const details = options.checks === false ? null : readCheckDetails(read, { name: player?.last_name ?? null, nameAt: player?.name_at ?? null },
-    card.kuro_last_modified, !placement.repeated && !placement.claimed)
+  // doubts do not block the build; they open one report for a moderator to check against the card. staff check an
+  // unverified build before anyone sees it, so it needs no report
+  const details = options.checks === false || !verified ? null : readCheckDetails(read, { name: player?.last_name ?? null, nameAt: player?.name_at ?? null },
+    cardNameAt(card), !placement.repeated)
   if (details) {
     await insertReportStatement(db, { buildId, subjectUid: uid, reason: 'misread', details }, options.now).statement.run()
   }

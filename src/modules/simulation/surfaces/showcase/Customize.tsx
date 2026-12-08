@@ -498,7 +498,8 @@ function TuneAsset({
 }
 
 type Layer = 'type' | 'marks' | 'glass' | 'portrait' | 'backdrop'
-type Pane = Layer | 'css'
+export type CustomizePane = Layer | 'css'
+type Pane = CustomizePane
 
 // top of the stack first, the card's compositing order
 const LAYERS: Array<{ key: Layer; label: string }> = [
@@ -856,59 +857,224 @@ function BackdropFrame({
   )
 }
 
-export function ShowcaseCustomizePanel({
-  layout,
-  onLayoutChange,
-  accent,
-  surface,
-  text,
-  cardOpacity,
-  portraitX,
-  portraitY,
-  portraitScale,
-  maskTop,
-  maskRight,
-  maskBottom,
-  maskLeft,
-  maskTopSharp,
-  maskRightSharp,
-  maskBottomSharp,
-  maskLeftSharp,
-  portraitImage,
-  backdropImage,
-  resId,
-  fallbackArt,
-  displayFont,
-  backdropX,
-  backdropY,
-  backdropScale,
-  backdropBlur,
-  backdropOpacity,
-  statsColumn,
-  portraitCredit,
-  backdropCredit,
-  textSlots,
-  customCss,
-  editMode,
-  onEdit,
-  hidden,
-  onToggleHidden,
-  onStyleChange,
-  onResetSection,
-  onPickImage,
-  onResetGroup,
-  onReset,
-  onCapture,
-  captureAction,
-  capturing,
-  onExport,
-  onImportFile,
-  docked,
-  drawerOpen,
-  onToggleDrawer,
-  onExpandCss,
-  board,
-}: {
+// the card's default art: the resonator's spine setup frame when it has one
+export function useSpineArt(resId: string | null, fallbackArt: string): string {
+  const [spineManifest, setSpineManifest] = useState(() => getLoadedSpineManifest())
+  useEffect(() => {
+    if (spineManifest) return undefined
+    let live = true
+    void loadSpineManifest().then((loaded) => {
+      if (live) setSpineManifest(loaded)
+    })
+    return () => {
+      live = false
+    }
+  }, [spineManifest])
+  return resId && spineManifest?.[resId]?.luckdraw ? spineSetupUrl(resId, 'luckdraw') : fallbackArt
+}
+
+// one layer's controls: the Customize panel's inspector, and the leaderboard's card looks layer
+export function CustomizeInspector({ panel, shown, spineArt, onClose, onImport }: {
+  panel: CustomizePanelProps
+  shown: Pane
+  spineArt: string
+  onClose: () => void
+  onImport?: () => void
+}) {
+  const { layout, accent, surface, text, cardOpacity, portraitX, portraitY, portraitScale, maskTop, maskRight, maskBottom, maskLeft, maskTopSharp, maskRightSharp, maskBottomSharp, maskLeftSharp, portraitImage, backdropImage, resId, backdropX, backdropY, backdropScale, backdropBlur, backdropOpacity, statsColumn, portraitCredit, backdropCredit, textSlots, customCss, editMode, onEdit, hidden, onToggleHidden, onStyleChange, onResetSection, onPickImage, onResetGroup, onExport, docked, onExpandCss, board } = panel
+  const [baseTypeResetKey, setBaseTypeResetKey] = useState(0)
+  const openImport = onImport ?? (() => undefined)
+  const shownLabel = shown === 'css' ? 'Custom CSS' : LAYERS.find((entry) => entry.key === shown)?.label
+  const resetShown = () => {
+    if (shown === 'type') {
+      onResetSection('type')
+      setBaseTypeResetKey((key) => key + 1)
+    } else if (shown === 'marks') onResetSection('show')
+    else if (shown === 'glass') onResetSection('color')
+    else if (shown === 'portrait' || shown === 'backdrop') onResetGroup(shown)
+  }
+  const exportShown = () => {
+    onExport(shown === 'marks' ? 'show' : shown === 'glass' ? 'color' : shown)
+  }
+  return (
+    <>
+  <div className="ctz-ins-head">
+    <b>{shownLabel}</b>
+    {shown === 'css' ? (
+      <>
+        <Chip label="Import" onClick={openImport} />
+        <Chip label={docked ? 'Collapse' : 'Expand'} onClick={onExpandCss} />
+      </>
+    ) : (
+      <Chip label="Reset" onClick={resetShown} />
+    )}
+    {board ? null : <Chip label="Export" onClick={exportShown} />}
+    <Chip label="Close" onClick={onClose}><X size="0.75rem" aria-hidden="true" /></Chip>
+  </div>
+  <div className="ctz-ins-scroll">
+    <div className="ctz-body" key={shown}>
+      {shown === 'type' ? (
+        <>
+          <TuneFont key={`display-${baseTypeResetKey}`} label="Display font" fallback="sans-serif" onApply={(stack) => onStyleChange({ displayFont: stack })} />
+          <TuneFont key={`mono-${baseTypeResetKey}`} label="Mono font" fallback="monospace" onApply={(stack) => onStyleChange({ monoFont: stack })} />
+          <TuneSwatch label="Text color" value={text} onChange={(v) => onStyleChange({ text: v })} />
+          <span className="ctz-sub">
+            Per-text styles
+            {board ? null : <Chip label="Export" onClick={() => onExport('text')} />}
+          </span>
+          <TextStyleEditor
+            slots={textSlots}
+            accent={accent}
+            surface={surface}
+            text={text}
+            onChange={(next) => onStyleChange({ textSlots: next })}
+          />
+        </>
+      ) : null}
+
+      {shown === 'marks' ? (
+        <>
+          {board ? null : <TuneIdentity />}
+          {layout === 'classic' ? (
+            <>
+              <TuneToggle label="Build score" on={!hidden.score} onChange={() => onToggleHidden('score')} />
+              <TuneToggle label="Average DMG" on={!hidden.damage} onChange={() => onToggleHidden('damage')} />
+              <TuneToggle label="Crit value" on={!hidden.cv} onChange={() => onToggleHidden('cv')} />
+            </>
+          ) : null}
+          <TuneToggle label="Sub stat value" on={!hidden.subVal} onChange={() => onToggleHidden('subVal')} />
+          <TuneToggle label="Sub stat value colors" on={!hidden.subColor} onChange={() => onToggleHidden('subColor')} />
+          <TuneToggle label="Relevant stat highlight" on={!hidden.relStats} onChange={() => onToggleHidden('relStats')} />
+          {layout === 'classic' ? (
+            <>
+              <TuneToggle label="Resonance Chains" on={!hidden.seqRail} onChange={() => onToggleHidden('seqRail')} />
+              <TuneToggle label="Team" on={!hidden.team} onChange={() => onToggleHidden('team')} />
+            </>
+          ) : null}
+          <TuneToggle label="Site credit" on={!hidden.brand} onChange={() => onToggleHidden('brand')} />
+          {layout === 'seal' ? (
+            <span className="ctz-note">Detailed layout always shows the build score, damage, crit value, chains and team.</span>
+          ) : null}
+          <TuneSegment
+            label="Stat values"
+            value={statsColumn}
+            options={[
+              { value: 'build', label: 'Build' },
+              { value: 'combat', label: 'Combat' },
+              { value: 'both', label: 'Both' },
+            ]}
+            onChange={(value) => onStyleChange({ statsColumn: value })}
+          />
+          <span className="ctz-sub">Artist credits</span>
+          <TuneCreditField
+            label="Portrait artist"
+            on={!hidden.portraitCredit}
+            value={portraitCredit}
+            onToggle={() => onToggleHidden('portraitCredit')}
+            onChange={(value) => onStyleChange({ portraitCredit: value || null })}
+          />
+          <TuneCreditField
+            label="Backdrop artist"
+            on={!hidden.backdropCredit}
+            value={backdropCredit}
+            onToggle={() => onToggleHidden('backdropCredit')}
+            onChange={(value) => onStyleChange({ backdropCredit: value || null })}
+          />
+        </>
+      ) : null}
+
+      {shown === 'glass' ? (
+        <>
+          <TuneSwatch label="Accent" value={accent} onChange={(v) => onStyleChange({ accent: v })} />
+          <TuneSwatch label="Surface" value={surface} onChange={(value) => onStyleChange({ surface: value })} />
+          <TuneSlider label="Card opacity" value={cardOpacity} onChange={(v) => onStyleChange({ opacity: v })} />
+        </>
+      ) : null}
+
+      {shown === 'portrait' ? (
+        <>
+          <TuneAsset
+            name="Main image" hint="Spine" imageUrl={portraitImage}
+            editing={editMode === 'portrait'}
+            onPick={() => onPickImage('portrait')}
+            onEdit={() => onEdit('portrait')}
+          />
+          <div className="ctz-pad">
+            <PortraitFrame
+              art={portraitImage ?? spineArt} resId={resId}
+              x={portraitX} y={portraitY} scale={portraitScale}
+              lift={layout === 'seal' && !portraitImage ? DETAIL_LIFT : 0}
+              fade={{ Top: maskTop, Right: maskRight, Bottom: maskBottom, Left: maskLeft }}
+              sharp={{ Top: maskTopSharp, Right: maskRightSharp, Bottom: maskBottomSharp, Left: maskLeftSharp }}
+              onChange={onStyleChange}
+            />
+            <div className="ctz-pad-set">
+              <TuneSlider label="X" min={-100} max={200} value={portraitX} onChange={(v) => onStyleChange({ portraitX: v })} />
+              <TuneSlider label="Y" min={-100} max={200} value={portraitY} onChange={(v) => onStyleChange({ portraitY: v })} />
+              <TuneSlider label="Scale" value={portraitScale} onChange={(v) => onStyleChange({ portraitScale: v })} />
+            </div>
+          </div>
+          <span className="ctz-note">Drag the art to place it. Pull a line to fade that edge.</span>
+          <span className="ctz-sub">Edge fade</span>
+          <TuneSlider label="Top" value={maskTop} onChange={(v) => onStyleChange({ maskTop: v })} />
+          <TuneSlider label="Right" value={maskRight} onChange={(v) => onStyleChange({ maskRight: v })} />
+          <TuneSlider label="Bottom" value={maskBottom} onChange={(v) => onStyleChange({ maskBottom: v })} />
+          <TuneSlider label="Left" value={maskLeft} onChange={(v) => onStyleChange({ maskLeft: v })} />
+          <span className="ctz-sub">Edge sharpness</span>
+          <TuneSlider label="Top" value={maskTopSharp} onChange={(v) => onStyleChange({ maskTopSharp: v })} />
+          <TuneSlider label="Right" value={maskRightSharp} onChange={(v) => onStyleChange({ maskRightSharp: v })} />
+          <TuneSlider label="Bottom" value={maskBottomSharp} onChange={(v) => onStyleChange({ maskBottomSharp: v })} />
+          <TuneSlider label="Left" value={maskLeftSharp} onChange={(v) => onStyleChange({ maskLeftSharp: v })} />
+        </>
+      ) : null}
+
+      {shown === 'backdrop' ? (
+        <>
+          <TuneAsset
+            name="Background" hint="Splash art" imageUrl={backdropImage}
+            editing={editMode === 'backdrop'}
+            onPick={() => onPickImage('backdrop')}
+            onEdit={() => onEdit('backdrop')}
+          />
+          <div className="ctz-pad">
+            <BackdropFrame
+              art={backdropImage ?? spineArt}
+              x={backdropX} y={backdropY} scale={backdropScale}
+              blur={backdropBlur} opacity={backdropOpacity}
+              onChange={onStyleChange}
+            />
+            <div className="ctz-pad-set">
+              <TuneSlider label="X" min={-100} max={200} value={backdropX} onChange={(v) => onStyleChange({ backdropX: v, backdropY })} />
+              <TuneSlider label="Y" min={-100} max={200} value={backdropY} onChange={(v) => onStyleChange({ backdropX, backdropY: v })} />
+              <TuneSlider label="Scale" value={backdropScale} onChange={(v) => onStyleChange({ backdropScale: v })} />
+              <TuneSlider label="Blur" value={backdropBlur} onChange={(v) => onStyleChange({ backdropBlur: v })} />
+              <TuneSlider label="Opacity" value={backdropOpacity} onChange={(v) => onStyleChange({ backdropOpacity: v })} />
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {shown === 'css' ? (
+        docked ? (
+          <span className="ctz-note">Editing in the side panel; collapse to bring it back here.</span>
+        ) : (
+          <>
+            <TuneTextarea
+              value={customCss}
+              placeholder={'.sc-grade-score {\n  color: gold;\n}'}
+              onChange={(value) => onStyleChange({ customCss: value || null })}
+            />
+            <span className="ctz-note">You know what to do..</span>
+          </>
+        )
+      ) : null}
+    </div>
+  </div>
+    </>
+  )
+}
+
+export type CustomizePanelProps = {
   layout: ShowcaseLayout
   onLayoutChange: (layout: ShowcaseLayout) => void
   accent: string
@@ -962,27 +1128,49 @@ export function ShowcaseCustomizePanel({
   // a leaderboard card look: this footer replaces capture, and the showcase-only parts (layout, import, export, css,
   // identity) are left out
   board?: ReactNode
-}) {
+}
+
+export function ShowcaseCustomizePanel(props: CustomizePanelProps) {
+  const {
+  layout,
+  onLayoutChange,
+  accent,
+  surface,
+  text,
+  cardOpacity,
+  maskBottom,
+  portraitImage,
+  backdropImage,
+  resId,
+  fallbackArt,
+  displayFont,
+  backdropX,
+  backdropY,
+  backdropScale,
+  backdropBlur,
+  backdropOpacity,
+  textSlots,
+  editMode,
+  onEdit,
+  hidden,
+  onReset,
+  onCapture,
+  captureAction,
+  capturing,
+  onExport,
+  onImportFile,
+  docked,
+  drawerOpen,
+  onToggleDrawer,
+  board,
+  } = props
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [baseTypeResetKey, setBaseTypeResetKey] = useState(0)
   const [pane, setPane] = useState<Pane | null>(null)
   // the inspector's last layer stays mounted while it folds shut
   const [shown, setShown] = useState<Pane>('marks')
   const [hot, setHot] = useState<Layer | null>(null)
   const openImport = () => fileInputRef.current?.click()
-  // the card's default art is the resonator's spine setup frame when it has one
-  const [spineManifest, setSpineManifest] = useState(() => getLoadedSpineManifest())
-  useEffect(() => {
-    if (spineManifest) return undefined
-    let live = true
-    void loadSpineManifest().then((loaded) => {
-      if (live) setSpineManifest(loaded)
-    })
-    return () => {
-      live = false
-    }
-  }, [spineManifest])
-  const spineArt = resId && spineManifest?.[resId]?.luckdraw ? spineSetupUrl(resId, 'luckdraw') : fallbackArt
+  const spineArt = useSpineArt(resId, fallbackArt)
   const preview = {
     surface, text, accent, displayFont, hidden, maskBottom,
     opacity: cardOpacity,
@@ -1011,19 +1199,7 @@ export function ShowcaseCustomizePanel({
     portrait: portraitImage ? 'Custom' : 'Spine',
     backdrop: backdropImage ? 'Custom' : 'Splash art',
   }
-  const shownLabel = shown === 'css' ? 'Custom CSS' : LAYERS.find((entry) => entry.key === shown)?.label
 
-  const resetShown = () => {
-    if (shown === 'type') {
-      onResetSection('type')
-      setBaseTypeResetKey((key) => key + 1)
-    } else if (shown === 'marks') onResetSection('show')
-    else if (shown === 'glass') onResetSection('color')
-    else if (shown === 'portrait' || shown === 'backdrop') onResetGroup(shown)
-  }
-  const exportShown = () => {
-    onExport(shown === 'marks' ? 'show' : shown === 'glass' ? 'color' : shown)
-  }
 
   return (
     <aside className="wk-tune ctz"
@@ -1126,178 +1302,7 @@ export function ShowcaseCustomizePanel({
       </div>
 
       <div className="ctz-ins" inert={pane == null}>
-        <div className="ctz-ins-head">
-          <b>{shownLabel}</b>
-          {shown === 'css' ? (
-            <>
-              <Chip label="Import" onClick={openImport} />
-              <Chip label={docked ? 'Collapse' : 'Expand'} onClick={onExpandCss} />
-            </>
-          ) : (
-            <Chip label="Reset" onClick={resetShown} />
-          )}
-          {board ? null : <Chip label="Export" onClick={exportShown} />}
-          <Chip label="Close" onClick={() => pick(null)}><X size="0.75rem" aria-hidden="true" /></Chip>
-        </div>
-        <div className="ctz-ins-scroll">
-          <div className="ctz-body" key={shown}>
-            {shown === 'type' ? (
-              <>
-                <TuneFont key={`display-${baseTypeResetKey}`} label="Display font" fallback="sans-serif" onApply={(stack) => onStyleChange({ displayFont: stack })} />
-                <TuneFont key={`mono-${baseTypeResetKey}`} label="Mono font" fallback="monospace" onApply={(stack) => onStyleChange({ monoFont: stack })} />
-                <TuneSwatch label="Text color" value={text} onChange={(v) => onStyleChange({ text: v })} />
-                <span className="ctz-sub">
-                  Per-text styles
-                  {board ? null : <Chip label="Export" onClick={() => onExport('text')} />}
-                </span>
-                <TextStyleEditor
-                  slots={textSlots}
-                  accent={accent}
-                  surface={surface}
-                  text={text}
-                  onChange={(next) => onStyleChange({ textSlots: next })}
-                />
-              </>
-            ) : null}
-
-            {shown === 'marks' ? (
-              <>
-                {board ? null : <TuneIdentity />}
-                {layout === 'classic' ? (
-                  <>
-                    <TuneToggle label="Build score" on={!hidden.score} onChange={() => onToggleHidden('score')} />
-                    <TuneToggle label="Average DMG" on={!hidden.damage} onChange={() => onToggleHidden('damage')} />
-                    <TuneToggle label="Crit value" on={!hidden.cv} onChange={() => onToggleHidden('cv')} />
-                  </>
-                ) : null}
-                <TuneToggle label="Sub stat value" on={!hidden.subVal} onChange={() => onToggleHidden('subVal')} />
-                <TuneToggle label="Sub stat value colors" on={!hidden.subColor} onChange={() => onToggleHidden('subColor')} />
-                <TuneToggle label="Relevant stat highlight" on={!hidden.relStats} onChange={() => onToggleHidden('relStats')} />
-                {layout === 'classic' ? (
-                  <>
-                    <TuneToggle label="Resonance Chains" on={!hidden.seqRail} onChange={() => onToggleHidden('seqRail')} />
-                    <TuneToggle label="Team" on={!hidden.team} onChange={() => onToggleHidden('team')} />
-                  </>
-                ) : null}
-                <TuneToggle label="Site credit" on={!hidden.brand} onChange={() => onToggleHidden('brand')} />
-                {layout === 'seal' ? (
-                  <span className="ctz-note">Detailed layout always shows the build score, damage, crit value, chains and team.</span>
-                ) : null}
-                <TuneSegment
-                  label="Stat values"
-                  value={statsColumn}
-                  options={[
-                    { value: 'build', label: 'Build' },
-                    { value: 'combat', label: 'Combat' },
-                    { value: 'both', label: 'Both' },
-                  ]}
-                  onChange={(value) => onStyleChange({ statsColumn: value })}
-                />
-                <span className="ctz-sub">Artist credits</span>
-                <TuneCreditField
-                  label="Portrait artist"
-                  on={!hidden.portraitCredit}
-                  value={portraitCredit}
-                  onToggle={() => onToggleHidden('portraitCredit')}
-                  onChange={(value) => onStyleChange({ portraitCredit: value || null })}
-                />
-                <TuneCreditField
-                  label="Backdrop artist"
-                  on={!hidden.backdropCredit}
-                  value={backdropCredit}
-                  onToggle={() => onToggleHidden('backdropCredit')}
-                  onChange={(value) => onStyleChange({ backdropCredit: value || null })}
-                />
-              </>
-            ) : null}
-
-            {shown === 'glass' ? (
-              <>
-                <TuneSwatch label="Accent" value={accent} onChange={(v) => onStyleChange({ accent: v })} />
-                <TuneSwatch label="Surface" value={surface} onChange={(value) => onStyleChange({ surface: value })} />
-                <TuneSlider label="Card opacity" value={cardOpacity} onChange={(v) => onStyleChange({ opacity: v })} />
-              </>
-            ) : null}
-
-            {shown === 'portrait' ? (
-              <>
-                <TuneAsset
-                  name="Main image" hint="Spine" imageUrl={portraitImage}
-                  editing={editMode === 'portrait'}
-                  onPick={() => onPickImage('portrait')}
-                  onEdit={() => onEdit('portrait')}
-                />
-                <div className="ctz-pad">
-                  <PortraitFrame
-                    art={portraitImage ?? spineArt} resId={resId}
-                    x={portraitX} y={portraitY} scale={portraitScale}
-                    lift={layout === 'seal' && !portraitImage ? DETAIL_LIFT : 0}
-                    fade={{ Top: maskTop, Right: maskRight, Bottom: maskBottom, Left: maskLeft }}
-                    sharp={{ Top: maskTopSharp, Right: maskRightSharp, Bottom: maskBottomSharp, Left: maskLeftSharp }}
-                    onChange={onStyleChange}
-                  />
-                  <div className="ctz-pad-set">
-                    <TuneSlider label="X" min={-100} max={200} value={portraitX} onChange={(v) => onStyleChange({ portraitX: v })} />
-                    <TuneSlider label="Y" min={-100} max={200} value={portraitY} onChange={(v) => onStyleChange({ portraitY: v })} />
-                    <TuneSlider label="Scale" value={portraitScale} onChange={(v) => onStyleChange({ portraitScale: v })} />
-                  </div>
-                </div>
-                <span className="ctz-note">Drag the art to place it. Pull a line to fade that edge.</span>
-                <span className="ctz-sub">Edge fade</span>
-                <TuneSlider label="Top" value={maskTop} onChange={(v) => onStyleChange({ maskTop: v })} />
-                <TuneSlider label="Right" value={maskRight} onChange={(v) => onStyleChange({ maskRight: v })} />
-                <TuneSlider label="Bottom" value={maskBottom} onChange={(v) => onStyleChange({ maskBottom: v })} />
-                <TuneSlider label="Left" value={maskLeft} onChange={(v) => onStyleChange({ maskLeft: v })} />
-                <span className="ctz-sub">Edge sharpness</span>
-                <TuneSlider label="Top" value={maskTopSharp} onChange={(v) => onStyleChange({ maskTopSharp: v })} />
-                <TuneSlider label="Right" value={maskRightSharp} onChange={(v) => onStyleChange({ maskRightSharp: v })} />
-                <TuneSlider label="Bottom" value={maskBottomSharp} onChange={(v) => onStyleChange({ maskBottomSharp: v })} />
-                <TuneSlider label="Left" value={maskLeftSharp} onChange={(v) => onStyleChange({ maskLeftSharp: v })} />
-              </>
-            ) : null}
-
-            {shown === 'backdrop' ? (
-              <>
-                <TuneAsset
-                  name="Background" hint="Splash art" imageUrl={backdropImage}
-                  editing={editMode === 'backdrop'}
-                  onPick={() => onPickImage('backdrop')}
-                  onEdit={() => onEdit('backdrop')}
-                />
-                <div className="ctz-pad">
-                  <BackdropFrame
-                    art={backdropImage ?? spineArt}
-                    x={backdropX} y={backdropY} scale={backdropScale}
-                    blur={backdropBlur} opacity={backdropOpacity}
-                    onChange={onStyleChange}
-                  />
-                  <div className="ctz-pad-set">
-                    <TuneSlider label="X" min={-100} max={200} value={backdropX} onChange={(v) => onStyleChange({ backdropX: v, backdropY })} />
-                    <TuneSlider label="Y" min={-100} max={200} value={backdropY} onChange={(v) => onStyleChange({ backdropX, backdropY: v })} />
-                    <TuneSlider label="Scale" value={backdropScale} onChange={(v) => onStyleChange({ backdropScale: v })} />
-                    <TuneSlider label="Blur" value={backdropBlur} onChange={(v) => onStyleChange({ backdropBlur: v })} />
-                    <TuneSlider label="Opacity" value={backdropOpacity} onChange={(v) => onStyleChange({ backdropOpacity: v })} />
-                  </div>
-                </div>
-              </>
-            ) : null}
-
-            {shown === 'css' ? (
-              docked ? (
-                <span className="ctz-note">Editing in the side panel; collapse to bring it back here.</span>
-              ) : (
-                <>
-                  <TuneTextarea
-                    value={customCss}
-                    placeholder={'.sc-grade-score {\n  color: gold;\n}'}
-                    onChange={(value) => onStyleChange({ customCss: value || null })}
-                  />
-                  <span className="ctz-note">You know what to do..</span>
-                </>
-              )
-            ) : null}
-          </div>
-        </div>
+        <CustomizeInspector panel={props} shown={shown} spineArt={spineArt} onClose={() => pick(null)} onImport={openImport} />
       </div>
 
       {board ? <div className="ctz-foot">{board}</div> : <div className="ctz-foot">

@@ -1,38 +1,17 @@
 /*
   Author: Runor Ewhro
   description: anonymous players (rows show only the region, the profile opens
-               only for them) and setup uids (filler builds: anonymous, out of
-               the uploads, and taken by the first player to send one), through the real routes and sql.
+               only for them), through the real routes and sql.
 */
 
 import { describe, expect, it } from 'vitest'
-import { boardOf } from '../src/api/stubs.ts'
-import { identifyCard } from '../src/api/cards/collect.ts'
-import { playerFacts, syncPlayerBoards } from '../src/api/players.ts'
-import { A, B, boardDb, call, claimSession, env, seedPlayer, settle, signIn, setUpAccountHarness, buildOf, seededCard } from './accountHarness.ts'
+import { A, B, call, claimSession, seedPlayer, signIn, setUpAccountHarness, buildOf } from './accountHarness.ts'
 
 setUpAccountHarness()
 
 type Row = { buildId: string; uid: string | null; name: string | null; region: string | null; anonymous?: boolean }
 const rows = async (query = '') => (await call('GET', `/boards/1108${query}`)).body.rows as Row[]
 const rowOf = async (buildId: string, query = '') => (await rows(query)).find((row) => row.buildId === buildId)
-const uploads = async () => ((await call('GET', '/activity')).body.rows as Row[]).map((row) => row.buildId)
-const player = (uid: string) => env.LB.sqlite.prepare('SELECT * FROM players WHERE uid = ?').get(uid) as { setup_at: number | null; anonymous: number }
-// marks a uid as setup, as the local tool does: the player's ver is bumped and its boards sync it
-const setup = async (uid: string) => {
-  env.LB.sqlite.prepare('UPDATE players SET setup_at = 5, ver = ver + 1 WHERE uid = ?').run(uid)
-  await syncPlayerBoards(env, uid)
-  await settle()
-}
-
-const LINK = `https://kuro.example.test/back/d6/${'d6'.padEnd(40, '0')}.jpeg`
-// LINK's link hash, so a card seeded with it is the card LINK resends
-async function linkHash(): Promise<string> {
-  const identified = await identifyCard(LINK, { linkHashKey: env.LINK_HASH_KEY, rules: { host: env.KURO_CARD_HOST, pathPrefix: env.KURO_CARD_PATH_PREFIX } })
-  if (!identified.ok) throw new Error(identified.message)
-  return identified.linkHash
-}
-const send = (options: { admin?: boolean; cookie?: string } = {}) => call('POST', '/cards', { ...options, body: { input: LINK, turnstileToken: 't' } })
 
 describe('anonymous players', () => {
   it('shows only the region on rows, and shows the profile only to its owner', async () => {
@@ -77,71 +56,5 @@ describe('anonymous players', () => {
     expect((await call('PATCH', `/players/me/uids/${A}`, { cookie, body: { anonymous: 'yes' } })).status).toBe(400)
     // a session cannot change a uid it does not have
     expect((await call('PATCH', `/players/me/uids/${B}`, { cookie, body: { anonymous: true } })).status).toBe(404)
-  })
-})
-
-describe('setup uids', () => {
-  it('show wherever builds show, as anonymous', async () => {
-    const filler = await seedPlayer(A, 'Alpha', 120, { at: 50 })
-    await seedPlayer(B, 'Beta', 110, { at: 40 })
-    await setup(A)
-    expect(await rowOf(filler)).toMatchObject({ uid: null, name: null, region: '5', anonymous: true })
-    expect((await rows()).map((row) => row.buildId)).toEqual([filler, buildOf(B)])
-    expect(await uploads()).toEqual([filler, buildOf(B)])
-    expect((await call('GET', `/builds/${filler}/player`)).status).toBe(404)
-  })
-
-  it('takes a card sent again by a player as new, with the scores it has, and ends the setup', async () => {
-    const filler = await seedPlayer(A, 'Alpha', 120, { at: 50, linkHash: await linkHash() })
-    await setup(A)
-
-    // a staff resend is still a card the boards already have
-    const staff = await send({ admin: true })
-    expect(staff).toMatchObject({ status: 200, body: { duplicate: true } })
-    expect(player(A).setup_at).toBe(5)
-
-    const sent = await send()
-    expect(sent.status).toBe(202)
-    expect(sent.body).toMatchObject({ duplicate: false, status: 'scored', buildId: filler, active: true })
-    expect(player(A).setup_at).toBeNull()
-    // nothing is read or scored again
-    expect((env.READ_QUEUE as unknown as { sent: unknown[] }).sent).toEqual([])
-    expect((env.SCORE_QUEUE as unknown as { sent: unknown[] }).sent).toEqual([])
-    // it is a fresh upload from a named player
-    expect((await call('GET', '/activity')).body.rows[0]).toMatchObject({ buildId: filler, uid: A, name: 'Alpha', at: expect.any(Number) })
-    expect(await rowOf(filler)).toMatchObject({ uid: A, name: 'Alpha' })
-
-    // later sends return the same card
-    expect((await send()).body.duplicate).toBe(true)
-  })
-
-  it('takes a stored build as new when a player sends it on another card', async () => {
-    const filler = await seedPlayer(A, 'Alpha', 120, { at: 50 })
-    const { card, snapHash } = seededCard(A)
-    const local = Number(boardDb().prepare('SELECT id FROM builds').get()!.id)
-    const { placement } = await boardOf(env, 1108).place(1108, { uid: Number(A), player: (await playerFacts(env.LB, A))!, card,
-      snap: boardDb().prepare('SELECT snap FROM builds WHERE id = ?').get(local)!.snap as Uint8Array, snapHash, seq: 0, drawnAt: 1,
-      owner: false, claimSetup: true, now: 900 })
-    expect(placement).toMatchObject({ local, active: true, repeated: false, claimed: true })
-    expect(filler).toBe(buildOf(A))
-    expect(boardDb().prepare('SELECT created_at FROM builds WHERE id = ?').get(local)).toEqual({ created_at: 900 })
-  })
-
-  it('are marked only by the local tool, on uids no player took', async () => {
-    await seedPlayer(A, 'Alpha', 120)
-    await seedPlayer(B, 'Beta', 110)
-    await claimSession(B)
-    expect((await call('POST', '/admin/players/setup', { admin: true, body: { since: 0 } })).status).toBe(403)
-
-    const listed = await call('POST', '/admin/players/setup', { devAdmin: true, body: { since: 0 } })
-    expect(listed.body).toMatchObject({ changed: 0, wouldChange: 1 })
-    expect(listed.body.rows).toEqual(expect.arrayContaining([expect.objectContaining({ uid: B, skipped: 'a player took it' })]))
-    expect(player(A).setup_at).toBeNull()
-
-    expect((await call('POST', '/admin/players/setup', { devAdmin: true, body: { since: 0, apply: true } })).body.changed).toBe(1)
-    expect(player(A).setup_at).not.toBeNull()
-    expect(player(B).setup_at).toBeNull()
-    expect((await call('POST', '/admin/players/setup', { devAdmin: true, body: { uids: [A], undo: true, apply: true } })).body.changed).toBe(1)
-    expect(player(A).setup_at).toBeNull()
   })
 })

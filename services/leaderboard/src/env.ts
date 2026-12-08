@@ -14,8 +14,6 @@ export interface ReadMessage {
   cardId: string
   // every uid the submitter's session has; any of them read from the card makes it the owner's submission
   ownerUids?: string[]
-  // a player sent it: a re-read or an admin submission leaves it out, so only a player ends a uid's setup
-  byPlayer?: boolean
   // sent with other cards (a bulk submit, a requeue): the reader browser stays up for the rest of them
   bulk?: boolean
 }
@@ -37,6 +35,11 @@ export interface ApiVars {
   ACCESS_AUD: string
   // days a refused card's image is kept for a re-read after a parser update, then erased
   REFUSED_IMAGE_KEEP_DAYS: string
+  // seconds a public read's version (a board's counter, a profile's, the live ruleset) is reused before it is asked
+  // again (lib/cache.ts cachedVersion); unset or 0 asks on every read
+  VERSION_CACHE_S?: string
+  // "1" opens the routes that load a copy of another deployment (api/moderation/transfer.ts)
+  TRANSFER_OPEN?: string
 }
 
 export interface ApiSecrets {

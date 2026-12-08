@@ -8,17 +8,17 @@ import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import type { ActivityRow } from '@/domain/leaderboard/api'
-import { ACTIVITY_DAYS, ACTIVITY_ROWS, LIVE_MS, activityFrom, lbq } from '../api/queries'
+import { ACTIVITY_DAYS, ACTIVITY_ROWS, activityFrom, lbq } from '../api/queries'
 import { errorText, noRuleset } from '../model/cardTrack'
 import { grp, resName } from '../model/format'
 import { usePins } from '../model/pins'
-import { BuildHead, BuildRow } from '../components/build/BuildRow'
+import { BuildHead, BuildRow, type RowOpts } from '../components/build/BuildRow'
 import { useScope } from '../state/ctx'
 import { BoardRef, PlayerRef } from '../components/Ref'
 import { playerName } from '../model/players'
 import { agoLong, dayKey, dayLabel, entries, fromActivity, hm, plural, scroller, type Row } from '../model/listed'
 import { seeRows } from '../model/seen'
-import { toggler, useOpen } from '../state/useOpen'
+import { useOpen } from '../state/useOpen'
 import { ownsUid } from '../chrome/chrome'
 
 const LIMIT = ACTIVITY_ROWS
@@ -79,13 +79,21 @@ function Strip({ days, day, onDay }: { days: Day[]; day: string | null; onDay: (
   )
 }
 
+// a row's lead (its time, and whether it took #1), made once per row so a drawn row has stable props
+const leads = new WeakMap<Row, RowOpts>()
+function leadOf(x: Row): RowOpts {
+  let o = leads.get(x)
+  if (!o) { o = { lead: { kind: x.rank === 1 ? 'top' : 'up', text: hm(x.at) }, res: true }; leads.set(x, o) }
+  return o
+}
+
 export function ActivityView() {
   const { me, boards } = useScope()
   const pins = usePins()
   // other players' uploads appear here too: refetch each minute in view while showing the last data
   // the per-board counts cover the strip's days; the key moves at local midnight with the strip
   const from = activityFrom()
-  const activity = useQuery({ ...lbq.activity(LIMIT, from), refetchInterval: LIVE_MS, placeholderData: keepPreviousData })
+  const activity = useQuery({ ...lbq.activity(LIMIT, from), placeholderData: keepPreviousData })
   const data = activity.data ?? null
   const error = activity.error
   const [params] = useSearchParams()
@@ -94,8 +102,7 @@ export function ActivityView() {
   const [cur, setCur] = useState<string | null>(null)
   const [day, setDay] = useState<string | null>(null)
   const [q, setQ] = useState('')
-  const [open, setOpen] = useOpen()
-  const toggle = toggler(open, setOpen)
+  const [open, setOpen, toggle] = useOpen()
 
   const items = useMemo<Item[]>(() => {
     // an entry's board size can lag the index; the index is the newer count
@@ -220,23 +227,22 @@ export function ActivityView() {
           ))}</div>
           <span className="k-read bday">{curDay ? dayLabel(curDay.t) : ''}</span>
         </> : null}
-        <label className="fld"><Search size={12} strokeWidth={2.4} /><input value={q} onChange={(event) => setQ(event.target.value)} placeholder="Filter by player or resonator" autoComplete="off" aria-label="Filter by player or resonator" /></label>
+        <label className="fld"><Search size={12} strokeWidth={2.4} /><input value={q} onChange={(event) => setQ(event.target.value)} placeholder="filter by player or resonator" autoComplete="off" aria-label="filter by player or resonator" /></label>
       </div>
 
       <BuildHead o={{ lead: { kind: 'up', text: '' }, res: true }} />
       <div className="feed">
-        {error && !data ? <div className="empty">{noRuleset(error) ? "no boards yet... scoring hasn't started. check back later :P" : errorText(error)}</div>
-          : !data ? <div className="empty">assembling the latest entries... :P</div>
+        {error && !data ? <div className="empty">{noRuleset(error) ? "no boards yet, scoring hasn't started" : errorText(error)}</div>
+          : !data ? <div className="empty">loading...</div>
           : groups.length ? groups.map((g) => (
             <div key={g.key} data-day={g.key}>
               <div className="day"><b>{dayLabel(g.t)}</b><span>{dayCount(g.key, g.rows.length)}</span><i /></div>
               {g.rows.map(({ x }) => (
-                <BuildRow key={x.buildId} x={x} i={n++} open={open === x.buildId} onToggle={toggle(x.buildId)}
-                  o={{ lead: { kind: x.rank === 1 ? 'top' : 'up', text: hm(x.at) }, res: true }} />))}
+                <BuildRow key={x.buildId} x={x} i={n++} open={open === x.buildId} onToggle={toggle} o={leadOf(x)} />))}
             </div>
           ))
-          : <div className="empty">{day && !rows.some((x) => dayKey(x.at) === day) ? <>hmm... this day has no entries in the latest {LIMIT} uploads we loaded. try another day :P <button onClick={() => setDay(null)}>Show every day</button></>
-            : rows.length ? <>hmm... no loaded entries match these filters. <button onClick={clear}>Clear filters</button></> : 'no uploads yet... yours could be the first! :P'}</div>}
+          : <div className="empty">{day && !rows.some((x) => dayKey(x.at) === day) ? <>quiet day, no entries. <button onClick={() => setDay(null)}>Show every day</button></>
+            : rows.length ? <>no matches. <button onClick={clear}>Clear filters</button></> : 'no uploads yet. yours could be the first!'}</div>}
       </div>
       {rows.length >= LIMIT ? <div className="foot">The latest <b>{LIMIT}</b> entries.</div> : null}
     </main>

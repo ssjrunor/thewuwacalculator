@@ -98,14 +98,14 @@ const JA_LABELS: Record<string, string> = {
 export const JA_LABEL_CHARS = [...new Set(Object.values(JA_LABELS).join(''))].join('')
 
 // the English label a Traditional Chinese read names. a label of four or more characters may lose one and gain one
-// ("攻傷害加成", "擊傷害"); a shorter one must be whole, because "生" or "放" alone is as often noise, except the
+// ("攻傷害加成", "擊傷害"); a shorter one is matched only whole, because "生" or "放" alone is as often noise, except the
 // dropped "禦" of "防禦". an unread character still counts as lost, so "傷害加成" does not name "湮滅傷害加成". a tie names
 // nothing
 export function zhHantLabel(observed: string, substat = false): string | null {
   return zhHantLabelFit(observed, substat)?.label ?? null
 }
 
-/** zhHantLabel with its cost: characters lost plus characters gained against the label it names. */
+// zhHantLabel with its cost: characters lost plus characters gained against the label it names
 export function zhHantLabelFit(observed: string, substat = false): LabelFit | null {
   return closestLabel(ZH_HANT_LABELS, observed.replace(/[^一-鿿]/g, ''), ZH_HANT_UNREAD, substat)
 }
@@ -115,7 +115,7 @@ export function jaLabel(observed: string, substat = false): string | null {
   return jaLabelFit(observed, substat)?.label ?? null
 }
 
-/** jaLabel with its cost, as zhHantLabelFit. */
+// jaLabel with its cost, as zhHantLabelFit
 export function jaLabelFit(observed: string, substat = false): LabelFit | null {
   return closestLabel(JA_LABELS, observed.replace(/[^一-鿿ぁ-ヿHP]/g, ''), null, substat)
 }
@@ -147,6 +147,11 @@ function closestLabel(labels: Record<string, string>, observed: string, unread: 
       .sort((left, right) => left.cost - right.cost)
   if (fits.length === 0 || (fits[1] && fits[1].cost === fits[0].cost)) return null
   return { label: STAT_LABELS[fits[0].family], cost: fits[0].cost }
+}
+
+// the english name a card prints for a stat family, which every label resolver takes
+export function statLabel(family: string): string {
+  return STAT_LABELS[family] ?? ''
 }
 
 // flat and percent variants of a stat share one printed label
@@ -214,8 +219,23 @@ function wordRuns(text: string): string[] {
   return [...new Set(runs)].filter(Boolean)
 }
 
+// a parse asks about the same few labels hundreds of times; noise reads keep the cache growing, so it starts over
+const labelMatches = new Map<string, LabelMatch[]>()
+const LABEL_MATCHES_MAX = 2000
+
 // every candidate within tolerance, closest first
 function matchLabels(observed: string, keys: string[], loose = false): LabelMatch[] {
+  const id = `${loose ? 1 : 0}|${keys.join()}|${observed}`
+  let matches = labelMatches.get(id)
+  if (!matches) {
+    matches = measureLabels(observed, keys, loose)
+    if (labelMatches.size >= LABEL_MATCHES_MAX) labelMatches.clear()
+    labelMatches.set(id, matches)
+  }
+  return matches
+}
+
+function measureLabels(observed: string, keys: string[], loose: boolean): LabelMatch[] {
   const runs = wordRuns(observed)
   if (runs.length === 0) return []
   return keys

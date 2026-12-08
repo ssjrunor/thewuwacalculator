@@ -1,15 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: local dev only: scores scenarios in plain node for the local
-               scorer worker, which keeps long anchor searches out of workerd,
-               where they stall the api and have crashed the dev server. one
-               process runs a pool of worker threads sized to the machine (a
-               thread per spare core, 2 GB of memory each; lib/pool.mjs), so the
-               queue consumer can send a whole batch at once. the worker posts
-               each scenario (LOCAL_SCORER_URL, set by dev:full) and records the
-               result itself, and this server never opens the database. rulesets
-               are read from .wrangler/rulesets/<id>, written by `lb build`.
-  usage: node tools/local-scorer.mjs [--port 8790] [--threads N]
+  description: local dev only: scores scenarios in plain node for the local scorer worker, so long anchor searches
+               stay out of workerd, where they stall the api and crash the dev server. one process runs a pool of
+               worker threads sized to the machine (a thread per spare core, 2 GB of memory each; lib/pool.mjs), so
+               the queue consumer can send a whole batch at once. the worker posts each scenario (LOCAL_SCORER_URL,
+               set by dev:full) and records the result itself, and this server never opens the database. rulesets are
+               read from .wrangler/rulesets/<id>, written by `lb build`. usage: node tools/local-scorer.mjs [--port
+               8790] [--threads N]
 */
 
 import { createServer } from 'node:http'
@@ -31,7 +28,7 @@ if (isMainThread) {
   const size = values.threads ? Number(values.threads) : poolSize(availableParallelism(), totalmem())
 
   // each thread scores one scenario at a time; requests wait for the next free one, a player's (interactive)
-  // ahead of any rescore's (bulk).
+  // ahead of any rescore's (bulk)
   const idle = []
   const waiting = { interactive: [], bulk: [] }
   const pending = new Map()
@@ -83,7 +80,7 @@ if (isMainThread) {
       return reply(200, { ok: true, threads: size, busy: size - idle.length,
         waiting: { interactive: waiting.interactive.length, bulk: waiting.bulk.length } })
     }
-    // /score: one build in one scenario; /score-group: builds that share a program, on one thread (bulk).
+    // /score: one build in one scenario; /score-group: builds that share a program, on one thread (bulk)
     const group = request.url === '/score-group'
     if (request.method !== 'POST' || (request.url !== '/score' && !group)) return reply(404, { error: 'not found' })
     const chunks = []
@@ -123,26 +120,32 @@ if (isMainThread) {
   const engine = await loadEngine(['openRuleset', 'openScoringSession', 'scoreScenario', 'scoreScenarioGroup', 'offlineAnchorExecutor',
     'withStoredRotations'])
   // key stored rotations by the generator this thread just bundled; the package's generator would return rotations
-  // made by old code for a ruleset packaged before a generator fix
+  // made by the code the ruleset was packaged with
   const { generatorBundleHash } = await import('./lib/fingerprint.mjs')
   const generator = await generatorBundleHash()
   const { mkdir, rename, writeFile } = await import('node:fs/promises')
-  // stored rotations (rotationStore.ts), one file per key, written to a temp file and renamed, which keeps readers
-  // from seeing partial files
+  // stored rotations (rotationStore.ts), one gzipped file per key (a plain `<key>.json` is read when no gzipped copy
+  // exists), written to a temp file and renamed, so readers never see partial files
   const rotations = join(service, '.wrangler/rotations')
   await mkdir(rotations, { recursive: true })
+  const { gzipSync, gunzipSync } = await import('node:zlib')
+  const readOrNull = async (path) => {
+    try { return await readFile(path) } catch (error) { if (error.code === 'ENOENT') return null; throw error }
+  }
   const rotationStore = {
     async get(key) {
-      try { return await readFile(join(rotations, `${key}.json`), 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
+      const packed = await readOrNull(join(rotations, `${key}.json.gz`))
+      if (packed) return gunzipSync(packed).toString('utf8')
+      return (await readOrNull(join(rotations, `${key}.json`)))?.toString('utf8') ?? null
     },
     async put(key, text) {
       const temp = join(rotations, `${key}.${process.pid}.${workerData.index}.tmp`)
-      await writeFile(temp, text)
-      await rename(temp, join(rotations, `${key}.json`))
+      await writeFile(temp, gzipSync(text))
+      await rename(temp, join(rotations, `${key}.json.gz`))
     },
   }
 
-  // one session per ruleset in each thread, shared by every scenario it scores.
+  // one session per ruleset in each thread, shared by every scenario it scores
   const sessions = new Map()
   const sessionFor = (rulesetId, manifestSha256) => {
     let session = sessions.get(rulesetId)
@@ -150,8 +153,8 @@ if (isMainThread) {
       session = (async () => {
         const folder = join(service, '.wrangler/rulesets', rulesetId)
         if (!existsSync(join(folder, 'manifest.json'))) throw new Error(`ruleset ${rulesetId} is not in .wrangler/rulesets`)
-        // read files on request from the engine; openRuleset checks the manifest against the published hash and every file
-        // against the manifest
+        // read files on request from the engine; openRuleset checks the manifest against the published hash and every
+        // file against the manifest
         const files = { read: async (path) => {
           try {
             return new Uint8Array(await readFile(join(folder, path)))
@@ -169,15 +172,18 @@ if (isMainThread) {
     return session
   }
 
-  parentPort.on('message', async ({ id, request: { rulesetId, manifestSha256, scenarioId, lane, snapshot, snapshots, group, programCheck, damageCheck, detail } }) => {
+  parentPort.on('message', async ({ id, request: { rulesetId, manifestSha256, scenarioId, lane, snapshot, snapshots, group, programCheck, damageCheck, detail, programNamespaces } }) => {
     try {
       const session = await sessionFor(rulesetId, manifestSha256)
       const def = session.ruleset.defById.get(scenarioId)
       if (!def) throw new Error(`scenario ${scenarioId} is not in ruleset ${rulesetId}`)
       const started = Date.now()
-      // offline anchors where the ruleset has them; the executor searches its own for other scenarios
+      // score against the same packaged anchors as the worker
       const { context, stats } = engine.withStoredRotations(
-        session.context(engine.offlineAnchorExecutor((id) => session.ruleset.anchorsFor(id))), rotationStore, session.ruleset, generator)
+        session.context(engine.offlineAnchorExecutor((id) => session.ruleset.anchorsFor(id))), rotationStore, session.ruleset, generator,
+        // the api's generator namespaces (program_namespaces); a check (lb verify) sends none, so it generates with
+        // this code
+        programNamespaces ? new Map(Object.entries(programNamespaces)) : undefined)
       if (group) {
         const results = await engine.scoreScenarioGroup(snapshots, def, context, { programCheck: programCheck ?? 0, damageCheck: damageCheck ?? 0, detail: detail ?? 'full' })
         const counts = {}
@@ -187,7 +193,8 @@ if (isMainThread) {
         parentPort.postMessage({ id, result: results.map((result) => ({ ...result, program: null })) })
         return
       }
-      const result = await engine.scoreScenario(snapshot, def, context)
+      // a lean cell (off the weapons its build ranks on) scores without a breakdown
+      const [result] = await engine.scoreScenarioGroup([snapshot], def, context, detail ? { detail } : {})
       process.stdout.write(`[${workerData.index}] ${lane ?? 'interactive'} ${scenarioId} ${result.status}${result.reason ? ` ${result.reason}` : ''} ${Date.now() - started}ms${stats.hits ? ' (stored rotation)' : ''}\n`)
       // the worker stores the program text, so the parsed document is dropped
       parentPort.postMessage({ id, result: { ...result, program: null } })

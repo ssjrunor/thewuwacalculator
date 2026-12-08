@@ -14,6 +14,9 @@ export interface JobTotals {
   scoring: number
   scored: number
   failed: number
+  // builds with a cell that ended in an error: given up on as stalled or dead-lettered, or the scorer threw. their
+  // jobs still count as scored
+  errored: number
   // kept builds on the boards counted
   builds: number
   // boards that have sent every kept build its job on the ruleset, and written its entries
@@ -29,7 +32,7 @@ export interface JobTotals {
 export async function rulesetJobs(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, rulesetId: string, { force = true } = {}): Promise<JobTotals> {
   const resonators = await rulesetResonators(env.LB, rulesetId)
   const each = await Promise.all(resonators.map((id) => boardOf(env, id).jobs(Number(id), rulesetId, { force })))
-  const totals: JobTotals = { scoring: 0, scored: 0, failed: 0, builds: 0, settled: 0, installed: 0, carried: 0, boards: resonators.length }
+  const totals: JobTotals = { scoring: 0, scored: 0, failed: 0, errored: 0, builds: 0, settled: 0, installed: 0, carried: 0, boards: resonators.length }
   for (const jobs of each) {
     if (!jobs) continue
     totals.installed += 1
@@ -38,6 +41,7 @@ export async function rulesetJobs(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, rulesetId:
     totals.scoring += jobs.scoring
     totals.scored += jobs.scored
     totals.failed += jobs.failed
+    totals.errored += jobs.errored
     totals.builds += jobs.builds
   }
   return totals

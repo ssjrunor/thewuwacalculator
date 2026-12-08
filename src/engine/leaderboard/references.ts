@@ -6,6 +6,8 @@
 */
 
 import type { ScenarioDef, ScenarioRefs } from '@/domain/leaderboard/ruleset'
+import { scenarioSequences } from '@/domain/leaderboard/ruleset'
+export { ALL_SEQUENCES } from '@/domain/leaderboard/ruleset'
 import type { ActionPlan } from '@/domain/rotationActions/types'
 import type { OpenedRuleset } from './rulesetReader'
 import { validAnchors } from './scoreFormula'
@@ -21,35 +23,36 @@ export type ReferenceResult =
   | { status: 'ok'; baselineDamage: number; benchDamage: number; perfectDamage: number; programs: ScenarioRefs['programs'] }
   | { status: 'unsupported'; reason: string }
 
-/** finds the three reference builds and their total rotation damage. */
+// finds the three reference builds and their total rotation damage
 export type ReferenceSearch = (request: ReferenceRequest) => Promise<ReferenceResult>
 
 export const pendingReferenceSearch: ReferenceSearch = async () => ({ status: 'unsupported', reason: 'rotation_execution_pending' })
 
-export const ALL_SEQUENCES = [0, 1, 2, 3, 4, 5, 6] as const
-
 export interface ReferenceRun {
   refs: ScenarioRefs[]
-  /** why entries are unsupported, counted. */
+  // why entries are unsupported, counted
   reasons: Record<string, number>
 }
 
-// reference values are keyed by scenario and sequence; invalid or non-increasing anchors produce unsupported entries.
+// reference values are keyed by scenario and sequence; invalid or non-increasing anchors produce unsupported entries
 export async function computeReferences(ruleset: OpenedRuleset, search: ReferenceSearch, options: {
   sequences?: readonly number[]
   scenarioIds?: ReadonlySet<string>
   onProgress?: (done: number, total: number) => void
 } = {}): Promise<ReferenceRun> {
-  const sequences = options.sequences ?? ALL_SEQUENCES
   const defs = ruleset.defs.filter((def) => !options.scenarioIds || options.scenarioIds.has(def.id))
+  const allowed = (def: ScenarioDef) => {
+    const available = scenarioSequences(def)
+    return options.sequences?.filter(sequence => available.includes(sequence)) ?? available
+  }
   const refs: ScenarioRefs[] = []
   const reasons: Record<string, number> = {}
-  const total = defs.length * sequences.length
+  const total = defs.reduce((count, def) => count + allowed(def).length, 0)
   for (const def of defs) {
-    for (const sequence of sequences) {
-      const result = hasScoringData(def)
-        ? await search({ def, sequence, plan: ruleset.plans[def.teamId] })
-        : { status: 'unsupported' as const, reason: 'insufficient_data' }
+    for (const sequence of allowed(def)) {
+      const plan = hasScoringData(def) ? await ruleset.plan(def.teamId) : undefined
+      const result = plan ? await search({ def, sequence, plan })
+        : { status: 'unsupported' as const, reason: hasScoringData(def) ? 'missing_action_plan' : 'insufficient_data' }
       if (result.status === 'ok' && validAnchors(result)) {
         refs.push({ scenarioId: def.id, sequence, status: 'ok', baselineDamage: result.baselineDamage, benchDamage: result.benchDamage,
           perfectDamage: result.perfectDamage, programs: result.programs })

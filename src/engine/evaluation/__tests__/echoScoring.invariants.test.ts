@@ -130,7 +130,7 @@ describe('Echo scoring invariants', () => {
     expect(getEchoScrPr(QINGXIAO_ID, echo)).toBeCloseTo(100, 8)
   })
 
-  it('keeps damage-substat scoring on the static generated weights', () => {
+  it('scores damage substats with the static generated weights', () => {
     const echo = makeEcho(3, 'atkPercent')
     echo.substats = {
       atkPercent: 6.4,
@@ -315,7 +315,7 @@ it('uses one attainable five-Echo reference and excludes redundant HP', () => {
     const withoutEr = structuredClone(echo)
     delete withoutEr.substats.energyRegen
 
-    // dead: the roll earns nothing and its slot stays in the maximum.
+    // dead: the roll earns nothing and its slot stays in the maximum
     expect(getEchoScrs(LUCILLA_ID, echo).subScore).toBeCloseTo(
       getEchoScrs(LUCILLA_ID, withoutEr).subScore,
       8,
@@ -327,7 +327,7 @@ it('uses one attainable five-Echo reference and excludes redundant HP', () => {
       8,
     )
 
-    // damage: the roll and the main stat earn points like any damage stat.
+    // damage: the roll and the main stat earn points like any damage stat
     expect(getEchoScrs(BRANT_ID, echo).subScore).toBeGreaterThan(
       getEchoScrs(BRANT_ID, withoutEr).subScore,
     )
@@ -339,15 +339,54 @@ it('uses one attainable five-Echo reference and excludes redundant HP', () => {
     )
   })
 
+  it('scores energy regen as a dead stat for resonators that ignore it', () => {
+    const echo = makeEcho(1, 'atkPercent')
+    echo.substats = {
+      critDmg: 21,
+      critRate: 10.5,
+      atkPercent: 11.6,
+      basicAtk: 11.6,
+      energyRegen: 12.4,
+    }
+    const withoutEr = structuredClone(echo)
+    delete withoutEr.substats.energyRegen
+    const erMain = makeEcho(3, 'energyRegen')
+    const damageMain = makeEcho(3, 'atkPercent')
+
+    // fallback weights: the er line earns nothing and retains its slot
+    expect(getEchoScrs(LUCILLA_ID, echo).subScore).toBeCloseTo(getEchoScrs(LUCILLA_ID, withoutEr).subScore, 8)
+    expect(getMaxEchoSc(LUCILLA_ID, echo)).toBeCloseTo(getMaxEchoSc(LUCILLA_ID), 8)
+    expect(getEchoScrPr(LUCILLA_ID, echo)).toBeLessThan(100)
+    expect(getEchoScrs(LUCILLA_ID, erMain).mainScore).toBe(0)
+    expect(getMaxEchoSc(LUCILLA_ID, erMain)).toBeCloseTo(getMaxEchoSc(LUCILLA_ID, damageMain), 8)
+
+    // reference path: same rule against a fixed 25-roll target
+    cacheEchoMainStatScoreProfile({
+      cacheKey: 'lucilla-dead-er',
+      charId: LUCILLA_ID,
+      weightsByCost: { 1: { atkPercent: 1 }, 3: { atkPercent: 1 } },
+      bestByCost: { 1: ['atkPercent'], 3: ['atkPercent'] },
+      idealSubstatCounts: { critDmg: 5, critRate: 5, atkPercent: 5, basicAtk: 5, atkFlat: 5 },
+      mainCountsByCost: { 1: { atkPercent: 2 }, 3: { atkPercent: 2 }, 4: { critDmg: 1 } },
+    })
+    const [withEr, without] = getEchoLoadoutScores(LUCILLA_ID, [echo, { ...withoutEr, uid: 'no-er' }])
+    // a dead er line scores like an empty slot, so five lines with er grade as four
+    expect(withEr ?? 0).toBeCloseTo(without ?? 0, 8)
+    expect(withEr ?? 0).toBeLessThan(100)
+    const [erMainScore] = getEchoLoadoutScores(LUCILLA_ID, [erMain])
+    const [damageMainScore] = getEchoLoadoutScores(LUCILLA_ID, [damageMain])
+    expect(erMainScore ?? 0).toBeLessThan(damageMainScore ?? 0)
+  })
+
   it('marks only stats that earn echo score as relevant', () => {
-    // generated weights: resonance skill (0.12) falls under the floor.
+    // generated weights: resonance skill (0.12) falls under the floor
     const fallback = getRelevantStatKeys(LUCILLA_ID)
     expect(fallback.has('critDmg')).toBe(true)
     expect(fallback.has('basicAtk')).toBe(true)
     expect(fallback.has('resonanceSkill')).toBe(false)
     expect(fallback.has('energyRegen')).toBe(false)
 
-    // an active reference decides: its substats and main stats are relevant.
+    // an active reference applies: its substats and main stats are relevant
     cacheEchoMainStatScoreProfile({
       cacheKey: 'echo-score-lucilla-relevance',
       charId: LUCILLA_ID,
@@ -359,7 +398,7 @@ it('uses one attainable five-Echo reference and excludes redundant HP', () => {
       ['atkFlat', 'atkPercent', 'basicAtk', 'critDmg', 'critRate', 'glacio'],
     )
 
-    // utility stats a resonator wants stay relevant beside the reference.
+    // utility stats a resonator uses stay relevant beside the reference
     expect(getRelevantStatKeys(AUGUSTA_ID).has('energyRegen')).toBe(true)
   })
 
@@ -528,7 +567,7 @@ it('uses one attainable five-Echo reference and excludes redundant HP', () => {
     }
 
     // every main selected by the optimal 4-3-3-1-1 layout receives full
-    // item-quality credit, even when its isolated marginal value is lower.
+    // item-quality credit, even when its isolated marginal value is lower
     expect(getEchoScrs(AUGUSTA_ID, makeEcho(3, 'electro')).mainScore).toBeCloseTo(44, 8)
   }, 30_000)
 
@@ -603,12 +642,12 @@ it('reuses a completed evaluation reference for repeat scoring', () => {
     fractional.evaluation.builds.referenceBuild.statRows.forEach((row) => {
       row.substatCount -= 0.49
     })
-  // these still round to 25 slots in the fractional build.
-    // benchmark and must not replace the echo-quality reference.
+    // these round to 25 slots in the fractional build, which is a benchmark and does not replace the echo-quality
+    // reference
     expect(cacheEchoMainStatScoringFromEvaluation(input, fractional)).toBeNull()
     const tierBudget = structuredClone(report)
     tierBudget.evaluation.builds.referenceBuild.statRows[0].substatTotal *= 0.8
-    // integer occupancy alone must not turn the 100% build into the ideal.
+    // integer occupancy alone does not turn the 100% build into the ideal
     expect(cacheEchoMainStatScoringFromEvaluation(input, tierBudget)).toBeNull()
     expect(cacheEchoMainStatScoringFromEvaluation(input, report)).not.toBeNull()
 
@@ -709,7 +748,7 @@ it('reuses a completed evaluation reference for repeat scoring', () => {
     expect(getMkScrPrcn(JINGRAN_ID, referenceRuntime.build.echoes)).toBeCloseTo(100, 8)
 
     // once the family's useful target is covered, adding more hp can only
-    // redistribute credit among pieces, never increase total earned points.
+    // redistribute credit among pieces, never increase total earned points
     const capLoadout = hpLoadout.map((echo) => ({
       ...echo,
       substats: { hpPercent: (reference?.idealSubstatValues.hpPercent ?? 0) / 5 },

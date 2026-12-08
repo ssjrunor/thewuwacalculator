@@ -14,26 +14,10 @@ export const JINGRAN_SOUL_RAID_SKILL_HASH = 8817
 export const JINGRAN_STARDOME_SKILL_HASH = 3177
 
 const SOUL_RAID_FIRE_OF_LIFE_VALUES = [
-  0.0797,
-  0.0862,
-  0.0928,
-  0.1019,
-  0.1084,
-  0.1159,
-  0.1263,
-  0.1367,
-  0.1472,
-  0.1582,
-  0.1713,
-  0.1844,
-  0.1974,
-  0.2105,
-  0.2235,
-  0.2365,
-  0.2496,
-  0.2625,
-  0.2757,
-  0.2888,
+  0.1064, 0.1151, 0.1239, 0.1360, 0.1446,
+  0.1546, 0.1685, 0.1823, 0.1964, 0.2110,
+  0.2285, 0.2460, 0.2633, 0.2808, 0.2982,
+  0.3154, 0.3329, 0.3500, 0.3677, 0.3852,
 ]
 
 const STARDOME_FIRE_OF_LIFE_VALUES = [
@@ -62,6 +46,11 @@ const STARDOME_FIRE_OF_LIFE_VALUES = [
 export function packJingranLibLevel(level: number | null | undefined): number {
   const clamped = Math.max(1, Math.min(20, Math.trunc(Number(level) || 1)))
   return (clamped & JINGRAN_LIB_LEVEL_MASK) << JINGRAN_LIB_LEVEL_SHIFT
+}
+
+export function jingranHpSteps(finalHp: number): number {
+  // match the authored HP conversion at exact thresholds after combining candidate stats
+  return Math.min(50, Math.max(0, Math.floor(finalHp * 0.001 + 1e-12)))
 }
 
 export function getJingranFortune(toggles: number): number {
@@ -108,6 +97,6 @@ export function calcJingranFireOfLifeMultiplier(
     return 0
   }
 
-  const seqBoost = sequence >= 2 ? 1.4 : 1
-  return Math.min(Math.max(0, finalHp - 25000), 25000) * 0.001 * rate * seqBoost
+  const seqBoost = sequence >= 2 ? 1.46 : 1
+  return Math.max(0, jingranHpSteps(finalHp) - 25) * rate * seqBoost
 }

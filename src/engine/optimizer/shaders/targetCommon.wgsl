@@ -55,7 +55,7 @@ const SKILL_INTRO:      u32 = 1u << 5u;
 const SKILL_ECHO_SKILL: u32 = 1u << 6u;
 const SKILL_COORD:      u32 = 1u << 7u;
 
-// archetype ids must stay aligned with ts constants
+// archetype ids match the ts constants
 const ARCHETYPE_DAMAGE: u32 = 0u;
 const ARCHETYPE_TUNE_RUPTURE: u32 = 3u;
 const ARCHETYPE_SPECTRO_FRAZZLE: u32 = 4u;
@@ -119,9 +119,8 @@ struct Params {
 // encoded layout constants
 const STATS_VEC4S_PER_ECHO : u32 = __OPT_ECHO_STAT_VEC4S__u;
 const ECHOS_PER_COMBO: u32 = 5u;
-// kept in sync with MAIN_BUFF_LEN (search/layout), used by search/encode/echoes.ts,
-// target/cpu.ts, search/score/evaluate.ts, and compiler/theory.ts. slots 15-17
-// encode top_stat contributions (cr/cd/dmgBonus).
+// matches MAIN_BUFF_LEN (search/layout), used by search/encode/echoes.ts, target/cpu.ts, search/score/evaluate.ts,
+// and compiler/theory.ts. slots 15-17 encode top_stat contributions (cr/cd/dmgBonus)
 const BUFFS_PER_ECHO : u32 = __OPT_MAIN_BUFF_LEN__u;
 const SET_SLOTS : u32 = __OPT_SET_SLOT_COUNT__u; // supports set ids 0..40 inclusive
 const SET_CONST_LUT_BUCKETS: u32 = 5u;
@@ -146,13 +145,12 @@ const JINGRAN_STARDOME_SKILL_HASH: u32 = 3177u;
 // each thread processes this many consecutive combos before reduction
 override CYCLES_PER_INVOCATION : u32 = __OPT_TARGET_CYCLES__u;
 
-// the runner compiles one pipeline per resonator and archetype so the driver
-// drops every branch that cannot run. the defaults keep the runtime reads.
-// test resonators with isChar, never against charId directly.
+// the runner compiles one pipeline per resonator and archetype so the driver drops every branch that cannot run; the
+// defaults keep the runtime reads, and resonators are tested with isChar
 override CHAR_ID : u32 = 0u;
 override ARCHETYPE : u32 = 0xffffu;
 
-// the bound pipeline scores optimistic tiles, so constraints must not reject them
+// the bound pipeline scores optimistic tiles, so constraints do not reject them
 override BOUND_PASS : bool = false;
 
 fn isChar(charId: f32, id: f32) -> bool {
@@ -191,6 +189,10 @@ fn jingranFireOfLife(toggles: f32) -> bool {
     return (bitcast<u32>(toggles) & JINGRAN_FIRE_OF_LIFE_BIT) != 0u;
 }
 
+fn jingranHpSteps(finalHp: f32) -> f32 {
+    return clamp(floor(floor(finalHp) / 1000.0), 0.0, 50.0);
+}
+
 fn jingranLiberationLevel(toggles: f32) -> u32 {
     let encoded = (bitcast<u32>(toggles) >> JINGRAN_LIB_LEVEL_SHIFT) & JINGRAN_LIB_LEVEL_MASK;
     return max(1u, min(20u, encoded));
@@ -201,10 +203,10 @@ fn jingranFireOfLifeRate(skillId: u32, level: u32) -> f32 {
     let index = max(0u, min(19u, level - 1u));
     if (skillHash == JINGRAN_SOUL_RAID_SKILL_HASH) {
         return array<f32, 20>(
-            0.0797, 0.0862, 0.0928, 0.1019, 0.1084,
-            0.1159, 0.1263, 0.1367, 0.1472, 0.1582,
-            0.1713, 0.1844, 0.1974, 0.2105, 0.2235,
-            0.2365, 0.2496, 0.2625, 0.2757, 0.2888,
+            0.1064, 0.1151, 0.1239, 0.1360, 0.1446,
+            0.1546, 0.1685, 0.1823, 0.1964, 0.2110,
+            0.2285, 0.2460, 0.2633, 0.2808, 0.2982,
+            0.3154, 0.3329, 0.3500, 0.3677, 0.3852,
         )[index];
     }
     if (skillHash == JINGRAN_STARDOME_SKILL_HASH) {
@@ -223,8 +225,8 @@ fn jingranFireOfLifeMultiplier(charId: f32, skillId: u32, finalHp: f32, toggles:
         return 0.0;
     }
     let rate = jingranFireOfLifeRate(skillId, jingranLiberationLevel(toggles));
-    let seqBoost = select(1.0, 1.4, decodeSequence(params) >= 2.0);
-    return min(max(finalHp - 25000.0, 0.0), 25000.0) * 0.001 * rate * seqBoost;
+    let seqBoost = select(1.0, 1.46, decodeSequence(params) >= 2.0);
+    return max(0.0, jingranHpSteps(finalHp) - 25.0) * rate * seqBoost;
 }
 
 // range check with support for disabled constraints
@@ -407,7 +409,7 @@ struct EchoBase {
     // set id per combo position (NO_SET when the Echo has none). setCnt stores
     // the unique-kind piece count on the first position of each set, else 0.
     // fixed-size per-position arrays stay in registers, unlike a set-id
-    // histogram indexed at runtime.
+    // histogram indexed at runtime
     setId:  array<u32, 5>,
     setCnt: array<u32, 5>,
 
@@ -822,7 +824,7 @@ fn evalMainPos(
     mainType0: vec4<f32>,
     mainType1: vec2<f32>,
     // top_stat contributions from the chosen main echo, expressed as
-    // percentage points (matches the cpu evaluator's units).
+    // percentage points (matches the cpu evaluator's units)
     mainCR: f32,
     mainCD: f32,
     mainDmgBns: f32,
@@ -851,16 +853,14 @@ fn evalMainPos(
     bonus += mainType1.y * f32((mask >> 7u) & 1u);
     // generic top_stat dmgBonus from the main echo, unconditional
     bonus += mainDmgBns;
-    // match the CPU conversion after adding candidate and main-Echo ER to the base context.
+    // match the CPU conversion after adding candidate and main-Echo ER to the base context
     if (isChar(pre.charId, 1110.0) && toggleValue(pre.toggles, 0u) == 1.0) {
         bonus += clamp(finalER - 200.0, 0.0, 60.0) * 0.2;
     }
 
     var dmgBonus = pre.dmgBonusBase + bonus * INV_100;
-    if (isChar(pre.charId, 1212.0)) {
-        let baseFusion = min(max(pre.finalHpBase * 0.0015, 0.0), 75.0);
-        let fortuneFusion = min(max(pre.finalHpBase * 0.00005, 0.0), 2.5) * jingranFortune(pre.toggles);
-        dmgBonus += (baseFusion + fortuneFusion) * INV_100;
+    if (isChar(pre.charId, 1212.0) && pre.elementId == 2.0) {
+        dmgBonus += jingranHpSteps(pre.finalHpBase) * (1.5 + 0.05 * jingranFortune(pre.toggles)) * INV_100;
     }
 
     let set33Enabled = (setRuntimeMask & SET_RUNTIME_TOGGLE_SET33_CHONGMING) != 0u;
@@ -890,11 +890,8 @@ fn evalMainPos(
     }
 
     if (isChar(pre.charId, 1212.0)) {
-        var extraAtk = min(max(pre.finalHpBase * 0.036, 0.0), 1800.0);
-        if (decodeSequence(params) >= 3.0 && jingranEverflow(pre.toggles)) {
-            extraAtk = min(max(pre.finalHpBase * 0.05, 0.0), 2500.0);
-        }
-        finalAtk += extraAtk;
+        let atkPerStep = select(36.0, 50.0, decodeSequence(params) >= 3.0 && jingranEverflow(pre.toggles));
+        finalAtk += jingranHpSteps(pre.finalHpBase) * atkPerStep;
     }
 
     // 1412 echo-skill bonus from er
@@ -906,7 +903,7 @@ fn evalMainPos(
 
     // seed crit aggregates with main-echo top_stat contributions. echoes
     // like 6000201 (adam smasher for Lucy/Rebecca) actually shift the
-    // damage estimate.
+    // damage estimate
     var critRateForDmg = pre.critRateTotal + mainCR * INV_100;
     var critDmgForDmg = pre.critDmgTotal + mainCD * INV_100;
     let archetype = select(u32(pre.archetype), ARCHETYPE, ARCHETYPE != 0xffffu);
@@ -931,7 +928,7 @@ fn evalMainPos(
         critDmgForDmg = critDmgForDmg + min(max(finalER * 0.1, 0.0), 25.0) * INV_100 * toggleValue(pre.toggles, 1u) * toggleValue(pre.toggles, 2u);
     }
 
-    // Lily's enhanced Intro and two finishers carry bit 0 in the packed toggles.
+    // lily's enhanced Intro and two finishers use bit 0 in the packed toggles
     if (isChar(pre.charId, 1512.0) && toggleValue(pre.toggles, 0u) == 1.0) {
         let erOver = max(0.0, finalER - 100.0);
         critRateForDmg += min(erOver * 0.5, 80.0) * INV_100;

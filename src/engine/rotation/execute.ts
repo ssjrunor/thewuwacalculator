@@ -168,9 +168,8 @@ export type {
   SimulationOpts,
 } from '@/engine/rotation/runTypes.ts'
 
-// build the sequence of stack values to use for repeated negative-effect hits
-// example: startStacks=5, instances=4, stableWidth=2 becomes [5, 5, 4, 4]
-// this lets one feature simulate multiple applications while stacks decay over time
+// build the sequence of stack values used for repeated negative-effect hits, so one feature simulates multiple
+// applications while stacks decay. example: startStacks=5, instances=4, stableWidth=2 becomes [5, 5, 4, 4]
 function mkNegFfctStc(startStacks: number, instances: number, stableWidth: number): number[] {
   const nrmlStck = Math.max(0, Math.floor(startStacks))
   const instanceCount = Math.max(1, Math.floor(instances))
@@ -215,7 +214,7 @@ type RotNspcSnapshot = Pick<
 >
 
 interface RotPartStt {
-  // seed for this participant.
+  // seed for this participant
   seed: ResSeed
 
   // current runtime state for this participant
@@ -239,8 +238,8 @@ interface RotVrlyStt {
   // retained for trace identity and branch comparison
   version: number
 
-  // runtime and combat revisions are deliberately separate. formula-only
-  // writes must not invalidate a materialized team graph or combat contexts.
+  // runtime and combat revisions are separate, so formula-only writes leave a materialized team graph and combat
+  // contexts valid
   runtimeVersion: number
   combatVersion: number
 
@@ -257,7 +256,7 @@ interface RotVrlyStt {
   activeResonatorId?: string
 
   // partial uptime setup writes leave marker/state conditions truthy for body
-  // evaluation while scaling any data-driven effects gated by those paths.
+  // evaluation while scaling any data-driven effects gated by those paths
   effectScalesByRuntimePath: Record<string, Record<string, number>>
 }
 
@@ -286,12 +285,8 @@ export interface RunEnvironment {
 const preparedRotationProgramBrand: unique symbol = Symbol('PreparedRotationProgram')
 const preparedRotationProgramCache = new WeakMap<RotationNode[], PreparedRotationProgram>()
 
-/**
- * opaque execution input produced by `prepareRotationProgram`.
- *
- * keeping the normalized items behind a readonly branded wrapper prevents a
- * raw authored node array from being passed to the executor by accident.
- */
+// opaque execution input produced by `prepareRotationProgram`: the normalized items behind a readonly branded
+// wrapper, so the executor accepts no raw authored node array
 export interface PreparedRotationProgram {
   readonly items: readonly RotationNode[]
   readonly plan: CompiledRotationPlan
@@ -302,15 +297,15 @@ interface RotationExec {
   environment: RunEnvironment
   program: CompiledRotationPlan | null
   overlay: RotVrlyStt
-  /** score/tape execution mutates one compact shadow; branches clone it once. */
+  // score/tape execution mutates one compact shadow; branches clone it once
   mutableOverlay: boolean
   numericTeam: NumericTeamState
   formulaRegisters: Float64Array
-  /** enemy off-tune accumulated since the last authored tune break entry. */
+  // enemy off-tune accumulated since the last authored tune break entry
   offTune: number
-  /** latest Shifting applied by an executed hit, consumed by the next break. */
+  // latest Shifting applied by an executed hit, consumed by the next break
   tuneShifting: TuneShifting | null
-  /** execution-order cooldown state following the latest tune break */
+  // execution-order cooldown state following the latest tune break
   offTuneSeal: OffTuneSealState
 
   // lazily resolved runtime snapshots for the current overlay version
@@ -332,7 +327,7 @@ interface RotationExec {
   inspectSnapshots: boolean
 
   // consecutive feature rows commonly observe the same immutable overlay.
-  // reuse one participant and routing snapshot across the rows.
+  // reuse one participant and routing snapshot across the rows
   nspcSnapshotCache: WeakMap<RotVrlyStt, RotNspcSnapshot>
 
   // accumulated feature result rows produced so far
@@ -341,18 +336,18 @@ interface RotationExec {
   captureNodeIds: ReadonlySet<string> | null
 
   // rowless execution accumulates directly into one float64 triple per team
-  // member. it is intentionally allocation-free inside the feature hot path.
+  // member. it is intentionally allocation-free inside the feature hot path
   scoreIds: readonly string[]
   scoreIndexById: Record<string, number>
   scoreValues: Float64Array | null
   normalizedScoreValues: Float64Array | null
-  /** optional rowless aggregation filter; null preserves the general score api. */
+  // optional rowless aggregation filter; null preserves the general score api
   scoreAggregationType: SkillAggType | null
   scoreResonatorIds?: ReadonlySet<string>
   damageMemo?: NumericDamageMemo
 
   // six reusable scalar cells: one accumulated triple and one evaluation
-  // triple. score-only execution never allocates a DamageResult or sub-hit row.
+  // triple. score-only execution never allocates a DamageResult or sub-hit row
   damageScratch: Float64Array
   formulaFinalScratch: Float64Array
   combatScratch: DamageCombatState
@@ -372,18 +367,14 @@ interface RotationExec {
   // active loop run numbers, keyed by loop id, for trace/display context
   actLoopRuns: Record<string, number>
   actLoopRunqi: Record<string, number>
-  /*
-    product of enclosing loop run counts, kept in step with `actLoopRunqi`.
-    update it at loop boundaries for all damage evaluations.
-  */
+  // product of enclosing loop run counts, kept in step with `actLoopRunqi`.
+  // update it at loop boundaries for all damage evaluations
   loopDivisor: number
 
-  /*
-    a monotonic id distinguishes hits from separate feature invocations.
-    scoped branches clone state; the shared box keeps ids unique across them.
-  */
+  // a monotonic id distinguishes hits from separate feature invocations; scoped branches clone state, and the shared
+  // box makes ids unique across them
   invocationGroup: { value: number }
-  /** shared invocation counter across scoped branches. */
+  // shared invocation counter across scoped branches
   metrics: RunMetrics
 }
 
@@ -408,7 +399,7 @@ function withLoopNspc(
 }
 
 // feature inspectors need the exact state at the selected loop run. capture the
-// materialized graph only for feature rows so normal rotation execution stays unchanged.
+// materialized graph only for feature rows so normal rotation execution stays unchanged
 function withFeatNspc(
   state: RotationExec,
 ): RotNspcSnapshot {
@@ -521,7 +512,7 @@ function buildScope(
   }
 }
 
-/** direct node gating reads enabled; authored condition nodes execute separately. */
+// direct node gating reads enabled; authored condition nodes execute separately
 function shldRunRotNo(
   node: RotationNode,
   compiledFlags?: number,
@@ -538,7 +529,7 @@ function sumSkillHits(skill: Pick<SkillDef, 'hits'>): number {
 const EMPTY_SCALAR_WRITES: readonly SkillScalarWrite[] = []
 const EMPTY_RATE_WRITES: readonly ContributionWrite[] = []
 
-/** display name for the resonator in a buff's source lane */
+// display name for the resonator in a buff's source lane
 function laneName(state: RotationExec, lane: number): string {
   const resonatorId = state.numericTeam.program.laneIds[lane]
   if (!resonatorId) return ''
@@ -563,17 +554,15 @@ function formatOffTune(value: number, max: number): string {
   return `${value}/${max}`
 }
 
-/*
-  rebuild the unrounded gauge contributions from the same operands as the
-  register. captured entries name every hit and buff behind the final value.
-*/
+// rebuild the unrounded gauge contributions from the same operands as the
+// register. captured entries name every hit and buff behind the final value
 function traceOffTune(
   skill: SkillDef,
   scalarWrites: readonly SkillScalarWrite[],
   manualWrites: readonly MnlSclrWrite[],
   manualRateWrites: readonly MnlTopStatWrite[],
   rateWrites: readonly ContributionWrite[],
-  /* who a lane is, so a source can say whose it is */
+  // a lane's member, which names a source's owner
   nameOfLane: (lane: number) => string,
   casterName: string,
   formula: RotFormulaStats | undefined,
@@ -597,11 +586,9 @@ function traceOffTune(
     hitTotal += total
   }
 
-  /*
-    an effect's own name is not enough on a team: two members can grant the
-    same thing, and the reader is choosing between them. the lane that cast it
-    goes in front of it.
-  */
+  // an effect's own name is not enough on a team: two members can grant the
+  // same thing, and the reader is choosing between them. the lane that cast it
+  // goes in front of it
   const sourceName = (write: ContributionWrite): string => {
     const effect = getOwnForKey(write.ownerKey)?.label
     const from = nameOfLane(write.sourceLane)
@@ -622,11 +609,8 @@ function traceOffTune(
       buffed += write.value
       sources.push({ label: sourceName(write), value: write.value })
     }
-    /*
-      the trace is read off the resolved skill, so the catalog's own figure is
-      whatever the buffs did not put there. a skill variant or a subhit can move
-      it, and taking the remainder keeps the parts summing to the whole.
-    */
+    // the trace is read off the resolved skill, so the catalog's own figure is whatever the buffs did not put there.
+    // a skill variant or a subhit can move it, and taking the remainder makes the parts sum to the whole
     const own = catalog - buffed
     if (own !== 0) sources.unshift({ label: skill.label, value: own })
     return [sources, catalog]
@@ -638,11 +622,9 @@ function traceOffTune(
   const preTotal = preFromSkill + formulaAdd
   const [post, postTotal] = named('directOffTune', skill.directOffTune ?? 0)
 
-  /*
-    split the applied rate among caster and team sources. assign any remainder
-    from node formulas or base pools to the caster so source rows sum to the
-    applied rate.
-  */
+  // split the applied rate among caster and team sources. assign any remainder
+  // from node formulas or base pools to the caster so source rows sum to the
+  // applied rate
   const rateSources: OffTuneSource[] = []
   let rateBuffed = 0
   for (const write of manualRateWrites) {
@@ -802,6 +784,9 @@ function scaleSkill(skill: SkillDef, multiplier: number): SkillDef {
   if (multiplier === 1) {
     return skill
   }
+  if ((skill.fixedDmg ?? 0) > 0) {
+    skill = { ...skill, fixedDmg: Math.max(1, skill.fixedDmg ?? 0) * multiplier }
+  }
 
   if (skill.hits.length === 0) {
     return {
@@ -892,9 +877,8 @@ function scaleResult(result: DamageResult, weight: number) {
   }
 }
 
-// hide zero-output negative-effect feature rows so empty stack states do not surface in results
-// the archetype set is the same one the score path gates on, so both readings
-// of one execution keep agreeing when a negative effect is added
+// hide zero-output negative-effect feature rows so empty stack states do not surface in results; the archetype set is
+// the one the score path gates on, so both readings of one execution agree when a negative effect is added
 function shldNcldFeat(skill: SkillDef, result: DamageResult): boolean {
   return !(getNegFfctCm(skill.archetype) && result.avg <= 0)
 }
@@ -979,7 +963,7 @@ export function prepareRunEnv(
   }
 }
 
-/** prepared catalogs, routing and teammate lanes stay fixed during Echo search. */
+// prepared catalogs, routing and teammate lanes stay fixed during Echo search
 export function prepareEchoCandidateRunEnv(
   environment: RunEnvironment,
   runtime: ResRuntime,
@@ -990,7 +974,7 @@ export function prepareEchoCandidateRunEnv(
   const previous = environment.graph.participants[slotId]!
   // only Echoes and their initialized controls vary. keep the graph's already
   // materialized progression, weapon, team and rotation, including canonical
-  // slot flags for candidates whose main flag arrives on another slot.
+  // slot flags for candidates whose main flag arrives on another slot
   runtime = {
     ...previous.runtime,
     build: { ...previous.runtime.build, echoes: cloneEchoLoadout(runtime.build.echoes) },
@@ -1028,8 +1012,8 @@ export function prepareEchoCandidateRunEnv(
   }
 }
 
-/** project initial candidate inputs without allocating an execution team. the
- * caller has already matched sources, set counts and initialized controls. */
+// project initial candidate inputs without allocating an execution team. the
+// caller has already matched sources, set counts and initialized controls
 export function echoCandidateTeammateReplayKey(
   environment: RunEnvironment,
   runtime: ResRuntime,
@@ -1067,7 +1051,7 @@ function mkRotStt(
     : Object.values(environment.graph.participants).map((participant) => participant.resonatorId)
   const numericTeam = forkNumericTeam(environment.numericBase)
   beginNumericRotationTargets(numericTeam)
-  /* only a captured run has anywhere to put the attribution */
+  // only a captured run has anywhere to put the attribution
   numericTeam.traceContributions = captureEntries
   if (captureEntries) primeNumericTraces(numericTeam)
   return {
@@ -1137,7 +1121,7 @@ function mkRotStt(
 }
 
 // preparation removes display-only nodes. structural compatibility migration
-// happens once during hydration/import, never while executing a rotation.
+// happens once during hydration/import, never while executing a rotation
 export function prepareRotationProgram(items: RotationNode[]): PreparedRotationProgram {
   const cached = preparedRotationProgramCache.get(items)
   if (cached) return cached
@@ -1156,11 +1140,9 @@ const offTuneCatalogIds = new WeakMap<object, number>()
 let nextOffTuneCatalogId = 0
 const offTuneFeatureOrder = new WeakMap<PreparedRotationProgram, Array<Extract<RotationNode, { type: 'feature' }>>>()
 
-/**
- * expand the compiled structural order used by literal repeats and loop
- * passes; cooldown still advances at runtime, while this pass finds authored
- * landing steps before the next break.
- */
+// expand the compiled structural order used by literal repeats and loop
+// passes; cooldown still advances at runtime, while this pass finds authored
+// landing steps before the next break
 function appendOffTuneFeatureOrder(
   block: CompiledRotationBlock,
   plan: CompiledRotationPlan,
@@ -1212,7 +1194,7 @@ function appendOffTuneFeatureOrder(
   }
 }
 
-/** whether a feature node is the tune break that empties the gauge */
+// whether a feature node is the tune break that empties the gauge
 function isTuneBreakFeat(
   environment: RunEnvironment,
   node: Extract<RotationNode, { type: 'feature' }>,
@@ -1231,17 +1213,14 @@ function isTuneBreakFeat(
   return false
 }
 
-/*
-  which feature empties the gauge is a question for the catalog, so the plan is
-  held against the environment that answered it as well as against the program.
-  both are stable across a search, which is the only place this runs hot.
-*/
+// the catalog names the feature that empties the gauge, so the plan is cached against that environment as well as the
+// program; both are stable across a search, the only hot caller
 function offTuneSealFor(
   environment: RunEnvironment,
   program: PreparedRotationProgram,
 ): OffTuneSealPlan {
   // candidate environments replace the record when a set changes; cache by
-  // source catalog identity and lookup order, which remain stable.
+  // source catalog identity and lookup order, which remain stable
   const catalogs = Object.entries(environment.catalogByResonator).map(([id, catalog]) => {
     let key = offTuneCatalogIds.get(catalog)
     if (key === undefined) {
@@ -1271,8 +1250,7 @@ function offTuneSealFor(
   return sealPlan
 }
 
-// execute one prepared authored program. callers choose the program explicitly;
-// program selection belongs to callers; preparation only normalizes the ast.
+// execute one prepared authored program; callers select the program, and preparation only normalizes the ast
 export function executeRotationProgram(
   environment: RunEnvironment,
   program: PreparedRotationProgram,
@@ -1303,10 +1281,8 @@ export function executeRotationProgram(
   }
 }
 
-/**
- * execute the exact same compiled program without allocating feature rows,
- * sub-hit arrays, effective-stat registers, or inspection data.
- */
+// execute the exact same compiled program without allocating feature rows,
+// sub-hit arrays, effective-stat registers, or inspection data
 export function executeRotationScore(
   environment: RunEnvironment,
   program: PreparedRotationProgram,
@@ -1316,7 +1292,7 @@ export function executeRotationScore(
     onDamageScore?: ProgramOpts['onDamageScore']
     onFeatureUse?: ProgramOpts['onFeatureUse']
     allowedFeatureKeys?: ProgramOpts['allowedFeatureKeys']
-    /** state changes and off-tune still run for every allowed feature. */
+    // state changes and off-tune still run for every allowed feature
     scoreResonatorIds?: ReadonlySet<string>
     damageMemo?: NumericDamageMemo
   } = {},
@@ -1448,7 +1424,7 @@ function activeLoopDivisor(state: RotationExec): number {
   return state.loopDivisor
 }
 
-/** accumulate one exact damage triple into both supported loop readings. */
+// accumulate one exact damage triple into both supported loop readings
 function addNumericScore(
   state: RotationExec,
   scoreIndex: number,
@@ -1469,10 +1445,8 @@ function addNumericScore(
   if (state.normalizedScoreValues) add(state.normalizedScoreValues, 1 / activeLoopDivisor(state))
 }
 
-/*
-  a scoped branch can exceed the argument limit of `push`, especially when a
-  repeat body runs in a many-pass loop. append its rows individually.
-*/
+// a scoped branch can exceed the argument limit of `push`, especially when a
+// repeat body runs in a many-pass loop. append its rows individually
 function appendAll<T>(target: T[], source: readonly T[]): void {
   for (let index = 0; index < source.length; index += 1) {
     target.push(source[index]!)
@@ -1548,7 +1522,7 @@ function mergeNestedOverlay<T extends RotVrlyVl>(
   return next
 }
 
-// merge body-only state changes after restoring setup state, including route recipients and override precedence.
+// merge body-only state changes after restoring setup state, including route recipients and override precedence
 function mergePtmBodyOverlay(
   state: RotationExec,
   setupState: RotationExec,
@@ -1697,7 +1671,7 @@ function getPrmrRt(state: RotationExec): ResRuntime | null {
 }
 
 // active-targeted effects resolve through the combat graph, but rotations can
-// temporarily move the active slot without mutating the user's saved team setup.
+// temporarily move the active slot without mutating the user's saved team setup
 function getActResId(state: RotationExec): string {
   return state.overlay.activeResonatorId ?? state.environment.initialActiveResId
 }
@@ -1864,7 +1838,7 @@ function hasVrlyForRe(state: RotationExec, resonatorId: string): boolean {
 // get the current runtime for one participant after applying overlay writes
 // results are cached per overlay version
 const teammateRuntimeOverlays = new WeakMap<ResRuntime, Map<string, ResRuntime>>()
-// each base runtime's latest projection, with the ordered paths it was built from.
+// each base runtime's latest projection, with the ordered paths it was built from
 const lastRuntimeProjection = new WeakMap<ResRuntime, { paths: string[]; values: unknown[]; runtime: ResRuntime }>()
 // same keys in the same order with Object.is-equal primitive values, which gives the same projection and json key
 function sameOverlayPaths(
@@ -1902,10 +1876,10 @@ function getRslvPartR(state: RotationExec, resonatorId: string): ResRuntime | nu
   state.metrics.runtimeMaterializations += 1
   const runtimePaths = state.overlay.rtPthsByRejq[resonatorId] ?? {}
   // fixed teammates revisit the same authored states for every candidate.
-  // their immutable projections are independent of the searched Echo stats.
+  // their immutable projections are independent of the searched Echo stats
   const fixedTeammate = resonatorId !== state.environment.prmrResId
-  // the version changes on any member's write; when this member's paths match its last projection, the projection (and
-  // the teammate cache key built from them) is unchanged
+  // the version changes on any member's write; when this member's paths match its last projection, the projection
+  // (and the teammate cache key built from them) is unchanged
   const last = lastRuntimeProjection.get(baseRuntime)
   let nextRuntime = last && sameOverlayPaths(runtimePaths, last) ? last.runtime : undefined
   if (!nextRuntime) {
@@ -1980,7 +1954,7 @@ function applyRtngVrl(
 }
 
 // materialize a full graph only for requested inspector snapshots. calculation
-// and score execution never use this compatibility path.
+// and score execution never use this compatibility path
 function getMatGrph(state: RotationExec): CombatGraph {
   if (state.overlay.combatVersion === 0) {
     return getBaseGraph(state)
@@ -2090,11 +2064,9 @@ function getPart(state: RotationExec, resonatorId: string): RotPartStt | null {
   }
 }
 
-/**
- * resolve only the runtime/seed pair. conditions, loop gates, and authored
- * state writes do not consume calculated combat stats, so forcing a complete
- * effect graph and combat context for them is pure overhead.
- */
+// resolve only the runtime/seed pair. conditions, loop gates, and authored
+// state writes do not consume calculated combat stats, so forcing a complete
+// effect graph and combat context for them is pure overhead
 function getPartRt(state: RotationExec, resonatorId: string): RotPartRt | null {
   const slotId = findCombatPart(getBaseGraph(state), resonatorId)
   if (!slotId) return null
@@ -2444,7 +2416,7 @@ function enemyChangeBounds(
   )
 }
 
-// apply the state definition's boolean, integer, range, or select constraints to an authored write.
+// apply the state definition's boolean, integer, range, or select constraints to an authored write
 function clampAuthoredStateValue(
   state: RotationExec,
   path: string,
@@ -2480,7 +2452,7 @@ function clampAuthoredStateValue(
   return bounds.max == null ? aboveMin : Math.min(aboveMin, bounds.max)
 }
 
-// resolve select values against the available named options before the condition changes runtime state.
+// resolve select values against the available named options before the condition changes runtime state
 function normalizeAuthoredSelectWrite(
   state: RotationExec,
   path: string,
@@ -2537,7 +2509,7 @@ function applyRtChng(
   )
 }
 
-// normalize authored paths and values before updating the runtime overlay and its numeric mirrors.
+// normalize authored paths and values before updating the runtime overlay and its numeric mirrors
 function applyRtWrite(
   state: RotationExec,
   type: RtChng['type'],
@@ -2627,9 +2599,8 @@ function applyRtWrite(
   return writeRotVrly(state, tgtResId, path, nextValue)
 }
 
-// detect whether a runtime change explicitly targets the combat key that stores
-// a negative-effect stack count. if so, node-level stack override should not
-// override that explicit change
+// detect whether a runtime change explicitly targets the combat key that stores a negative-effect stack count; if so,
+// the node-level stack override leaves that change in place
 function chngTrgtNegF(
   change: RtChng,
   combatKey: string,
@@ -2780,7 +2751,7 @@ function withRtEffectScale(
 }
 
 // read the current value addressed by a runtime change after overlays have been applied
-// inspection mode reads the value changed by a condition node here.
+// inspection mode reads the value changed by a condition node here
 function readRtChngVl(
   state: RotationExec,
   change: RtChng,
@@ -2896,8 +2867,8 @@ function findFeatOwn(
 
   for (const resonatorId of Object.keys(state.environment.catalogByResonator)) {
     const feature = state.environment.catalogByResonator[resonatorId]?.featuresById[featureId]
-    // a Sonata attack belongs to its wearer, so losing the set skips the authored attack without rerouting it to another
-    // teammate wearing the same set
+    // a Sonata attack belongs to its wearer, so losing the set skips the authored attack without rerouting it to
+    // another teammate wearing the same set
     if (feature?.source.type === 'echoSet' && resonatorId !== prfrResId) continue
     const participant = feature ? getPart(state, resonatorId) : null
     if (feature && participant) {
@@ -2908,8 +2879,8 @@ function findFeatOwn(
   return null
 }
 
-// authored nodes are immutable during a run: normalize each once, privately, so the compiled-block lookups get the
-// same fresh arrays as before
+// authored nodes are immutable during a run: normalize each once, privately, so the compiled-block lookups receive
+// stable fresh arrays
 const normalizedFeatures = new WeakMap<Extract<RotationNode, { type: 'feature' }>, Extract<RotationNode, { type: 'feature' }>>()
 function normalizedFeature(node: Extract<RotationNode, { type: 'feature' }>): Extract<RotationNode, { type: 'feature' }> {
   let normalized = normalizedFeatures.get(node)
@@ -2930,11 +2901,11 @@ function resFeatNodeS(
 
 interface AppliedRotWrite {
   change: RtChng
-  /** runtime that actually received the write after feature-condition fallback. */
+  // runtime that actually received the write after feature-condition fallback
   resonatorId: string
 }
 
-/** one authored entry's cooldown treatment, shared by its attached hit rows. */
+// one authored entry's cooldown treatment, shared by its attached hit rows
 interface FeatOffTuneSeal {
   resolved: boolean
   reset: boolean
@@ -2945,29 +2916,24 @@ interface FeatOffTuneSeal {
 }
 
 interface RunFeatOptions {
-  /**
-   * multiplies this feature's authored multiplier. used so a parent's
-   * multiplier scales each attached child feature the way a repeat multiplies
-   * its body.
-   */
+  // multiplies this feature's authored multiplier. used so a parent's
+  // multiplier scales each attached child feature the way a repeat multiplies
+  // its body
   multiplierScale?: number
-  /** child attachment runs do not include nested attachments. */
+  // child attachment runs do not include nested attachments
   asAttachment?: boolean
-  /**
-   * writes already applied by the parent's local attachment scope. an attached
-   * negative-effect feature must see these when it decides whether its own
-   * fixed stack value should apply.
-   */
+  // writes already applied by the parent's local attachment scope; an attached negative-effect feature reads these to
+  // choose whether its own fixed stack value applies
   preAppliedWrites?: AppliedRotWrite[]
-  /** intern-table feature id from the compiled instruction stream. */
+  // intern-table feature id from the compiled instruction stream
   compiledFeatureId?: string
-  /** parent entry treatment inherited by attached hits without advancing it. */
+  // parent entry treatment inherited by attached hits without advancing it
   offTuneSeal?: FeatOffTuneSeal
 }
 
-/** execute attached conditions before the parent and child features within
- * one overlay scope; child damage uses both multipliers, and overlay writes
- * are discarded after the scope. */
+// execute attached conditions before the parent and child features within
+// one overlay scope; child damage uses both multipliers, and overlay writes
+// are discarded after the scope
 function runFeatNode(
   state: RotationExec,
   node: Extract<RotationNode, { type: 'feature' }>,
@@ -3008,7 +2974,7 @@ function runFeatNode(
 
   // any attachment opens one local group. catalog follow-up writes produced by
   // the parent or a child stay visible to later siblings in the group, but do
-  // not leak into the next top-level authored node.
+  // not leak into the next top-level authored node
   const hasAttachments = attachedConditions.length > 0 || attachedFeatures.length > 0
   const numericCheckpoint = hasAttachments ? checkpointNumericTeam(state.numericTeam) : null
   const scopedBase = hasAttachments
@@ -3029,9 +2995,8 @@ function runFeatNode(
       continue
     }
     if (runItem.type === 'condition') {
-      // the negative-effect path only needs to know about writes that actually
-      // reached this local overlay. a disabled or run-gated condition must not
-      // suppress a feature's explicit stack value.
+      // the negative-effect path reads only writes that reached this local overlay, so a disabled or run-gated
+      // condition does not suppress a feature's explicit stack value
       const conditionResonatorId = resNodeResId(local, runItem, ownResId)
       preAppliedWrites.push(...runItem.changes.map((change) => ({
         change,
@@ -3103,7 +3068,7 @@ function runFeatBody(
   state: RotationExec,
   node: Extract<RotationNode, { type: 'feature' }>,
   fallbackResId: string,
-  /** writes already applied into `state` by attached conditions */
+  // writes already applied into `state` by attached conditions
   preAppliedWrites: AppliedRotWrite[] = [],
   compiledFeatureId?: string,
   entryOffTuneSeal?: FeatOffTuneSeal,
@@ -3143,7 +3108,7 @@ function runFeatBody(
     })
   }
 
-  // older saves identify automatic responses by the skill and its parent break.
+  // saves without a response id identify automatic responses by the skill and its parent break
   if (asAttachment && skill.archetype === 'tuneRupture' && skill.triggeredBy === 'teamTuneBreak'
     && (node.automaticTuneResponse ?? entryOffTuneSeal?.reset)
     && entryOffTuneSeal?.breakShifting !== 'rupture') {
@@ -3151,10 +3116,8 @@ function runFeatBody(
   }
 
   const skillResult = resolveRotationSkill(lclFeatStt, participant, skill)
-  /*
-    the kernel reuses one scratch trace list. capture this trace before
-    preparing another team skill.
-  */
+  // the kernel reuses one scratch trace list. capture this trace before
+  // preparing another team skill
   const captureCurrentNode = !lclFeatStt.captureNodeIds || lclFeatStt.captureNodeIds.has(node.id)
   const skillScalarWrites = captureCurrentNode && lclFeatStt.numericTeam.skillScalarTrace.length > 0
     ? lclFeatStt.numericTeam.skillScalarTrace.slice()
@@ -3186,8 +3149,8 @@ function runFeatBody(
     : ftrdSkll
   const flatScoreOnly = !lclFeatStt.captureEntries && !lclFeatStt.nspcNtrs
     && Boolean(lclFeatStt.scoreValues)
-  // the scalar kernel takes the node multiplier as a numeric operand. avoid
-  // cloning the skill and every hit in the score-only path.
+  // the scalar kernel takes the node multiplier as a numeric operand, so the score-only path clones neither the skill
+  // nor its hits
   const scaledSkill = flatScoreOnly
     ? formulaSkill
     : scaleSkill(formulaSkill, nodeState.multiplier)
@@ -3238,7 +3201,7 @@ function runFeatBody(
       entryOffTuneSeal.resume = offTuneResume
     }
   }
-  /* the target's off-tune immunity suppresses this feature's buildup. */
+  // the target's off-tune immunity suppresses this feature's buildup
   lclFeatStt.offTune = offTuneReset
     ? 0
     : offTuneSealed
@@ -3275,7 +3238,7 @@ function runFeatBody(
 
   // teammate correction does not consume the searched member's damage or
   // healing totals. its feature effects and off-tune transition above remain
-  // authoritative; only the unobserved damage arithmetic is omitted.
+  // authoritative; only the unobserved damage arithmetic is omitted
   if (flatScoreOnly && lclFeatStt.scoreResonatorIds
     && !lclFeatStt.scoreResonatorIds.has(participant.seed.id)
     && !lclFeatStt.onDamageInvocation) return lclFeatStt
@@ -3352,11 +3315,9 @@ function runFeatBody(
     })
   }
 
-  /*
-    score and captured execution both use the same numeric kernel. score mode
-    writes three supplied scalars; capture mode calls that kernel for
-    per-hit rows and materializes objects only for inspector metadata.
-  */
+  // score and captured execution both use the same numeric kernel. score mode
+  // writes three supplied scalars; capture mode calls that kernel for
+  // per-hit rows and materializes objects only for inspector metadata
   if (flatScoreOnly && lclFeatStt.scoreValues) {
     lclFeatStt.environment.kernelMetrics.scalarFeatures += 1
     lclFeatStt.metrics.scalarFeatures += 1
@@ -3445,7 +3406,7 @@ function runFeatBody(
       scoreInto(0, baseCmbtStt)
     }
 
-    // empty negative-effect states are semantically absent, not zero rows.
+    // empty negative-effect states are semantically absent, not zero rows
     if (negFfctCmbtK && scratch[2] <= 0) {
       return lclFeatStt
     }
@@ -3588,8 +3549,7 @@ function runFeatBody(
   return nspcStt
 }
 
-// execute a condition node by applying all runtime changes
-// note: this node's gating is handled by shouldRunRotationNode before calling here
+// execute a condition node by applying all runtime changes; shouldRunRotationNode gates it before this call
 function runCondNode(
   state: RotationExec,
   node: Extract<RotationNode, { type: 'condition' }>,
@@ -3750,13 +3710,13 @@ function runRptNode(
       ),
     )
 
-  /* the canonical block keeps repeat, uptime and setup on one body. retain
-     the old direct repeat path when it has neither optional attribute. */
+  // the canonical block puts repeat, uptime and setup on one body; a repeat with neither optional attribute takes the
+  // direct repeat path
   if (hasSetup) {
     const numericCheckpoint = checkpointNumericTeam(state.numericTeam)
     let branchState = cloneRotation(state, { shareNumericTeam: true })
     branchState = runStpTms(branchState, node.setup, scpResId, ratio)
-    // capture routes after setup; only body changes are merged back into the parent branch.
+    // capture routes after setup; only body changes are merged back into the parent branch
     const setupRoutes = snapshotNumericRoutes(branchState.numericTeam)
     const setupState = branchState.mutableOverlay
       ? {
@@ -4020,7 +3980,7 @@ function runPtmNode(
   })
 }
 
-/** execute a non-marker node after its enabled/when gate has passed. */
+// execute a non-marker node after its enabled/when gate has passed
 function runExecutableNode(
   state: RotationExec,
   node: ExecutableRotationNode,
@@ -4088,13 +4048,11 @@ function isLoopBndrFo(
   loopId: string,
 ): boolean { return node.type === 'loop' && node.loopId === loopId }
 
-/**
- * a loop reports its furthest executed position, including nested execution
- * past the outer end marker; callers resume after that position.
- */
+// a loop reports its furthest executed position, including nested execution
+// past the outer end marker; callers resume after that position
 interface RotLoopRun {
   state: RotationExec
-  /** index of the last item this loop and its nested calls consumed */
+  // index of the last item this loop and its nested calls consumed
   resumeIndex: number
 }
 
@@ -4106,11 +4064,9 @@ interface RotLoopFrm {
   run: number
   runs: number
   fallbackResId: string
-  /**
-   * loops that already ran to completion inside the current pass of this
-   * frame. reset on every new run, because a nested loop is a fresh call on
-   * each pass of its parent.
-   */
+  // loops that already ran to completion inside the current pass of this
+  // frame. reset on every new run, because a nested loop is a fresh call on
+  // each pass of its parent
   finished: Set<string>
 }
 
@@ -4238,23 +4194,18 @@ function runLoopNodeFrameStack(
 
   let nextState = setActLoopRu(state, initialFrame)
   let stack: RotLoopFrm[] = [initialFrame]
-  /*
-    every frame this walker creates is a nested loop inside the same authored
-    list, so one compiled block covers them all. the identity check keeps the
-    lookup honest if a frame is ever built over another list.
-  */
+  // every frame this walker creates is a nested loop inside the same authored list, so one compiled block covers them
+  // all; the identity check guards the lookup for a frame built over another list
   const compiledBlock = state.program?.blockByItems.get(items)
   const flagsAt = (frame: RotLoopFrm): number | undefined => (
     frame.items === items ? compiledBlock?.flagsByIndex[frame.cursor] : undefined
   )
-  /*
-    nested frames share this items array, so the furthest index any of them
-    consumed is the furthest position reached by the call. a nested loop may
-    cross this loop's end marker; the caller resumes after that position.
-  */
+  // nested frames share this items array, so the furthest index any of them
+  // consumed is the furthest position reached by the call. a nested loop may
+  // cross this loop's end marker; the caller resumes after that position
   let furthest = startIndex
-  /* skip a completed loop's start marker within the current enclosing pass;
-     each new parent pass can invoke the nested loop again. */
+  // skip a completed loop's start marker within the current enclosing pass; each new parent pass can invoke the
+  // nested loop again
   const closeTopFrame = () => {
     const closing = stack[stack.length - 1]
     const finished = fnshLoopFrm(nextState, stack)
@@ -4294,18 +4245,16 @@ function runLoopNodeFrameStack(
       continue
     }
     if (runItem.type === 'loop') {
-      /*
-        a loop that already ran to completion is done. wrapping onto its start
-        again is the sequence walking past it, not a second call, so step over
-        it without re-entering or re-tracing.
-      */
+      // a loop that already ran to completion is done. wrapping onto its start
+      // again is the sequence walking past it, not a second call, so step over
+      // it without re-entering or re-tracing
       if (runItem.kind === 'start' && frame.finished.has(runItem.loopId)) {
         stack = dvncTopLoopF(stack)
         continue
       }
 
       // explicit frames retain cursor, run counter, and trace state without
-      // making nested authored loops depend on javascript call-stack depth.
+      // making nested authored loops depend on javascript call-stack depth
       if (!shldRunRotNo(runItem, flagsAt(frame))) {
         nextState = ppndNspcEnt(nextState, {
           nodeId: runItem.id,
@@ -4340,8 +4289,7 @@ function runLoopNodeFrameStack(
         }
 
         const nstdStartNdx = frame.cursor
-        // nested loops with lazy pass forks must run those
-        // bodies, not re-walk the shared marker template.
+        // nested loops with lazy pass forks run those bodies and skip the shared marker template
         if (Object.keys(readPassForks(runItem)).length > 0) {
           const nested = runLoopNode(
             nextState,
@@ -4362,9 +4310,8 @@ function runLoopNodeFrameStack(
         }
 
         const nestedFrame = mkLoopFrm(frame.items, nstdStartNdx, frame.fallbackResId)
-        /* resume after the nested loop's end marker to avoid repeating its
-           body in the parent frame; loops without a reachable end resume
-           after their start marker. */
+        // resume after the nested loop's end marker, so its body runs once in the parent frame; loops without a
+        // reachable end resume after their start marker
         const nestedEnd = findLoopEndN(nextState, frame.items, runItem, frame.cursor)
         if (nestedEnd != null && nestedEnd > frame.cursor) {
           stack = rplcTopLoopF(stack, {
@@ -4402,10 +4349,8 @@ function runLoopNodeFrameStack(
   return { state: nextState, resumeIndex: furthest }
 }
 
-/**
- * loops with lazy pass forks run each resolved body as its own list. loops
- * without forks keep the marker frame-stack walker (free/nested markers).
- */
+// loops with lazy pass forks run each resolved body as its own list. loops
+// without forks keep the marker frame-stack walker (free/nested markers)
 function runLoopNode(
   state: RotationExec,
   items: readonly RotationNode[],
@@ -4483,7 +4428,7 @@ function runLoopNode(
       loopDivisor: mkLoopDivisor(rmnnLoopRunC),
     },
     // a circular loop consumes the remainder before wrapping to entries the
-    // caller already passed; a forward loop resumes at its end marker.
+    // caller already passed; a forward loop resumes at its end marker
     resumeIndex: circular ? Math.max(startIndex, items.length - 1) : endIndex ?? startIndex,
   }
 }
@@ -4497,11 +4442,8 @@ export function runRotTimes(
 ): RotationExec {
   let nextState = state
   const compiledBlock = state.program?.blockByItems.get(items)
-  /*
-    each loop in this list is one call. a wrap-around layout can leave a loop's
-    start marker sitting after its end, and resuming there must not start the
-    same loop over.
-  */
+  // each loop in this list is one call. a wrap-around layout can leave a loop's start marker after its end, and
+  // resuming there leaves that loop finished
   const finishedLoops = new Set<string>()
 
   for (let index = 0; index < items.length; index += 1) {
@@ -4597,11 +4539,9 @@ export function runRotTimes(
     nextState = loopRun.state
     finishedLoops.add(runItem.loopId)
 
-    /*
-      resume after the later of this loop's end marker and any nested loop's
-      last item. otherwise, nested loop items after this marker replay outside
-      the loop context.
-    */
+    // resume after the later of this loop's end marker and any nested loop's
+    // last item. otherwise, nested loop items after this marker replay outside
+    // the loop context
     if (endIndex !== null && endIndex > index) {
       index = Math.max(endIndex, loopRun.resumeIndex)
       continue
@@ -4720,7 +4660,7 @@ export function runFeatureSimulation(
   }
 }
 
-// execute one explicit rotation while retaining damage and inspection rows.
+// execute one explicit rotation while retaining damage and inspection rows
 export function runDetailedRotation(
   context: CombatContext,
   seed: ResSeed,

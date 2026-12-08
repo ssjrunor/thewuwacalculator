@@ -1,53 +1,50 @@
 /*
   Author: Runor Ewhro
-  description: a board as one list of every build. only rows near the view are
-               rendered and the rest is spacing of the right height, so the
-               scrollbar, jumps and the map line measure the whole board.
-               unloaded rows show their standing (known from their position) over
-               blank cells until their page loads. the open row's body is the one
-               taller row, and its height stays reserved while it scrolls out of
-               the rendered rows, which keeps the list from shifting.
+  description: a board as one list of every build. only rows near the view are rendered and the rest is spacing of the
+               right height, so the scrollbar, jumps and the map line measure the whole board. unloaded rows show
+               their standing (known from their position) over blank cells until their page loads. the open row's body
+               is the one taller row, and its height stays reserved while it scrolls out of the rendered rows, so the
+               list does not shift.
 */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BuildRow, rowColumns, Standing } from '../build/BuildRow'
-import { scroller, type Listed } from '../../model/listed'
+import { remPx, scroller, type Listed } from '../../model/listed'
 
-/** how far past the view rows are drawn, in px. */
+// how far past the view rows are drawn, in px
 const OVERSCAN = 700
-/** a row is 2.9rem (.lbs .row). */
+// a row is 2.9rem (.lbs .row)
 const ROW_REM = 2.9
 
 export interface ListApi {
-  /** the list's top in the scroller's content, px. */
+  // the list's top in the scroller's content, px
   top: () => number
-  /** top offset of row i within the list, in px. */
+  // top offset of row i within the list, in px
   off: (i: number) => number
 }
 
 interface Props {
-  /** row count of this list (the board, or the rows matching its filters). */
+  // row count of this list (the board, or the rows matching its filters)
   n: number
-  /** bumped when a page lands. */
+  // bumped when a page lands
   ver: number
   rowAt: (i: number) => Listed | null
-  /** the pages that cover rows first to last are wanted. */
+  // the pages that cover rows first to last are wanted
   need: (first: number, last: number) => void
   open: string | null
   onToggle: (buildId: string) => void
-  /** the rank last jumped to: its row flashes once. */
+  // the rank last jumped to: its row flashes once
   flash: number | null
-  /** the bottom bar's length for a score, 0 to 100. */
+  // the bottom bar's length for a score, 0 to 100
   bar: (score: number) => number
-  /** how deep the sticky bars over the list reach, px from the scroller's top. */
+  // how deep the sticky bars over the list reach, px from the scroller's top
   cover: () => number
-  /** the places in view (1 for the first row), first and last; called as the page scrolls. */
+  // the places in view (1 for the first row), first and last; called as the page scrolls
   onRange: (a: number, b: number) => void
-  /** passes the list's measurements to the parent for jumps. */
+  // passes the list's measurements to the parent for jumps
   bind: (api: ListApi) => void
 }
 
-const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
 
 function Placeholder({ rank, total }: { rank: number; total: number }) {
   return (
@@ -64,7 +61,7 @@ export const BoardList = memo(function BoardList({ n, ver, rowAt, need, open, on
   const host = useRef<HTMLDivElement>(null)
   const [rh, setRh] = useState(() => remPx() * ROW_REM)
   const [win, setWin] = useState<[number, number]>([0, Math.min(n, 40) - 1])
-  // the open row's index while it is drawn; its body's height, measured then and held while it is not.
+  // the open row's index while it is drawn; its body's height, measured then and held while it is not
   let oi = -1
   if (open) for (let i = win[0]; i <= win[1]; i++) if (rowAt(i)?.buildId === open) { oi = i; break }
   const [held, setHeld] = useState<{ id: string | null; i: number; h: number }>({ id: null, i: -1, h: 0 })
@@ -83,7 +80,7 @@ export const BoardList = memo(function BoardList({ n, ver, rowAt, need, open, on
   }, [])
   useLayoutEffect(() => { bind({ top, off }) }, [bind, top, off])
 
-  // which rows to draw, and which are in view, as the page scrolls.
+  // which rows to draw, and which are in view, as the page scrolls
   const look = useCallback(() => {
     const s = scroller()
     if (!s || !n) return
@@ -103,7 +100,7 @@ export const BoardList = memo(function BoardList({ n, ver, rowAt, need, open, on
     onScroll()
     return () => { cancelAnimationFrame(frame); s?.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onResize) }
   }, [look])
-  // a page landing changes what is in view (the readout's ranks stay, but rows fill in).
+  // a page landing changes what is in view (the readout's ranks stay, but rows fill in)
   useEffect(() => { const f = requestAnimationFrame(look); return () => cancelAnimationFrame(f) }, [ver, look])
 
   // request the rendered rows' pages after the window settles briefly, so a fast drag requests only where it stops
@@ -112,7 +109,7 @@ export const BoardList = memo(function BoardList({ n, ver, rowAt, need, open, on
     return () => window.clearTimeout(t)
   }, [win, need, ver])
 
-  // the open row's body: measured while it is drawn, kept while it is not.
+  // the open row's body: measured while it is drawn, kept while it is not
   useLayoutEffect(() => {
     if (oi < 0 || !open) return
     const body = host.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(open)}"] + .k-ex`)
@@ -130,7 +127,7 @@ export const BoardList = memo(function BoardList({ n, ver, rowAt, need, open, on
   for (let i = first; i <= last; i++) {
     const x = rowAt(i)
     if (!x) { rows.push(<Placeholder key={`ph${i}`} rank={i + 1} total={n} />); continue }
-    rows.push(<BuildRow key={x.buildId} x={x} i={0} open={open === x.buildId} onToggle={() => onToggle(x.buildId)} p={bar(x.score)}
+    rows.push(<BuildRow key={x.buildId} x={x} i={0} open={open === x.buildId} onToggle={onToggle} p={bar(x.score)}
       cls={flash === x.rank ? 'flash' : undefined} />)
   }
   const total = n * rh + (ki >= 0 ? ex : 0)

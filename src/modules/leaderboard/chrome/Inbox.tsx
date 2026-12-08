@@ -10,6 +10,8 @@ import { Check, Crown, ImageIcon, Shield, Unlink, type LucideIcon } from 'lucide
 import type { NotificationItem, NotificationKind } from '@/domain/leaderboard/api'
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 import { useNavX } from '@/shared/navigation/useNavX'
+import { sharedResonatorId } from '@/domain/leaderboard/identity'
+import { boardPath } from '../model/listed'
 import { agoText, resFace, resName, score1, scoreInk } from '../model/format'
 import { errorText } from '../model/cardTrack'
 import { queryClient } from '@/shared/lib/queryClient'
@@ -50,14 +52,15 @@ function Line({ n }: { n: NotificationItem }) {
       return <>{what}{reason ? <q>{reason}</q> : null}</>
     }
     case 'appeal':
-      return <>{str(d, 'status') === 'granted' ? 'your appeal was granted! the sanction has been lifted.' : 'your appeal was denied. the sanction has been upheld.'}{str(d, 'response') ? <q>{str(d, 'response')}</q> : null}</>
+      return <>{str(d, 'status') === 'granted' ? 'appeal granted, the sanction is lifted' : 'appeal denied, the sanction stays'}{str(d, 'response') ? <q>{str(d, 'response')}</q> : null}</>
     case 'uid_moved':
-      return <>UID <b>{str(d, 'uid') ?? ''}</b> was claimed elsewhere with a fresh card and left your account</>
+      return <>UID <b>{str(d, 'uid') ?? ''}</b> was claimed elsewhere and is no more linked to your account</>
   }
 }
 
 function Row({ n, onOpen }: { n: NotificationItem; onOpen: (n: NotificationItem) => void }) {
-  const res = n.resonatorId ?? str(n.data as Data, 'resonatorId')
+  const board = n.resonatorId ?? str(n.data as Data, 'resonatorId')
+  const res = n.formId ?? (board && sharedResonatorId(board))
   const Glyph = GLYPH[n.kind]
   return (
     <button type="button" className={`lbi-row${n.read ? '' : ' new'}${BAD.has(n.kind) ? ' bad' : ''}`} onClick={() => onOpen(n)}>
@@ -95,7 +98,7 @@ export function Inbox({ open: shown, host, trigger, onClose }: {
     onClose()
     const LB = APP_ROUTES.leaderboard
     navigate(n.kind === 'sanction' || n.kind === 'appeal' ? `${LB}/me/account?s=status`
-      : n.kind === 'dethroned' && n.resonatorId ? `${LB}/${n.resonatorId}`
+      : n.kind === 'dethroned' && n.resonatorId ? boardPath(n.resonatorId)
       : n.buildId ? `${LB}/me?build=${n.buildId}` : `${LB}/me`)
   }
 
@@ -113,8 +116,8 @@ export function Inbox({ open: shown, host, trigger, onClose }: {
       </div>
       <div className="lbi-list">
         {error ? <p className="lbi-none">{error}</p>
-          : !items ? <p className="lbi-none">checking your inbox... :P</p>
-          : !items.length ? <p className="lbi-none">nothing here yet... scores and account updates will show up here :P</p>
+          : !items ? <p className="lbi-none">loading...</p>
+          : !items.length ? <p className="lbi-none">all quiet here</p>
           : <>
             {today.length ? <><h6>Today</h6>{today.map((n) => <Row key={n.id} n={n} onOpen={open} />)}</> : null}
             {earlier.length ? <><h6>Earlier</h6>{earlier.map((n) => <Row key={n.id} n={n} onOpen={open} />)}</> : null}

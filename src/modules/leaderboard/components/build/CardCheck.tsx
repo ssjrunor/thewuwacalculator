@@ -1,6 +1,8 @@
 /*
   Author: Runor Ewhro
-  description: staff check of a build against its stored Kuro card, with the fixes for a misread report.
+  description: staff check of a build against its card's image, with the fixes for a misread report and, for an
+               uploaded image, its verification. under an open build, where the card is already drawn, it shows only
+               the original image.
 */
 
 import { useEffect, useRef, useState } from 'react'
@@ -18,6 +20,7 @@ import { CardBuildError, loadPendingCard, type CardBuild } from '../../model/car
 import { dayText } from '../../model/format'
 import { useScope } from '../../state/ctx'
 import { LbCard } from './LbCard'
+import { said } from '../../chrome/toasts'
 
 const CARD_WIDTH = 992
 
@@ -51,17 +54,17 @@ function AsRead({ card }: { card: StaffCardResponse }) {
     return () => { live = false }
   }, [card.buildId, card.cardId, key, snapshot])
 
-  if (!snapshot) return <p className="quiet">nothing was read off this card, so there is no build to draw.</p>
+  if (!snapshot) return <p className="quiet">nothing was read off this card</p>
   const shown = drawn?.key === key ? drawn : null
   return (
     <>
-    {snapshot.weapon.id ? null : <p className="quiet">no weapon was read, so this is drawn with the board's top scenario weapon. pick the real one under Fill in.</p>}
+    {snapshot.weapon.id ? null : <p className="quiet">no weapon read, so it's drawn with the board's top weapon</p>}
     <div ref={ref} className="stf-fit" style={{ height: width ? 720 * (width / CARD_WIDTH) : undefined }}>
       {shown?.build && width ? (
         <div className="fcard" style={{ zoom: width / CARD_WIDTH }}>
           <LbCard build={shown.build} score={null} damage={null} holder={{ name: snapshot.name, uid: snapshot.uid || null }} />
         </div>
-      ) : shown?.error ? <p className="quiet">{shown.error}</p> : <AppLdrVrly mode="inline" text="putting the card together... :P" />}
+      ) : shown?.error ? <p className="quiet">{shown.error}</p> : <AppLdrVrly mode="inline" text="drawing the card..." />}
     </div>
     </>
   )
@@ -149,12 +152,11 @@ function Fixes({ card }: { card: StaffCardResponse }) {
       <div className="stf-fix-acts">
         <button type="button" className="act" disabled={busy || !card.imageKept || card.status === 'blocked'}
           title={!card.imageKept ? "the card's image was erased" : card.status === 'blocked' ? 'the card is blocked' : undefined}
-          onClick={() => run(lbApi.staff.reread(card.cardId), 'card queued for a re-read! a different build replaces this one. :P')}>Read again</button>
+          onClick={() => run(lbApi.staff.reread(card.cardId), said.rereadQueued)}>Read again</button>
         <button type="button" className="act" disabled={busy || build.removed}
-          onClick={() => run(lbApi.staff.rescore(build.id), 'build queued for scoring again! :P')}>Score again</button>
+          onClick={() => run(lbApi.staff.rescore(build.id), said.rescoreQueued)}>Score again</button>
       </div>
       <h5>Fill in</h5>
-      <p className="stf-fix-note">scoring maxes these, so scores and ownership stay. a name renames the player too.</p>
       <div className="stf-fill">
         {field('name', 'Player name', true)}
         {field('level', 'Resonator Lv')}
@@ -169,7 +171,32 @@ function Fixes({ card }: { card: StaffCardResponse }) {
       <div className="stf-acts">
         {typeof changed === 'string' && changed !== 'nothing changed' ? <span className="bad">{changed}</span> : null}
         <button type="button" className="act go" disabled={busy || typeof changed === 'string'}
-          onClick={() => typeof changed !== 'string' && run(lbApi.staff.fillIn(build.id, changed), 'build filled in! thanks :P')}>Save</button>
+          onClick={() => typeof changed !== 'string' && run(lbApi.staff.fillIn(build.id, changed), said.filledIn)}>Save</button>
+      </div>
+    </div>
+  )
+}
+
+// a build read from an uploaded image: verifying it makes it public and ranks it, and hiding it ends the wait
+function Verify({ build, onDone }: { build: NonNullable<StaffCardResponse['build']>; onDone?: () => void }) {
+  const { toast } = useScope()
+  const [busy, setBusy] = useState(false)
+  const run = (work: Promise<unknown>, done: string) => {
+    setBusy(true)
+    work.then(() => {
+      toast(done)
+      onDone?.()
+      void invalidateLb()
+    }, (error: unknown) => toast(errorText(error), true)).finally(() => setBusy(false))
+  }
+  return (
+    <div className="stf-fix">
+      <h5>{build.verified ? 'Verified by staff' : 'Unverified'}</h5>
+      <div className="stf-acts">
+        {build.verified ? <button type="button" className="act" disabled={busy}
+          onClick={() => run(lbApi.staff.verify(build.id, false), said.unverified)}>Unverify</button> : <>
+          <button type="button" className="act" disabled={busy} onClick={() => run(lbApi.staff.hide(build.id), said.staffHidden)}>Hide build</button>
+          <button type="button" className="act go" disabled={busy} onClick={() => run(lbApi.staff.verify(build.id, true), said.verified)}>Verify build</button></>}
       </div>
     </div>
   )
@@ -186,7 +213,7 @@ function UidFix({ card }: { card: StaffCardResponse }) {
   const place = () => {
     setBusy(true)
     lbApi.staff.setUid(card.cardId, clean).then(() => {
-      toast(`build placed under UID ${clean}! :P`)
+      toast(said.movedTo(clean))
       void invalidate(lbKeys.staff())
       void invalidateLb()
     }, (error: unknown) => toast(errorText(error), true)).finally(() => setBusy(false))
@@ -194,10 +221,7 @@ function UidFix({ card }: { card: StaffCardResponse }) {
   return (
     <div className="stf-fix">
       <h5>Enter UID</h5>
-      <p className="stf-fix-note">
-        {/^\d{9}$/.test(guess) ? `the reader's best read was ${guess}, but its two reads disagreed. ` : 'the reader could not read the UID. '}
-        check the card and enter the UID printed on it; the build is placed under it.
-      </p>
+      <p className="stf-fix-note">{/^\d{9}$/.test(guess) ? `the reads disagreed, best guess ${guess}` : "couldn't read the UID"}</p>
       <div className="stf-fill">
         <label className="stf-fill-f wide missing">
           <span>UID<em>missing</em></span>
@@ -212,11 +236,17 @@ function UidFix({ card }: { card: StaffCardResponse }) {
   )
 }
 
-export function CardCheck({ buildId, cardId = null, fixes = false }: { buildId: string | null; cardId?: string | null; fixes?: boolean }) {
+export function CardCheck({ buildId, cardId = null, fixes = false, start = false, original = false, onDone }: { buildId: string | null; cardId?: string | null; fixes?: boolean
+  // opens at once
+  start?: boolean
+  // the original image
+  original?: boolean
+  // the build was verified, unverified or hidden
+  onDone?: () => void }) {
   // opened per report subject: another report starts closed. a card report uses its card as the key, so it stays
   // open when entering the uid gives it a build
   const subject = cardId ?? buildId ?? ''
-  const [openFor, setOpenFor] = useState<string | null>(null)
+  const [openFor, setOpenFor] = useState<string | null>(start ? subject : null)
   const open = openFor === subject
   const read = useQuery({ queryKey: buildId ? lbKeys.staffBuildCard(buildId) : lbKeys.staffCard(subject),
     queryFn: () => buildId ? lbApi.staff.buildCard(buildId) : lbApi.staff.card(subject), enabled: open && !!subject })
@@ -224,22 +254,26 @@ export function CardCheck({ buildId, cardId = null, fixes = false }: { buildId: 
   const doubts = card?.read ? [...card.read.confidence.flags ?? [],
     ...(card.read.confidence.review ?? []).map(({ slot, key }) => `echo ${slot + 1} ${key} corrected`)] : []
 
-  if (!open) return <button type="button" className="lk" onClick={() => setOpenFor(subject)}>Compare with the Kuro card</button>
-  if (read.error) return <p className="quiet">{errorText(read.error)}</p>
-  if (!card) return <AppLdrVrly mode="inline" text="fetching the card... :P" />
+  const upload = card?.source === 'upload'
+
+  if (!open) return <button type="button" className="lk" onClick={() => setOpenFor(subject)}>{original ? 'See original' : 'Compare with the card'}</button>
+  const shut = original ? <button type="button" className="lk" onClick={() => setOpenFor(null)}>Hide original</button> : null
+  if (read.error) return <>{shut}<p className="quiet">{errorText(read.error)}</p></>
+  if (!card) return <>{shut}<AppLdrVrly mode="inline" text="fetching the card..." /></>
   return (
     <div className="stf-card">
+      {shut}
       <p className="stf-card-meta">
-        card {card.cardId}, drawn {dayText(card.drawnAt)}{card.read ? `, read by ${card.read.parserVer}` : ''}
+        card {card.cardId}, {upload ? 'uploaded' : 'drawn'} {dayText(card.drawnAt)}{card.read ? `, read by ${card.read.parserVer}` : ''}
         {card.status !== 'read' ? `, ${card.rejectReason ?? card.status}` : ''}
         {doubts.length ? <><br />{doubts.join(', ')}</> : null}
       </p>
-      <h5>Kuro card</h5>
+      {original ? null : <h5>{upload ? 'Uploaded image' : 'Kuro card'}</h5>}
       {card.imageKept
-        ? <img className="stf-kuro" src={lbApi.staff.cardImageUrl(card.cardId)} alt={`Kuro card ${card.cardId}`} />
-        : <p className="quiet">this card's image was erased by retention.</p>}
-      <h5>As read</h5>
-      <AsRead card={card} />
+        ? <img className="stf-kuro" src={lbApi.staff.cardImageUrl(card.cardId)} alt={`Card ${card.cardId}`} />
+        : <p className="quiet">the card's image is gone</p>}
+      {original ? null : <><h5>As read</h5><AsRead card={card} /></>}
+      {upload && card.build && !card.build.removed ? <Verify build={card.build} onDone={onDone} /> : null}
       {fixes && card.build ? <Fixes card={card} /> : null}
       {fixes && !card.build && card.status === 'rejected' && card.rejectReason === 'uid_unreadable' && card.read?.awaitingUid
         ? <UidFix card={card} /> : null}

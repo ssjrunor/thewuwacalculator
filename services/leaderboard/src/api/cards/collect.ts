@@ -26,10 +26,10 @@ export interface CollectOptions {
 
 export interface CollectedCard {
   linkHash: string
-  /** how the user gave us the card: kuro link, discord proxy link or file name. */
+  // how the card was given: kuro link, discord proxy link or file name
   via: CardInputKind
   imageSha256: string
-  /** content-addressed key for the private CARDS bucket. */
+  // content-addressed key for the private CARDS bucket
   r2Key: string
   contentType: CardContentType
   byteSize: number
@@ -51,29 +51,27 @@ export type IdentifyResult =
   | { ok: true; url: string; via: CardInputKind; linkHash: string }
   | { ok: false; code: CardLinkError; message: string }
 
-/**
- * the card a link names, without fetching it. kuro names a card file by its build
- * and never rewrites it, so a known link hash is a card already collected.
- */
+// the card a link names, without fetching it. kuro names a card file by its build
+// and never rewrites it, so a known link hash is a card already collected
 export async function identifyCard(input: string, options: Pick<CollectOptions, 'linkHashKey' | 'rules'>): Promise<IdentifyResult> {
   const parsed = parseCardInput(input, options.rules ?? DEFAULT_CARD_LINK_RULES)
   if (!parsed.ok) {
     return {
       ok: false,
       code: parsed.code,
-      message: parsed.code === 'not_kuro' ? "oopsies... that link is not from Kuro. paste the original card link or its file name :P" : "hmm... that does not look like a card link. try the Kuro share link or the card file name :P",
+      message: parsed.code === 'not_kuro' ? "hmm, that link isn't from Kuro" : "that's not a card link",
     }
   }
   return { ok: true, url: parsed.url, via: parsed.via, linkHash: await linkHash(options.linkHashKey, parsed.url) }
 }
 
-/** `input` is a card link, a discord proxy link, or a card file name. */
+// `input` is a card link, a discord proxy link, or a card file name
 export async function collectCard(input: string, options: CollectOptions): Promise<CollectResult> {
   const identified = await identifyCard(input, options)
   return identified.ok ? fetchIdentified(identified, options) : identified
 }
 
-/** fetch, hash and date a card already identified. */
+// fetch, hash and date a card already identified
 export async function fetchIdentified(parsed: Extract<IdentifyResult, { ok: true }>, options: CollectOptions): Promise<CollectResult> {
 
   try {

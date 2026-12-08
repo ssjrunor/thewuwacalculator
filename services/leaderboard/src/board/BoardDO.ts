@@ -14,14 +14,19 @@ import { DurableObject } from 'cloudflare:workers'
 import type { ApiEnv } from '../env.ts'
 import { applyOutbox } from '../api/projections.ts'
 import { formatBuildId, parseBuildId } from '../lib/ids.ts'
-import { detailKey, gunzipJson, gzipJson, toBase64, type CellDetail, type CellMessage, type DetailObject, type GroupMessage, type ReuseMessage,
+import { detailKey, gunzipJson, gzipJson, toBase64, type CellDetail, type CellMessage, type DetailObject, type GroupMessage, type JobMessage, type ReuseMessage,
   type ScoreMessage } from '../scorer/messages.ts'
 import { durableSql } from './sql.ts'
+import { loadPart, type LoadPart } from './load.ts'
 import { heavyStep, heavyWait } from './pace.ts'
-import { BoardStore, CELL_STATUS, GROUP_WAIT_MS, JOB, STATE, WALKS } from './store.ts'
+import { BoardStore, CELL_STATUS, GROUP_WAIT_MS, JOB, STATE, WALKS, type SampleCover } from './store.ts'
 import { fromQ } from '../lib/score.ts'
+import { sha256Hex } from '../lib/hash.ts'
+import { rulesetKey, rulesetObject } from '../db/rulesets.ts'
+import type { RulesetManifest } from '@lb/contract/ruleset'
+import { matchWeapons, weaponStatsOf, type WeaponMatch } from './weaponMatch.ts'
 import * as reads from './reads.ts'
-import type { SrFilter } from './rank.ts'
+import { NO_FILTER, type SrFilter } from './rank.ts'
 import type { CellDef, CellResult, JobOrder, Lane, PlaceInput, PlaceResult, PlayerFacts, RecordAck, RescoreRequest, SeedInput, SeedPlaced } from './types.ts'
 
 // a job with no new result for this long is sent again (its missing cells only)
@@ -47,6 +52,8 @@ const SEED_QUIET_MS = 60_000
 const REBUILD_BUILDS = 5_000
 // players rechecked per go-live step (store.standingsSlice)
 const STANDINGS_SLICE = 2_000
+// scored builds whose ranked cell is picked again per step (store.rankSlice)
+const RANK_SLICE = 1_000
 // extra random delay, up to this, before a board that missed its heavy-step turn retries, which spreads the retries
 // of boards waiting together
 const TURN_JITTER_MS = 250
@@ -60,6 +67,8 @@ const BACKGROUND: Array<{ name: string; wants: (store: BoardStore, now: number) 
   { name: 'standings', wants: (store) => store.standingsPending(), step: (store) => { store.standingsSlice(STANDINGS_SLICE) } },
   // a rollout's walk is done: its entries are written by the rebuild below, which ends the deferral
   { name: 'deferred', wants: (store) => store.deferralsDue().length > 0, step: (store) => { store.endDeferrals() } },
+  // the ranking rule or a ruleset's weapon match changed: pick each scored build's ranked cell again
+  { name: 'rank', wants: (store) => store.rankPending(), step: (store) => { store.rankSlice(RANK_SLICE) } },
   { name: 'entries', wants: (store, now) => entriesDue(store, now), step: (store) => { store.rebuildEntries(1, REBUILD_BUILDS) } },
   { name: 'timings', wants: (store, now) => store.timingsToPrune(now), step: (store, now) => { store.pruneTimings(now) } },
 ]
@@ -77,7 +86,7 @@ export interface CatalogRuleset {
   id: string
   // live, or rolling (being scored by a rollout)
   state: 'live' | 'rolling'
-  // for a rollout: the ruleset whose scores the scorer may keep, or null (scorer/reuse.ts)
+  // for a rollout: the ruleset whose scores the scorer may reuse, or null (scorer/reuse.ts)
   reuse_from: number | null
 }
 
@@ -114,13 +123,10 @@ export class BoardDO extends DurableObject<Env> {
     const store = this.board(resonator)
     const now = Date.now()
     if (!force && now - this.catalogAt < CATALOG_MS) return
-    // a rollout reuses scores from the ruleset it replaces when the scorer is unchanged ('scenario'); with a new
-    // scorer, on scenarios its sample check found scoring the same ('data', cellsOf), or, when only the generator
-    // differs (the evaluation fingerprints match), for builds with an unchanged program. the scorer then checks each
-    // score's reads
+    // a rollout that reuses offers old scores from the ruleset it replaces, cell by cell as cellsOf decides; the
+    // scorer then checks each score's reads
     const { results } = await this.env.LB.prepare(`SELECT r.no AS rs, r.id, CASE WHEN r.status = 'live' THEN 'live' ELSE 'rolling' END AS state,
-        CASE WHEN o.keep = 'data' OR (o.keep = 'scenario' AND r.scorer IS NOT NULL AND (r.scorer = f.scorer
-          OR (r.evaluation_fp IS NOT NULL AND r.evaluation_fp = f.evaluation_fp))) THEN f.no END AS reuse_from
+        CASE WHEN o.keep = 'reuse' THEN f.no END AS reuse_from
       FROM rulesets r LEFT JOIN rollouts o ON o.ruleset_id = r.id AND o.status = 'scoring' LEFT JOIN rulesets f ON f.id = o.from_ruleset
       WHERE r.status = 'live' OR o.ruleset_id IS NOT NULL`).all<CatalogRuleset>()
     const carried = await this.carriedHere(resonator)
@@ -135,7 +141,8 @@ export class BoardDO extends DurableObject<Env> {
             // an entries rebuild names the rulesets it walks: the carry waits for it while the board serves the old
             // tables
             if (!store.carryReady()) continue
-            store.carryLive({ rs: ruleset.rs, id: ruleset.id, cells, reuseFrom: null }, now)
+            store.carryLive({ rs: ruleset.rs, id: ruleset.id, cells, reuseFrom: null,
+              weaponMatch: await this.weaponMatchOf(ruleset.id, cells) }, now)
           }
           continue
         }
@@ -145,7 +152,14 @@ export class BoardDO extends DurableObject<Env> {
         const cells = await this.cellsOf(ruleset.rs, resonator)
         // a ruleset that does not score this resonator has nothing to install here
         if (!cells.length) continue
-        store.installRuleset({ rs: ruleset.rs, id: ruleset.id, cells, reuseFrom: ruleset.reuse_from }, now, { live: ruleset.state === 'live' })
+        store.installRuleset({ rs: ruleset.rs, id: ruleset.id, cells, reuseFrom: ruleset.reuse_from,
+          weaponMatch: await this.weaponMatchOf(ruleset.id, cells) }, now, { live: ruleset.state === 'live' })
+      }
+      // a ruleset installed before its catalog could be read gets its match now
+      const info = store.ruleset(ruleset.rs)
+      if (info && info.weaponMatch == null) {
+        const match = await this.weaponMatchOf(ruleset.id, [...info.cells.values()])
+        if (match) store.setWeaponMatch(ruleset.rs, match)
       }
       if (ruleset.state === 'live' && store.liveRs !== ruleset.rs) store.goLive(ruleset.rs, now)
     }
@@ -153,6 +167,25 @@ export class BoardDO extends DurableObject<Env> {
     for (const info of store.activeRulesets()) if (info.rs !== store.liveRs && !wanted.has(info.rs)) store.cancelRuleset(info.rs, now)
     this.catalogAt = now
     await this.wake()
+  }
+
+  // which board weapons off-board card weapons rank on, from the ruleset package's own weapon catalog (its hash
+  // checked against the manifest); null when the catalog cannot be read, and the next catalog sync tries again
+  private async weaponMatchOf(rulesetId: string, cells: CellDef[]): Promise<WeaponMatch | null> {
+    try {
+      const manifestObject = await this.env.LB_DATA.get(rulesetKey(rulesetId, 'manifest.json'))
+      if (!manifestObject) return null
+      const manifest = await manifestObject.json<RulesetManifest>()
+      const path = `${manifest.files.gameData.replace(/\/?$/, '/')}weapons/catalog.json`
+      const object = await rulesetObject(this.env.LB_DATA, rulesetId, path, manifest)
+      if (!object) return null
+      const bytes = new Uint8Array(await object.arrayBuffer())
+      if (await sha256Hex(bytes) !== manifest.hashes[path]?.sha256) throw new Error(`${path} does not match the manifest`)
+      return matchWeapons(weaponStatsOf(JSON.parse(new TextDecoder().decode(bytes))), cells.map((cell) => cell.weaponId))
+    } catch (error) {
+      console.warn('weapon match unread', JSON.stringify({ ruleset: rulesetId, error: String(error) }))
+      return null
+    }
   }
 
   // the rulesets this board is carried to, by id, each with the number of the ruleset it is carried from
@@ -164,13 +197,14 @@ export class BoardDO extends DurableObject<Env> {
   }
 
   private async cellsOf(rs: number, resonator: number): Promise<CellDef[]> {
-    // reuse: whether a rollout may offer the cell's old score. with the same scorer the scorer checks it; with a new
-    // scorer every sample of the scenario must pass its check (moderation/checks.ts); a scorer with the same
-    // evaluation (only the generator differs) offers it by program (2)
+    // reuse: whether a rollout may offer the cell's old score. the very same scorer code scores it alike (1); a new
+    // scorer is judged by its check on the scenario (moderation/checks.ts checkVerdict): every sample alike (1), or
+    // every sample alike whose program the new generator left unchanged, which offers it by program (2); otherwise,
+    // or with no check, it is scored (0)
     const { results } = await this.env.LB.prepare(`SELECT s.cell, substr(s.id, length(s.ruleset_id) + 2) AS key, s.team_id, s.team_key,
         s.team_rank, s.weapon_id, s.weapon_rank, s.weapon_role, s.members,
         CASE WHEN o.ruleset_id IS NULL OR f.scorer = r.scorer OR (c.samples > 0 AND c.differing = 0) THEN 1
-          WHEN r.evaluation_fp IS NOT NULL AND r.evaluation_fp = f.evaluation_fp THEN 2 ELSE 0 END AS reuse
+          WHEN c.same_program > 0 AND c.program_differing = 0 THEN 2 ELSE 0 END AS reuse
       FROM scenarios s JOIN rulesets r ON r.no = s.rs
         LEFT JOIN rollouts o ON o.ruleset_id = r.id AND o.status = 'scoring' LEFT JOIN rulesets f ON f.id = o.from_ruleset
         LEFT JOIN ruleset_check_scenarios c ON c.ruleset_id = r.id AND c.from_ruleset = o.from_ruleset AND c.scorer = r.scorer
@@ -193,7 +227,7 @@ export class BoardDO extends DurableObject<Env> {
     return result
   }
 
-  // records results and stages the cells reuse messages did not keep (`rescore`) for group scoring
+  // records results and stages the cells reuse messages did not reuse (`rescore`) for group scoring
   async recordScores(resonator: number, results: CellResult[], rescore: RescoreRequest[] = []): Promise<RecordAck[]> {
     const store = this.board(resonator)
     const outcome = store.recordScores(results, Date.now(), rescore)
@@ -202,12 +236,6 @@ export class BoardDO extends DurableObject<Env> {
     return outcome.acks
   }
 
-  // a setup uid's build sent by its player: recorded as uploaded at this time (store.claimSetup)
-  async claimSetup(resonator: number, local: number, uid: number, card: string): Promise<boolean> {
-    const claimed = this.board(resonator).claimSetup(local, uid, card, Date.now())
-    await this.wake()
-    return claimed
-  }
 
   async syncPlayer(resonator: number, facts: PlayerFacts): Promise<void> {
     this.board(resonator).syncPlayer(facts)
@@ -235,30 +263,22 @@ export class BoardDO extends DurableObject<Env> {
     return orders != null
   }
 
-  // deletes an opted-out player's builds on this board and returns their cards for the registry
-  async deletePlayer(resonator: number, uid: number): Promise<string[]> {
-    const store = this.board(resonator)
-    const cards = store.sql.all<{ card: string }>(`SELECT DISTINCT card FROM builds WHERE uid = ?`, uid).map((row) => row.card)
-    store.deletePlayerBuilds(uid, Date.now())
-    await this.wake()
-    return cards
-  }
-
   // rescores builds on a ruleset (a moderator request), restarting each job there on the given lane; 'all' runs a
-  // paced bulk-lane walk (store.startRescoreWalk) with its first slice now and the rest from the alarm
-  async rescore(resonator: number, rs: number, locals: number[] | 'all', lane: Lane): Promise<number> {
+  // paced bulk-lane walk (store.startRescoreWalk) with its first slice now and the rest from the alarm, and
+  // 'errors' restarts the builds with an error on the ruleset, at most a slice of them a call
+  async rescore(resonator: number, rs: number, which: number[] | 'all' | 'errors', lane: Lane): Promise<number> {
     await this.syncCatalog(resonator, { force: true })
     const store = this.board(resonator)
     // a carried board has no tables for a rolling ruleset: its live scores are the ones it carries
     if (!store.ruleset(rs)) return 0
-    if (locals === 'all') {
+    if (which === 'all') {
       const count = store.startRescoreWalk(rs)
       await this.send(store.rescoreSlice(rs, ROLLOUT_SLICE, Date.now()))
       await this.wake()
       return count
     }
     const orders: JobOrder[] = []
-    for (const local of locals) {
+    for (const local of which === 'errors' ? store.erroredBuilds(rs, ROLLOUT_SLICE) : which) {
       const order = store.restartJob(rs, local, lane, Date.now())
       if (order) orders.push(order)
     }
@@ -403,7 +423,7 @@ export class BoardDO extends DurableObject<Env> {
   // turn
   private async recordFill(store: BoardStore, result: CellResult, detail: CellDetail): Promise<boolean> {
     const target = store.fillTarget(result.rs, result.local, result.gen, result.cell)
-    if (target === 'staged') return store.filled(result.rs, result.local, result.gen, result.cell, result.detail!)
+    if (target === 'staged') return store.filled(result.rs, result.local, result.gen, result.cell, result.detail!, result.dpr)
     if (target !== 'object') return false
     const objectId = store.detailIdOf(result.rs, result.local)
     const info = store.ruleset(result.rs)
@@ -416,7 +436,7 @@ export class BoardDO extends DurableObject<Env> {
       const object = await gunzipJson<DetailObject>(await found.arrayBuffer())
       object.cells[info.cells.get(result.cell)!.key] = detail
       await this.env.LB_DATA.put(objectKey, await gzipJson(object), { httpMetadata: { contentType: 'application/json', contentEncoding: 'gzip' } })
-      return store.filled(result.rs, result.local, result.gen, result.cell)
+      return store.filled(result.rs, result.local, result.gen, result.cell, undefined, result.dpr)
     })
     this.objectTurns.set(objectKey, turn)
     try { return await turn } finally { if (this.objectTurns.get(objectKey) === turn) this.objectTurns.delete(objectKey) }
@@ -435,21 +455,59 @@ export class BoardDO extends DurableObject<Env> {
     return { rulesetId: store.ruleset(live)!.id, total: store.rank(live).total(0), field: reads.field(store, live) }
   }
 
+  // the stat sample of the list a team/weapon pick and a server/sequence filter leave
+  async sample(resonator: number, query: { pick?: reads.FacetPick; filter?: SrFilter }) {
+    await this.syncCatalog(resonator)
+    const store = this.board(resonator)
+    const live = store.liveRs
+    const info = live == null ? undefined : store.ruleset(live)
+    if (!info) return null
+    const facet = reads.facetOf(info, query.pick ?? { team: null, weapon: null })
+    if (facet == null) return { rulesetId: info.id, total: 0, sample: [] }
+    const filter = query.filter ?? NO_FILTER
+    return { rulesetId: info.id, total: store.rank(info.rs).total(facet, filter), sample: reads.statSample(store, info.rs, facet, filter) }
+  }
+
+  // a board as it opens: its first page, field, counts and whole-board sample in one call (GET /boards/:id/view)
+  async view(resonator: number, query: { offset: number; limit: number }) {
+    const [page, field, counts, sample] = [await this.page(resonator, query), await this.field(resonator), await this.counts(resonator),
+      await this.sample(resonator, {})]
+    return page && field && counts && sample ? { page, field, counts, sample } : null
+  }
+
   async build(resonator: number, local: number) {
     await this.syncCatalog(resonator)
     return reads.buildView(this.board(resonator), local)
   }
 
   // a build's card and stored snapshot, whatever its state: staff inspect and edit it
-  async buildRecord(resonator: number, local: number): Promise<{ uid: number; card: string; snap: Uint8Array; snapHash: string; state: number } | null> {
+  async buildRecord(resonator: number, local: number): Promise<{ uid: number; card: string; snap: Uint8Array; snapHash: string; state: number; verified: boolean } | null> {
     const build = this.board(resonator).build(local)
-    return build ? { uid: build.uid, card: build.card, snap: build.snap, snapHash: build.snap_h, state: build.state } : null
+    return build ? { uid: build.uid, card: build.card, snap: build.snap, snapHash: build.snap_h, state: build.state, verified: build.verified === 1 } : null
+  }
+
+  async setVerified(resonator: number, local: number, verified: boolean, actor: string): Promise<boolean> {
+    const done = this.board(resonator).setVerified(local, verified, actor, Date.now())
+    await this.wake()
+    return done
   }
 
   async editSnapshot(resonator: number, local: number, snap: Uint8Array, snapHash: string, expect: string, actor: string, fields: string[]) {
     const done = this.board(resonator).editSnapshot(local, snap, snapHash, expect, actor, fields, Date.now())
     await this.wake()
     return done
+  }
+
+  // a copy of another deployment's board, a part at a time (api/moderation/transfer.ts); the end opens the loaded
+  // board and starts its alarm, which syncs its rulesets with D1
+  async loadPart(resonator: number, part: LoadPart): Promise<number> {
+    this.store = null
+    const rows = loadPart(this.ctx.storage, part, 'builds', { key: 'resonator', value: resonator })
+    if (part.step === 'end') {
+      this.board(resonator)
+      await this.wake()
+    }
+    return rows
   }
 
   // a re-read placed its card as another build: remove the card's earlier build, unless another card is its own
@@ -489,20 +547,22 @@ export class BoardDO extends DurableObject<Env> {
       const from = (await this.carriedHere(resonator)).get(rulesetId)
       if (from == null || from !== store.liveRs) return null
       const counts = store.jobCounts(from)
-      return { ...counts, builds: store.keptBuilds(), settled: counts.scoring === 0, carried: true }
+      // its errors are the live ruleset's own, which go-live leaves as they are
+      return { ...counts, errored: 0, builds: store.keptBuilds(), settled: counts.scoring === 0, carried: true }
     }
-    return { ...store.jobCounts(info.rs), builds: store.keptBuilds(), settled: store.rulesetSettled(info.rs), carried: false }
+    return { ...store.jobCounts(info.rs), errored: store.erroredCount(info.rs), builds: store.keptBuilds(), settled: store.rulesetSettled(info.rs), carried: false }
   }
 
-  // a sample check's draw (moderation/checks.ts): up to `per` random ok scores of the ruleset per named scenario,
-  // from active builds with finished jobs there, each with its build's packed snapshot; `eligible` counts the source
-  // builds
-  async samples(resonator: number, rulesetId: string, keys: string[], per: number) {
+  // a check's draw (moderation/checks.ts, store.sampleScores): ok scores of the ruleset per named scenario that
+  // between them wear what the board's builds wear, each with its build's packed snapshot, none wearing the `avoid`
+  // gear; `eligible` counts the source builds
+  async samples(resonator: number, rulesetId: string, keys: string[], draw: { per: number; max: number; cover: SampleCover; avoidEchoes: string[]; avoidSets: number[] }) {
     const store = this.board(resonator)
     const info = store.rulesetById(rulesetId)
     const cells = info ? [...info.cells.values()].filter((cell) => keys.includes(cell.key)) : []
     if (!info || !cells.length) return { eligible: 0, rows: [] as Array<{ local: number; key: string; snap: string }> }
-    return store.sampleScores(info.rs, cells.map((cell) => cell.cell), per)
+    return store.sampleScores(info.rs, cells.map((cell) => cell.cell), { per: draw.per, max: draw.max, cover: draw.cover,
+      avoid: { echoes: new Set(draw.avoidEchoes), sets: new Set(draw.avoidSets) } })
   }
 
   // one stored score as a sample check compares it (samples' rule), or null when it is not one
@@ -584,6 +644,15 @@ export class BoardDO extends DurableObject<Env> {
             from: order.reuse.from, fid: order.reuse.fromId, ...(order.reuse.detailId !== order.reuse.fromId ? { did: order.reuse.detailId } : {}),
             lane: 'bulk', snap, cells: order.cells,
             old: order.reuse.old.map((cell) => ({ ...cell, stats: cell.stats ? toBase64(cell.stats) : null })) } satisfies ReuseMessage)
+          continue
+        }
+        // a new build's interactive cells go as one job message, scored in one run (scorer/job.ts scoreJob); cells
+        // off the weapons it ranks on are scored lean
+        if (lane === 'interactive') {
+          const off = store.offWeaponCells(order.rs, build.snap)
+          messages.push({ k: 'j', res: store.resonator, local: order.local, gen: order.gen, rs: order.rs, rid: order.rulesetId, snap,
+            cells: order.cells.map((cell) => ({ cell: cell.cell, key: cell.key, ...(off.has(cell.cell) ? { lean: 1 as const } : {}) })),
+            ...(order.rs === (store.liveRs ?? order.rs) ? { cs: 1 as const } : {}) } satisfies JobMessage)
           continue
         }
         order.cells.forEach((cell, index) => messages.push({ k: 's', res: store.resonator, local: order.local, gen: order.gen, rs: order.rs,
@@ -722,7 +791,8 @@ export class BoardDO extends DurableObject<Env> {
   }
 
   // sends unsent orders and resumes stalled jobs, finishing them on their scored cells after MAX_RESUMES. local dev
-  // skips this while its node scorer is busy, because a long queue there is not a stall
+  // skips this while its node scorer is busy, because a long queue there is not a stall, and never gives up on a job:
+  // a restart or hot reload drops the local queue, so a lost message there says nothing about the scenario
   private async sweep(store: BoardStore, now: number, stallMs = STALL_MS): Promise<{ unsent: number; resumed: number; abandoned: number }> {
     const report = { unsent: 0, resumed: 0, abandoned: 0 }
     const unsent = store.unsentOrders()
@@ -731,7 +801,7 @@ export class BoardDO extends DurableObject<Env> {
     if (this.env.LOCAL_SCORER_URL && await localScorerBusy(this.env.LOCAL_SCORER_URL)) return report
     const orders: JobOrder[] = []
     for (const job of store.stalledJobs(now - stallMs)) {
-      if (job.resumes >= MAX_RESUMES) {
+      if (job.resumes >= MAX_RESUMES && !this.env.LOCAL_SCORER_URL) {
         if (store.abandonJob(job.rs, job.local, job.gen, 'stalled', now)) report.abandoned += 1
         continue
       }

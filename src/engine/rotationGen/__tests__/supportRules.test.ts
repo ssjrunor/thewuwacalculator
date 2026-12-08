@@ -97,21 +97,31 @@ describe('prescribed-plan translation', () => {
     const { scenario, plan } = await simplePlan('1212', ['Liberation - Burial of Thousand Souls', 'Forte Heavy - Soul Raid'])
     scenario.contextMemberId = scenario.team.members[0].id
     scenario.team.members[0].progression.sequence = 0
+    scenario.team.members[0].loadout.echoes[1].mainStats.primary = { key: 'hpPercent', value: 30 }
     const result = await interpretTeamActions(await environment(), plan, scenario)
     expect(result.status, JSON.stringify(result.diagnostics)).toBe('interpreted')
     if (result.status !== 'interpreted') return
     const { prepareCombatScenario, executeCombatScenarioProgram } = await import('@/engine/pipeline/combatScenario')
-    const run = (active: boolean) => {
+    const run = (active: boolean, featureId = 'damage:1212026', sequence = 0) => {
       const test = structuredClone(result.scenario)
+      test.team.members[0].progression.sequence = sequence
       test.program.program = [{ id: 'window', type: 'condition', enabled: true, resonatorId: '1212', changes:
         ['yinghuo', 'fire_of_life'].map(name => ({ type: 'set',
           path: `runtime.state.controls.resonator:1212:${name}:active`, value: active })) },
-      { id: 'soul', type: 'feature', enabled: true, resonatorId: '1212', featureId: 'damage:1212026' }]
+      { id: 'soul', type: 'feature', enabled: true, resonatorId: '1212', featureId }]
       return executeCombatScenarioProgram(prepareCombatScenario(test))!.entries[0]
     }
     const off = run(false), on = run(true)
-    const steps = Math.min(25, Math.max(0, (on.effectiveStats!.hp! - 25000) / 1000))
+    const steps = Math.min(25, Math.max(0, Math.floor((on.effectiveStats!.hp! - 25000) / 1000)))
+    expect(steps).toBeGreaterThan(0)
     expect(on.effectiveStats!.multiplier! - off.effectiveStats!.multiplier!).toBeCloseTo(steps * .211, 8)
+    const s2Off = run(false, 'damage:1212026', 2), s2On = run(true, 'damage:1212026', 2)
+    expect(s2On.effectiveStats!.multiplier! - s2Off.effectiveStats!.multiplier!).toBeCloseTo(steps * .211 * 1.46, 8)
+    for (const [index, coefficient] of [0.0148, 0.019, 0.1244].entries()) {
+      const featureId = `damage:1212026:hit:${index + 1}`
+      expect(run(true, featureId).effectiveStats!.multiplier! - run(false, featureId).effectiveStats!.multiplier!)
+        .toBeCloseTo(steps * coefficient, 8)
+    }
     const writes: Array<{ path?: string; value?: unknown }> = []
     const visit = (node: RuntimeRecord): void => {
       if (node.type === 'condition') writes.push(...node.changes)
@@ -458,7 +468,7 @@ describe('prescribed-plan translation', () => {
       ...['1510018', '1510025', '1510029'].map(id => ({ id, type: 'feature' as const, enabled: true,
         resonatorId: '1510', featureId: `damage:${id}`, multiplier: 1 }))]
     const run = executeCombatScenarioProgram(prepareCombatScenario(interpreted.scenario))!
-    // Luuk's Liberation damage also counts as Basic Attack DMG
+    // luuk's Liberation damage also counts as Basic Attack DMG
     expect(run.entries.map(entry => entry.effectiveStats!.defIgnore)).toEqual([10, 10, 0])
   })
 
@@ -1091,6 +1101,35 @@ describe('prescribed-plan translation', () => {
     const stable = run([{ ...grant, frame: 0, sourceInstance: 0 }, cast, ...hits])
     expect(stable).toHaveLength(1)
     expect(stable[0].featureId).not.toContain(':hit:')
+  })
+
+  it('grants a recipient-bound handoff only to the incoming Intro hits after it activates', async () => {
+    const { rules, combat } = await isolated('1107'), carlotta = rules['1107']
+    const anna = await isolated('1213'), kit = anna.rules['1213']
+    rules['1213'] = kit
+    combat.members.push(anna.combat.members[0])
+    const path = 'runtime.state.controls.resonator:1213:bloodbathed:bloodthirst'
+    const [actionId, action] = Object.entries(carlotta.actions).find(([, candidate]) =>
+      (candidate as RuntimeRecord).name === 'Intro - Wintertime Aria')! as [string, RuntimeRecord]
+    const effectId = Number(Object.keys(kit.effects).find(id => kit.effects[id].name === 'Anna: Bloodbathed'))
+    const cast = { type: 'cast', owner: 1107, actionId: Number(actionId), instance: 1, frame: 0 }
+    const hits = action.events.filter((event: RuntimeRecord) => event.damage)
+      .map((event: RuntimeRecord, index: number) => ({ ...cast, type: 'hit', eventId: event.id, frame: 10 + 10 * index }))
+    const grant = { type: 'effect', owner: 1213, effectId, target: 1107, recipient: 'incomingMember',
+      frame: 15, until: 855, stacks: 40 }
+    const editor = {
+      resonators: { 1107: await gameData('resonators/runtime-bundles/1107'), 1213: await gameData('resonators/runtime-bundles/1213') },
+      effectControls: kit.effectControls,
+      preambleChoices: [{ resonatorId: '1213', state: { path, kind: 'stack', defaultValue: 0 } }],
+    }
+    const hitsFor = (target: number) => emitEditorProgram(rules, { ...combat, maxFrames: 60 },
+      { frame: 60, trace: [cast, hits[0], { ...grant, target }, ...hits.slice(1)], casts: [cast] }, editor)
+      .items.filter((node: RuntimeRecord) => node.type === 'feature')
+      .map((node: RuntimeRecord) => [node.multiplier,
+        node.attached?.conditions.flatMap((condition: RuntimeRecord) => condition.changes)
+          .find((change: RuntimeRecord) => change.path === path)?.value])
+    expect(hitsFor(1107)).toEqual([[1, undefined], [2, 40]])
+    expect(hitsFor(1213).some(([, value]: unknown[]) => value === 40)).toBe(false)
   })
 
   it('expires realms and gear between short-attack hits without applying a later activation', async () => {

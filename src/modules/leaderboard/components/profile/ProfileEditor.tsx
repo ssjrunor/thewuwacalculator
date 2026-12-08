@@ -1,188 +1,143 @@
 /*
   Author: Runor Ewhro
-  description: the profile editor; saving replaces the profile document except its privacy.
+  description: the in-place profile editor: the page itself takes the edits (ProfileHeader), and below it the viewer's
+               board row and profiles-list row preview the result.
 */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, X } from 'lucide-react'
-import type { MediaItem, PlayerProfileResponse } from '@/domain/leaderboard/api'
-import type { ImageFrame, ProfileDoc } from '@/domain/leaderboard/documents'
-import { lbApi } from '../../api/client'
-import { LbModal } from '../../chrome/LbModal'
-import { PICK_TYPES, PrepareError, prepareImage } from '../../lib/prepareImage'
-import { errorText } from '../../model/cardTrack'
-import { regionCode, resFace, resName } from '../../model/format'
-import type { Row } from '../../model/listed'
-import { AccentPicker, LookStage } from './ProfileLook'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import type { PlayerProfileResponse, ProfileListRow } from '@/domain/leaderboard/api'
+import { lbq } from '../../api/queries'
+import { scaleStat } from '../../model/format'
+import { fromBoard, type Row } from '../../model/listed'
+import { changes, draftLook, editDraft, endDraft, saveDraft, useDraftState, type Draft } from '../../state/profileDraft'
+import { BuildHead, BuildRow } from '../build/BuildRow'
+import { PlayerCard } from '../Preview'
+import { Band } from '../../views/ProfilesView'
+import { said } from '../../chrome/toasts'
+import { secondAccent } from './Angel'
+import { HueLine, type Bead } from './ProfileLook'
 
-const MAX = { name: 24, bio: 280, label: 24, links: 4, featured: 6 }
+const nothing = () => {}
 
-interface Draft {
-  displayName: string
-  bio: string
-  links: Array<{ label: string; url: string }>
-  accent: string | null
-  avatar: string | null
-  banner: string | null
-  avatarFrame: ImageFrame | null
-  bannerFrame: ImageFrame | null
-  featured: string[]
-  followers: boolean
+// the viewer's ranked build that others can see on the busiest board, where the most people meet their name
+function bestRow(rows: Row[]): Row | null {
+  return rows.filter((x) => x.rank != null && !x.hidden).sort((a, b) => b.total - a.total || a.rank! - b.rank!)[0] ?? null
 }
 
-const draftOf = (doc: ProfileDoc | null): Draft => ({
-  displayName: doc?.displayName ?? '', bio: doc?.bio ?? '', links: doc?.links.map((l) => ({ ...l })) ?? [],
-  accent: doc?.accent ?? null, avatar: doc?.avatar ?? null, banner: doc?.banner ?? null,
-  avatarFrame: doc?.avatarFrame ?? null, bannerFrame: doc?.bannerFrame ?? null, featured: doc?.featured ?? [],
-  followers: doc?.privacy.followers ?? true,
-})
+// the viewer's row on that build's board between its neighbours, with their hover card open beside their name
+function OnBoard({ profile, rows }: { profile: PlayerProfileResponse; rows: Row[] }) {
+  const best = bestRow(rows)
+  const read = useQuery({ ...lbq.board({ resonatorId: best?.resonatorId ?? '', offset: Math.max(0, (best?.rank ?? 1) - 2), limit: 3 }), enabled: Boolean(best) })
+  const around = read.data?.rows.map((r) => fromBoard(best!.resonatorId, read.data!.total, r)) as Row[] | undefined
+  // until the board answers, and when the build is not on it, the viewer's row shows alone; a look of null marks it
+  // as listed, so it wears the profile's look as a board row does
+  const shown: Row[] = around?.some((x) => x.buildId === best?.buildId) ? around : best ? [{ ...best, look: null }] : []
+  const box = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ left: number; top: number; pad: number } | null>(null)
 
-function docOf(d: Draft): ProfileDoc {
-  return {
-    ...(d.displayName.trim() ? { displayName: d.displayName.trim() } : {}),
-    ...(d.bio.trim() ? { bio: d.bio.trim() } : {}),
-    links: d.links.filter((l) => l.label.trim() && l.url.trim()).map((l) => ({ label: l.label.trim(), url: l.url.trim() })),
-    ...(d.accent ? { accent: d.accent } : {}),
-    ...(d.avatar ? { avatar: d.avatar } : {}),
-    ...(d.banner ? { banner: d.banner } : {}),
-    ...(d.avatar && d.avatarFrame ? { avatarFrame: d.avatarFrame } : {}),
-    ...(d.banner && d.bannerFrame ? { bannerFrame: d.bannerFrame } : {}),
-    featured: d.featured,
-    privacy: { followers: d.followers },
+  // the card sits where the pointer would leave it, just past the name, and the slice makes room for it
+  useLayoutEffect(() => {
+    const el = box.current, cd = card.current
+    if (!el || !cd) return
+    const place = () => {
+      const nm = el.querySelector('.row.me > .nm') ?? el.querySelector('.row.me')
+      if (!nm) return
+      const b = el.getBoundingClientRect(), r = nm.getBoundingClientRect()
+      const top = r.bottom - b.top + 8
+      const next = { left: Math.round(r.left - b.left + 28), top: Math.round(top), pad: Math.max(0, Math.round(top + cd.offsetHeight - el.offsetHeight + 16)) }
+      setAt((was) => was && was.left === next.left && was.top === next.top && was.pad === next.pad ? was : next)
+    }
+    place()
+    const ro = new ResizeObserver(place)
+    ro.observe(el)
+    ro.observe(cd)
+    return () => ro.disconnect()
+  }, [shown.length])
+
+  if (!best) return <p className="pfs-none">your name shows on a board once one of your builds is ranked</p>
+  return (
+    <div ref={box} className="pfs-board" style={{ marginBottom: at?.pad ?? 0 }}>
+      <BuildHead o={{}} stat={scaleStat(best.resonatorId)} />
+      {shown.map((x, i) => <BuildRow key={x.buildId} x={x} i={i} open={false} onToggle={nothing} mine={x.buildId === best.buildId} cls={x.buildId === best.buildId ? undefined : 'pfs-dim'} />)}
+      <div ref={card} className="pvc on pfs-pvc" style={at ? { left: at.left, top: at.top } : { visibility: 'hidden' }}>
+        <div className="pvc-in"><PlayerCard who={{ uid: profile.uid, buildId: best.buildId }} name={profile.name} /></div>
+      </div>
+    </div>
+  )
+}
+
+// the viewer's row in the profiles list, as the list would draw it from the draft
+function InProfiles({ profile, rows, draft }: { profile: PlayerProfileResponse; rows: Row[]; draft: Draft }) {
+  const x: ProfileListRow = {
+    uid: profile.uid, buildId: rows[0]?.buildId ?? '', name: profile.name, region: profile.region, builds: rows.length,
+    resonators: rows.slice(0, 3).map((r) => r.resonatorId), firstSeenAt: profile.firstSeenAt ?? 0,
+    lastSeenAt: rows.reduce((t, r) => Math.max(t, r.at), profile.firstSeenAt ?? 0), look: draftLook(draft, Boolean(profile.angel)),
+    bio: draft.bio.trim() || null,
   }
+  return <div className="pix-list pfs-list"><Band x={x} own /></div>
 }
 
-// what is wrong with a draft, before the service says so
-function problem(d: Draft): string | null {
-  for (const l of d.links) {
-    if (!l.label.trim() && !l.url.trim()) continue
-    if (!l.label.trim()) return "hmm... give each link a label so people know where it goes :P"
-    try { if (new URL(l.url.trim()).protocol !== 'https:') return "hmm... links need to start with https:// :P" } catch { return `hmm... "${l.url}" doesn't look like a full link. try an https:// address :P` }
-  }
-  return null
-}
-
-export function ProfileEditor({ profile, rows, onClose, onSaved }: {
-  profile: PlayerProfileResponse
-  rows: Row[]
-  onClose: () => void
-  onSaved: (message: string) => void
-}) {
-  const [open, setOpen] = useState(true)
-  const start = useMemo(() => draftOf(profile.profile), [profile.profile])
-  const [d, setD] = useState<Draft>(start)
-  const [media, setMedia] = useState<Map<string, MediaItem>>(new Map())
-  const [busy, setBusy] = useState<string | null>(null)
-  const [note, setNote] = useState<string | null>(null)
-  const edit = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }))
-  // one hidden file input for both images, with a ref to the requesting image
-  const picker = useRef<HTMLInputElement>(null)
-  const picking = useRef<'avatar' | 'banner'>('avatar')
-  const pickFor = (purpose: 'avatar' | 'banner') => { picking.current = purpose; picker.current?.click() }
-  const statusOf = (id: string | null) => id ? media.get(id)?.status ?? null : null
+function Dock({ angel, onSaved }: { angel: boolean; onSaved: (message: string) => void }) {
+  const s = useDraftState()
+  const d = s.draft
+  const n = changes(s)
+  // the theme's accent is used for an unset one; read off the page once
+  const [theme] = useState(() => {
+    const v = getComputedStyle(document.querySelector('.lbs') ?? document.documentElement).getPropertyValue('--accent').trim()
+    return /^#[0-9a-f]{6}$/i.test(v) ? v : '#f5a742'
+  })
+  const save = async () => { const r = await saveDraft(); if (r) onSaved(r.review ? said.profileSavedInReview : said.profileSaved) }
+  const live = useRef(save)
+  useEffect(() => { live.current = save })
 
   useEffect(() => {
-    lbApi.myMedia().then((r) => setMedia(new Map(r.media.map((m) => [m.id, m]))), () => undefined)
+    const key = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void live.current(); return }
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // Escape leaves a field first; outside one it stops editing
+      const el = document.activeElement
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) { el.blur(); return }
+      endDraft()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
   }, [])
 
-  // the modal plays its exit, then the profile unmounts it
-  const close = () => { setOpen(false); window.setTimeout(onClose, 340) }
-
-  const upload = (purpose: 'avatar' | 'banner', file: File) => {
-    setBusy(purpose)
-    setNote(null)
-    // scale and re-encode before upload, which shrinks large photos and strips their metadata
-    prepareImage(file, purpose).then((image) => lbApi.upload(purpose, image)).then((m) => { setMedia((all) => new Map(all).set(m.id, m)); edit({ [purpose]: m.id, [`${purpose}Frame`]: null }) },
-      (e: unknown) => setNote(e instanceof PrepareError ? e.message : errorText(e))).finally(() => setBusy(null))
-  }
-
-  const save = async () => {
-    const wrong = problem(d)
-    if (wrong) { setNote(wrong); return }
-    setBusy('save')
-    setNote(null)
-    try {
-      await lbApi.putProfile(docOf(d))
-      onSaved(d.avatar !== start.avatar || d.banner !== start.banner ? "profile saved! any new images show to others after staff approve them :P" : 'profile saved! :P')
-      close()
-    } catch (e) {
-      setNote(errorText(e))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const ranked = rows
-  const pickable = ranked.filter((x) => !d.featured.includes(x.buildId))
-  const byId = new Map(rows.map((x) => [x.buildId, x]))
-
+  if (!d) return null
+  const beads: Bead[] = [{ key: 'accent', label: 'Accent', value: d.accent, unset: theme, none: 'Theme accent' }]
+  if (angel) beads.push({ key: 'accent2', label: 'Second accent', value: d.accent2, unset: secondAccent(d.accent ?? '#f5a742'), none: 'Turned from the first' })
+  const busy = s.busy
   return (
-    <LbModal open={open} onClose={close} over="Your profile" title="Edit profile" className="ped"
-      foot={<>
-        {note ? <span className="ped-note" role="alert">{note}</span> : <span className="ped-foot">save to update your text! new images show to others after staff approve them :P</span>}
-        <span className="amdl__fill" />
-        <button type="button" className="amdl__act" onClick={close}>Cancel</button>
-        <button type="button" className="amdl__act is-go" disabled={busy != null} onClick={() => void save()}>{busy === 'save' ? 'Saving' : 'Save'}</button>
-      </>}>
-      <section className="amdl__grp">
-        <h3 className="amdl__grp-name">Banner and avatar <span className="amdl__grp-n">drag to move, scroll to zoom :P</span></h3>
-        <LookStage name={d.displayName.trim() || profile.name || 'Unnamed'} region={regionCode(profile.region) ?? null} accent={d.accent}
-          avatar={{ src: d.avatar ? lbApi.mediaUrl(d.avatar) : null, frame: d.avatarFrame, status: statusOf(d.avatar) }}
-          banner={{ src: d.banner ? lbApi.mediaUrl(d.banner) : null, frame: d.bannerFrame, status: statusOf(d.banner) }}
-          busy={busy === 'avatar' || busy === 'banner' ? busy : null}
-          onFrame={(purpose, frame) => edit({ [`${purpose}Frame`]: frame })}
-          onPick={pickFor} onClear={(purpose) => edit({ [purpose]: null, [`${purpose}Frame`]: null })} />
-        <input ref={picker} type="file" accept={PICK_TYPES} hidden
-          onChange={(event) => { const f = event.target.files?.[0]; if (f) upload(picking.current, f); event.target.value = '' }} />
+    <div className="pfe-dock" role="toolbar" aria-label="Profile editing">
+      <HueLine beads={beads} onChange={(key, hex) => editDraft({ [key]: hex })} />
+      <i className="pfe-sep" aria-hidden="true" />
+      <span className={`pfe-n${s.note ? ' bad' : n ? ' dirty' : ''}`} role={s.note ? 'alert' : 'status'}>
+        {s.note ?? (busy === 'avatar' || busy === 'banner' ? `uploading ${busy}` : n ? `${n} change${n > 1 ? 's' : ''}` : 'no changes')}</span>
+      <button type="button" className="pfe-b" onClick={endDraft}>Cancel</button>
+      <button type="button" className="pfe-b go" disabled={busy != null} onClick={() => void save()}>{busy === 'save' ? 'Saving' : 'Save'}</button>
+    </div>
+  )
+}
+
+export function ProfileEditor({ profile, rows, onSaved }: {
+  // the profile with the draft applied
+  profile: PlayerProfileResponse
+  rows: Row[]
+  onSaved: (message: string) => void
+}) {
+  const { draft } = useDraftState()
+  if (!draft) return null
+  return (
+    <>
+      <section className="pfs" aria-label="Where your profile shows">
+        <p className="pfs-cap">on a board</p>
+        <OnBoard profile={profile} rows={rows} />
+        <p className="pfs-cap">in profiles</p>
+        <InProfiles profile={profile} rows={rows} draft={draft} />
       </section>
-      <div className="ped-cols">
-        <div>
-          <section className="amdl__grp">
-            <h3 className="amdl__grp-name">Name and signature</h3>
-            <label className="ped-f"><span>Display name</span>
-              <input value={d.displayName} maxLength={MAX.name} placeholder={profile.name ?? 'In-game name'} onChange={(e) => edit({ displayName: e.target.value })} />
-              <small>{d.displayName.length} / {MAX.name}</small></label>
-            <label className="ped-f"><span>Signature</span>
-              <textarea value={d.bio} maxLength={MAX.bio} rows={3} placeholder="a little about you or your builds..." onChange={(e) => edit({ bio: e.target.value })} />
-              <small>{d.bio.length} / {MAX.bio}</small></label>
-          </section>
-          <section className="amdl__grp">
-            <h3 className="amdl__grp-name">Links <span className="amdl__grp-n">{d.links.length} / {MAX.links}</span></h3>
-            {d.links.map((l, i) => (
-              <div key={i} className="ped-link">
-                <input value={l.label} maxLength={MAX.label} placeholder="Label" aria-label="Link label"
-                  onChange={(e) => edit({ links: d.links.map((x, j) => j === i ? { ...x, label: e.target.value } : x) })} />
-                <input value={l.url} placeholder="https://" aria-label="Link address"
-                  onChange={(e) => edit({ links: d.links.map((x, j) => j === i ? { ...x, url: e.target.value } : x) })} />
-                <button type="button" className="ped-x" aria-label="Remove link" onClick={() => edit({ links: d.links.filter((_, j) => j !== i) })}><X aria-hidden="true" /></button>
-              </div>
-            ))}
-            {d.links.length < MAX.links ? <button type="button" className="ped-add" onClick={() => edit({ links: [...d.links, { label: '', url: '' }] })}><Plus aria-hidden="true" />Add link</button> : null}
-          </section>
-          <section className="amdl__grp">
-            <h3 className="amdl__grp-name">Featured builds <span className="amdl__grp-n">{d.featured.length} / {MAX.featured}</span></h3>
-            <div className="ped-feat">
-              {[...d.featured.map((id) => byId.get(id)).filter((x): x is Row => Boolean(x)), ...pickable].map((x) => {
-                const at = d.featured.indexOf(x.buildId)
-                return (
-                  <button key={x.buildId} type="button" className={`ped-chip${at >= 0 ? ' on' : ''}`} aria-pressed={at >= 0}
-                    disabled={at < 0 && d.featured.length >= MAX.featured}
-                    onClick={() => edit({ featured: at >= 0 ? d.featured.filter((f) => f !== x.buildId) : [...d.featured, x.buildId] })}>
-                    {at >= 0 ? <b>{at + 1}</b> : null}<img src={resFace(x.resonatorId)} alt="" />{resName(x.resonatorId)}
-                  </button>
-                )
-              })}
-            </div>
-            <p className="ped-hint">pick up to six builds to show first! they appear in the order you pick them :P</p>
-          </section>
-        </div>
-        <div>
-          <section className="amdl__grp">
-            <h3 className="amdl__grp-name">Accent</h3>
-            <AccentPicker value={d.accent} onChange={(accent) => edit({ accent })} />
-          </section>
-        </div>
-      </div>
-    </LbModal>
+      <Dock angel={Boolean(profile.angel)} onSaved={onSaved} />
+    </>
   )
 }

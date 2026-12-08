@@ -1,25 +1,26 @@
 /*
   Author: Runor Ewhro
-  description: leaderboard controls in the app header: card submit, the inbox and the account button.
+  description: leaderboard controls in the app header: card submit and the inbox.
 */
 
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Bell, CircleUserRound, Upload } from 'lucide-react'
+import { Bell, Upload } from 'lucide-react'
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 import { isDtblVntTgt } from '@/shared/lib/isEditableEventTarget'
 import { Tooltip } from '@/shared/ui/Tooltip'
 import { syncPins } from '../model/pins'
-import { looksLikeCard, noteViewerChanged, notify, openSignIn, openSubmit, useLbChrome, watchMe } from './chrome'
+import { syncSaves } from '../model/saves'
+import { looksLikeCard, noteViewerChanged, notify, openSubmit, useLbChrome, watchMe } from './chrome'
+import { said } from './toasts'
 
 const Inbox = lazy(async () => ({ default: (await import('./Inbox')).Inbox }))
-const SignInWindow = lazy(async () => ({ default: (await import('./SignIn')).SignInWindow }))
 
 const SIGNED: Record<string, [string, boolean]> = {
-  ok: ['signed in! welcome back :P', false],
-  denied: ['sign-in cancelled. you can try again whenever you like :P', true],
-  failed: ["oopsies... sign-in didn't go through. try again? :(", true],
-  suspended: ['this account is suspended. check your account status for details and appeals.', true],
+  ok: [said.signedIn, false],
+  denied: [said.signInCancelled, true],
+  failed: [said.signInFailed, true],
+  suspended: [said.suspended, true],
 }
 
 let handledReturn: string | null = null
@@ -46,10 +47,6 @@ function useSignInResult() {
 
 export function LbHeadTools() {
   const me = useLbChrome((s) => s.me)
-  const known = useLbChrome((s) => s.known)
-  const signIn = useLbChrome((s) => s.signIn)
-  const [signInAsked, setSignInAsked] = useState(signIn)
-  if (signIn && !signInAsked) setSignInAsked(true)
   const [inbox, setInbox] = useState(false)
   useSignInResult()
   const anchor = useRef<HTMLDivElement>(null)
@@ -82,13 +79,14 @@ export function LbHeadTools() {
     }
   }, [])
 
-  // pins sync to the session's account; undefined until the service first responds
+  // pins sync to the session's account once the leaderboard is open (nothing elsewhere shows them); saves merge as
+  // soon as an account is known. undefined until the service first responds
   const accountId = me ? me.account?.id ?? null : undefined
-  useEffect(() => { if (accountId !== undefined) void syncPins(accountId) }, [accountId])
+  const onBoards = useLocation().pathname.startsWith(APP_ROUTES.leaderboard)
+  useEffect(() => { if (accountId !== undefined) void syncSaves(accountId) }, [accountId])
+  useEffect(() => { if (accountId !== undefined && (onBoards || !accountId)) void syncPins(accountId) }, [accountId, onBoards])
 
   const unread = me?.account?.unread.notifications ?? 0
-  const navigate = useNavigate()
-  const account = () => me?.account ? navigate(`${APP_ROUTES.leaderboard}/me/account`) : openSignIn()
 
   return (
     <>
@@ -109,14 +107,6 @@ export function LbHeadTools() {
           {inboxAsked ? <Suspense fallback={null}><Inbox open={inbox} host={anchor} trigger={bell} onClose={() => setInbox(false)} /></Suspense> : null}
         </div>
       ) : null}
-      {known ? (
-        <Tooltip content={me?.account ? 'Your account' : 'Sign in'} placement="bottom">
-          <button type="button" className={`ax-g${me?.account ? ' lbi-on' : ''}`} aria-label={me?.account ? 'Your account' : 'Sign in'} onClick={account}>
-            <CircleUserRound aria-hidden="true" />
-          </button>
-        </Tooltip>
-      ) : null}
-      {signInAsked ? <Suspense fallback={null}><SignInWindow /></Suspense> : null}
     </>
   )
 }

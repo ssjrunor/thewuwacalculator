@@ -1,12 +1,15 @@
 {
-  "name": "The Wuwa Calculator",
-  "short_name": "Wuwa Calc",
-  "description": "A fan-made, non-playable Wuthering Waves reference calculator for damage formulas, build analysis, optimizer math, and team setup planning.",
+  "id": "/modulation",
+  "name": "thewuwacalculator",
+  "short_name": "thewuwacalculator",
+  "description": "Free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboards.",
+  "lang": "en",
   "start_url": "/modulation",
   "scope": "/",
   "display": "standalone",
   "background_color": "#101820",
   "theme_color": "#101820",
+  "categories": ["games", "utilities", "entertainment"],
   "icons": [
     {
       "src": "/icon-192.png",
@@ -20,5 +23,16 @@
       "type": "image/png",
       "purpose": "any"
     }
+  ],
+  "shortcuts": [
+    { "name": "Damage calculator", "short_name": "Modulation", "url": "/modulation", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Echo optimizer", "short_name": "Optimizer", "url": "/optimizer", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Rotation", "short_name": "Rotation", "url": "/rotation", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Leaderboards", "short_name": "Leaderboards", "url": "/leaderboard", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "screenshots": [
+    { "src": "/assets/app/social/modulation.png", "sizes": "1200x630", "type": "image/png", "form_factor": "wide", "label": "Modulation, the damage calculator" },
+    { "src": "/assets/app/social/optimizer.png", "sizes": "1200x630", "type": "image/png", "form_factor": "wide", "label": "The Echo optimizer" },
+    { "src": "/assets/app/social/rotation.png", "sizes": "1200x630", "type": "image/png", "form_factor": "wide", "label": "The rotation editor" }
   ]
 }

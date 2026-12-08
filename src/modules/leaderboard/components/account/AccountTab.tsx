@@ -5,7 +5,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { LogOut, Shield, X } from 'lucide-react'
+import { LogOut, Shield } from 'lucide-react'
 import type { LoginProvider, MeResponse, OwnSanction, PlayerProfileResponse } from '@/domain/leaderboard/api'
 import type { ProfileDoc } from '@/domain/leaderboard/documents'
 import { queryClient } from '@/shared/lib/queryClient'
@@ -18,11 +18,12 @@ import { invalidate, lbKeys, lbq } from '../../api/queries'
 import { noteViewerChanged } from '../../chrome/chrome'
 import { Claim, MARK, NAME, day, here } from '../../chrome/SignIn'
 import { errorText } from '../../model/cardTrack'
-import { dayText } from '../../model/format'
+import { dayText, initialOf } from '../../model/format'
 import { fmtUid } from '../../model/listed'
 import { playerName } from '../../model/players'
 import { KIND, TROUBLE_WORD, covers, running, troubleOf } from '../../model/standing'
 import { useScope } from '../../state/ctx'
+import { said } from '../../chrome/toasts'
 
 export type Section = 'signin' | 'uids' | 'privacy' | 'blocked' | 'status' | 'leave'
 const SECTIONS: Section[] = ['signin', 'uids', 'privacy', 'blocked', 'status', 'leave']
@@ -46,8 +47,6 @@ function Switch({ on, label, busy, onChange }: { on: boolean; label: string; bus
     </button>
   )
 }
-
-const initial = (name: string | null) => (name ?? '?').trim().charAt(0).toUpperCase() || '?'
 
 function Appeal({ s, onSent }: { s: OwnSanction; onSent: () => void }) {
   const [open, setOpen] = useState(false)
@@ -110,6 +109,9 @@ export function AccountTab({ me, profile, initialSection }: {
   const [now] = useState(() => Date.now())
   const trouble = troubleOf(me, sanctions, now)
   const [picked, setPicked] = useState<Section | null>(initialSection)
+  // a link to another section (?s=) reseeds the pick
+  const [seed, setSeed] = useState(initialSection)
+  if (seed !== initialSection) { setSeed(initialSection); setPicked(initialSection) }
   const section: Section = picked ?? (trouble ? 'status' : 'signin')
   const [uidPick, setUidPick] = useState<string | null>(null)
   const focus = me.uids.find((u) => u.uid === uidPick) ?? me.uids[0] ?? null
@@ -126,32 +128,31 @@ export function AccountTab({ me, profile, initialSection }: {
   const followers = profile?.profile?.privacy.followers ?? true
   const setFollowers = (on: boolean) => {
     const doc: ProfileDoc = { links: [], featured: [], ...(profile?.profile ?? {}), privacy: { followers: on } }
-    run(() => lbApi.putProfile(doc), on ? 'your pin count shows again! :P' : 'your pin count is hidden now.')
+    run(() => lbApi.putProfile(doc), said.pinCount(on))
   }
   const patch = (uid: string, change: { hideUid?: boolean; anonymous?: boolean }, done: string) => run(() => lbApi.patchUid(uid, change), done)
-  const leaveBoards = (uid: string) => confirmation.confirm({
-    title: 'Leave the boards?',
-    message: `UID ${fmtUid(uid)}'s builds leave every board and their stored card images are erased. You can rejoin later and submit a new card.`,
-    confirmLabel: 'Leave the boards',
-    variant: 'danger',
-    onConfirm: () => run(() => lbApi.optOut(uid), "you've left the boards. you can rejoin from your account."),
+  const unlink = (uid: string, linked: boolean) => confirmation.confirm({
+    title: linked ? 'Unlink this UID?' : 'Let go of this UID?',
+    message: `we will unlink UID ${fmtUid(uid)} from ${linked ? 'your account' : 'this browser'}. its builds stay. you can claim the UID again if you wish.`,
+    confirmLabel: linked ? 'Unlink' : 'Let go',
+    onConfirm: () => linked ? run(() => lbApi.unlinkUid(uid), said.uidUnlinked) : run(() => lbApi.release(uid), said.uidReleased),
   })
   const deleteAccount = () => confirmation.confirm({
     title: 'Delete your account?',
-    message: 'Pins, saves, card looks, presets and uploads are deleted for good. Builds stay on their UIDs. This cannot be undone.',
-    confirmLabel: 'Delete account',
+    message: 'pins, saves, card looks, presets and uploads are deleted for good. all builds stay on their UID profile. this cannot be undone.',
+    confirmLabel: 'ffs delete it PLEASE!',
     cancelLabel: 'Keep it',
     variant: 'danger',
     onConfirm: () => {
       setBusy(true)
-      lbApi.deleteAccount().then(() => { toast('account deleted.'); void noteViewerChanged(); go(APP_ROUTES.leaderboard) },
+      lbApi.deleteAccount().then(() => { toast(said.accountDeleted); void noteViewerChanged(); go(APP_ROUTES.leaderboard) },
         (e: unknown) => toast(errorText(e), true)).finally(() => setBusy(false))
     },
   })
-  const signOut = () => run(() => lbApi.logout(), 'signed out! see you around :P')
+  const signOut = () => run(() => lbApi.logout(), said.signedOut)
   const unblock = (id: string) => {
     setBusy(true)
-    lbApi.unblock(id).then((r) => { queryClient.setQueryData(lbKeys.blocks(), r); toast('unblocked.') }, (e: unknown) => toast(errorText(e), true)).finally(() => setBusy(false))
+    lbApi.unblock(id).then((r) => { queryClient.setQueryData(lbKeys.blocks(), r); toast(said.unblocked) }, (e: unknown) => toast(errorText(e), true)).finally(() => setBusy(false))
   }
 
   const index: Array<{ key: Section; word: string; read: string; bad?: boolean }> = [
@@ -167,10 +168,10 @@ export function AccountTab({ me, profile, initialSection }: {
 
   const stop = account?.suspension ?? null
   const pane: Record<Section, [string, ReactNode, ReactNode]> = {
-    signin: ['Sign-in', account ? 'Ways into this account. Any one of them signs you in.' : 'Sign in to keep your UIDs on an account across devices, and to pin, like and save.', <>
+    signin: ['Sign-in', '', <>
       {account?.logins.map((l) => (
         <Row key={l.provider} mark={<span className={`acr-mk ${l.provider}`} aria-hidden="true">{MARK[l.provider]}</span>} label={NAME[l.provider]} sub={`last used ${day(l.lastUsedAt)}`}>
-          {account.logins.length > 1 ? <button type="button" className="act" disabled={busy} onClick={() => run(() => lbApi.removeLogin(l.provider), `${NAME[l.provider]} removed.`)}>Remove</button>
+          {account.logins.length > 1 ? <button type="button" className="act" disabled={busy} onClick={() => run(() => lbApi.removeLogin(l.provider), said.loginRemoved(NAME[l.provider]))}>Remove</button>
             : <span className="acr-ok">Linked</span>}
         </Row>
       ))}
@@ -179,60 +180,57 @@ export function AccountTab({ me, profile, initialSection }: {
           <a className="act" href={lbApi.signInUrl(p, here())}>{account ? `Link ${NAME[p]}` : `Continue with ${NAME[p]}`}</a>
         </Row>
       ))}
-      {offered === 'failed' ? <p className="acr-q" role="alert">couldn't load the sign-in options. <button type="button" className="lk" onClick={() => setOffered(null)}>Try again</button></p>
-        : !offered ? <p className="acr-q">loading sign-in options...</p>
-        : !offered.length && !account ? <p className="acr-q">account sign-in isn't available on this site yet.</p> : null}
+      {offered === 'failed' ? <p className="acr-q" role="alert">sign-in options didn't load. <button type="button" className="lk" onClick={() => setOffered(null)}>Try again</button></p>
+        : !offered ? <p className="acr-q">loading...</p>
+        : !offered.length && !account ? <p className="acr-q">account sign-in isn't available here</p> : null}
     </>],
-    uids: ['UIDs', 'Builds belong to a UID. Claiming one brings its builds here.', <>
+    uids: ['UIDs', '', <>
       {me.uids.map((u) => (
-        <Row key={u.uid} hi={u.uid === focus?.uid && me.uids.length > 1} mark={<span className="acr-mk" aria-hidden="true">{initial(u.name)}</span>}
-          label={u.name ?? 'Unnamed'} sub={`UID ${fmtUid(u.uid)}, ${u.optedOut ? 'off the boards' : u.linked ? 'on this account' : 'this browser only'}`}>
-          {u.optedOut ? <button type="button" className="act go" disabled={busy} onClick={() => run(() => lbApi.optIn(u.uid), 'welcome back! submit a card to return to the boards :P')}>Rejoin</button>
-            : <button type="button" className="act" disabled={busy} onClick={() => leaveBoards(u.uid)}>Leave the boards</button>}
-          <button type="button" className="k-tool ibs" disabled={busy} aria-label={u.linked ? 'Unlink from the account' : 'Let go of this UID'} data-l={u.linked ? 'Unlink' : 'Let go'}
-            onClick={() => u.linked ? run(() => lbApi.unlinkUid(u.uid), 'UID unlinked from your account.') : run(() => lbApi.release(u.uid), 'UID let go.')}><X className="lu" aria-hidden="true" /></button>
+        <Row key={u.uid} hi={u.uid === focus?.uid && me.uids.length > 1} mark={<span className="acr-mk" aria-hidden="true">{initialOf(u.name)}</span>}
+          label={u.name ?? 'Unnamed'} sub={`UID ${fmtUid(u.uid)}, ${u.linked ? 'on this account' : 'this browser only'}`}>
+          <button type="button" className="act" disabled={busy} onClick={() => unlink(u.uid, u.linked)}>{u.linked ? 'Unlink' : 'Let go'}</button>
         </Row>
       ))}
       <div className="acr-claim">
-        <span className="acr-l"><b>Claim {me.uids.length ? 'another' : 'a'} UID</b><small>change the build in game, generate a new card and paste it within 15 minutes</small></span>
+        <span className="acr-l"><b>Claim {me.uids.length ? 'another' : 'a'} UID</b><small>card under 15 minutes old</small></span>
         <Claim />
       </div>
     </>],
-    privacy: ['Privacy', 'What others see on your builds and profile.', <>
+    privacy: ['Privacy', '', <>
       {me.uids.length > 1 ? <div className="acr-pick" role="radiogroup" aria-label="UID">
         {me.uids.map((u) => <button key={u.uid} type="button" role="radio" aria-checked={u.uid === focus?.uid} className={u.uid === focus?.uid ? 'on' : ''} onClick={() => setUidPick(u.uid)}>{fmtUid(u.uid)}</button>)}
       </div> : null}
       {focus ? <>
-        <Row label="UID" sub="hidden: the number is masked on your builds, and people reach your profile through them">
-          <Switch on={!focus.hideUid} label="Show UID" busy={busy || focus.optedOut} onChange={(on) => patch(focus.uid, { hideUid: !on }, on ? 'your UID is visible again! :P' : 'your UID is hidden now.')} />
+        <Row label="UID" sub="masked on your builds when hidden">
+          <Switch on={!focus.hideUid} label="Show UID" busy={busy} onChange={(on) => patch(focus.uid, { hideUid: !on }, said.uid(on))} />
         </Row>
-        <Row label="Profile" sub="hidden: you show as anon with your server, and only you can open your profile">
-          <Switch on={!focus.anonymous} label="Show profile" busy={busy || focus.optedOut} onChange={(on) => patch(focus.uid, { anonymous: !on }, on ? 'your profile shows again! :P' : "you're anonymous on the boards now.")} />
+        <Row label="Profile" sub="anon on the boards when hidden">
+          <Switch on={!focus.anonymous} label="Show profile" busy={busy} onChange={(on) => patch(focus.uid, { anonymous: !on }, said.profile(on))} />
         </Row>
       </> : null}
-      {account ? <Row label="Pin count" sub="how many players pinned you, on your profile">
+      {account ? <Row label="Pin count" sub="on your profile">
         <Switch on={followers} label="Show pin count" busy={busy || !profile} onChange={setFollowers} />
       </Row> : null}
     </>],
-    blocked: ['Blocked', 'Their inbox items stop showing for you. They are not told.', <>
+    blocked: ['Blocked', "don't worry, we won't snitch.", <>
       {blocksRead.isError && !blocks ? <p className="acr-q" role="alert">{errorText(blocksRead.error)}</p>
         : !blocks ? <p className="acr-q">loading...</p>
-        : !blocks.length ? <p className="acr-q">no one blocked. block a player from the More menu on their profile.</p>
+        : !blocks.length ? <p className="acr-q">nobody blocked, how peaceful</p>
         : blocks.map((b) => (
-          <Row key={b.id} mark={<span className="acr-mk" aria-hidden="true">{initial(playerName(b))}</span>} label={playerName(b)} sub={`since ${dayText(b.at)}`}>
+          <Row key={b.id} mark={<span className="acr-mk" aria-hidden="true">{initialOf(playerName(b))}</span>} label={playerName(b)} sub={`since ${dayText(b.at)}`}>
             <button type="button" className="act" disabled={busy} onClick={() => unblock(b.id)}>Unblock</button>
           </Row>
         ))}
     </>],
-    status: ['Status', stop ? <>{stop.kind === 'ban' ? 'Banned' : 'Suspended'} {stop.expiresAt ? `until ${dayText(stop.expiresAt)}` : 'until staff lift it'}. Reading, your inbox and appeals still work.</>
-      : trouble === 'muted' ? 'Muted. Profile edits, card looks and uploads are paused; everything else works.'
-      : 'Sanctions on this account and its UIDs.', <>
+    status: ['Status', stop ? <>{stop.kind === 'ban' ? 'banned' : 'suspended'} {stop.expiresAt ? `until ${dayText(stop.expiresAt)}` : 'until staff lift it'}.</>
+      : trouble === 'muted' ? 'muted. profile edits, looks and uploads are paused for now.'
+      : '', <>
       {sanctionsRead.isError && !sanctions ? <p className="acr-q" role="alert">{errorText(sanctionsRead.error)}</p>
-        : !sanctions ? <p className="acr-q">checking your status...</p>
-        : !sanctions.length ? <p className="acr-q"><Shield className="lu" aria-hidden="true" />no sanctions. all clear!</p>
-        : sanctions.map((s) => <Sanction key={s.id} s={s} now={now} onSent={() => { toast('appeal sent! staff will reply in your inbox.'); void invalidate(lbKeys.sanctions()) }} />)}
+        : !sanctions ? <p className="acr-q">loading...</p>
+        : !sanctions.length ? <p className="acr-q"><Shield className="lu" aria-hidden="true" />all clear (^_^)</p>
+        : sanctions.map((s) => <Sanction key={s.id} s={s} now={now} onSent={() => { toast(said.appealSent); void invalidate(lbKeys.sanctions()) }} />)}
     </>],
-    leave: ['Leave', account ? 'Signing out keeps everything. Deleting the account cannot be undone.' : "Signing out forgets this browser's claims.", <>
+    leave: ['Leave', account ? "signing out keeps everything. deleting the account can't be undone." : "signing out forgets this browser's UIDs.", <>
       <Row label="Sign out" sub="this browser only"><button type="button" className="act" disabled={busy} onClick={signOut}><LogOut className="lu" aria-hidden="true" />Sign out</button></Row>
       {account ? <Row label={<span className="bad">Delete account</span>} sub="pins, saves, looks and uploads go">
         <button type="button" className="act danger" disabled={busy} onClick={deleteAccount}>Delete</button>
@@ -253,10 +251,76 @@ export function AccountTab({ me, profile, initialSection }: {
       </nav>
       <div className="acr-pane" key={section}>
         <h3>{title}</h3>
-        <p>{lead}</p>
+        {lead ? <p>{lead}</p> : null}
         <div className="acr-rows">{body}</div>
       </div>
       <ConfirmHost control={confirmation} portalTarget={mainPortal()} />
+    </div>
+  )
+}
+
+type GuestSection = 'signin' | 'uids' | 'here'
+const GUEST_SECTIONS: GuestSection[] = ['signin', 'uids', 'here']
+export const isGuestSection = (value: string | null): value is GuestSection => GUEST_SECTIONS.includes(value as GuestSection)
+
+// the Account tab signed out: the ways in, a UID claim, and what this browser stores until an account claims it
+export function GuestAccount({ pins, saves, initialSection }: { pins: number; saves: number; initialSection: GuestSection | null }) {
+  const [offered, setOffered] = useState<LoginProvider[] | null | 'failed'>(null)
+  useEffect(() => {
+    if (offered) return
+    lbApi.providers().then((r) => setOffered(r.providers), () => setOffered('failed'))
+  }, [offered])
+  const [section, setSection] = useState<GuestSection>(initialSection ?? 'signin')
+  // a link to another section (?s=) reseeds the pick
+  const [seed, setSeed] = useState(initialSection)
+  if (seed !== initialSection) { setSeed(initialSection); if (initialSection) setSection(initialSection) }
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+  const index: Array<{ key: GuestSection; word: string; read: string }> = [
+    { key: 'signin', word: 'Sign-in', read: 'Signed out' },
+    { key: 'uids', word: 'UIDs', read: '0' },
+    { key: 'here', word: 'This browser', read: count(pins + saves, 'item') },
+  ]
+  const pane: Record<GuestSection, [string, string, ReactNode]> = {
+    signin: ['Sign-in', '', <>
+      {Array.isArray(offered) ? offered.map((p) => (
+        <Row key={p} mark={<span className={`acr-mk ${p}`} aria-hidden="true">{MARK[p]}</span>} label={NAME[p]} sub="not linked">
+          <a className="act go" href={lbApi.signInUrl(p, here())}>Continue with {NAME[p]}</a>
+        </Row>
+      )) : null}
+      {offered === 'failed' ? <p className="acr-q" role="alert">sign-in options didn't load. <button type="button" className="lk" onClick={() => setOffered(null)}>Try again</button></p>
+        : !offered ? <p className="acr-q">loading...</p>
+        : !offered.length ? <p className="acr-q">account sign-in isn't available here</p> : null}
+    </>],
+    uids: ['UIDs', '', <>
+      <div className="acr-claim">
+        <span className="acr-l"><b>Claim a UID</b><small>card under 15 minutes old</small></span>
+        <Claim />
+      </div>
+    </>],
+    here: ['This browser', '', <>
+      <Row label="Pins" sub="boards and players you follow"><span className="acr-v">{count(pins, 'pin')}</span></Row>
+      <Row label="Saved builds"><span className="acr-v">{count(saves, 'build')}</span></Row>
+      <Row label="Looks" sub="accent, avatar, banner and card looks"><span className="acr-v">needs an account</span></Row>
+      <Row label="Inbox" sub="new scores, lost #1 spots and staff notes"><span className="acr-v">needs an account</span></Row>
+    </>],
+  }
+  const [title, lead, body] = pane[section]
+  return (
+    <div className="acr">
+      <nav className="acr-ix" aria-label="Account">
+        {index.map((entry) => (
+          <button key={entry.key} type="button" className={entry.key === section ? 'on' : ''}
+            aria-current={entry.key === section ? 'true' : undefined} onClick={() => setSection(entry.key)}>
+            <span>{entry.word}</span><small>{entry.read}</small>
+          </button>
+        ))}
+      </nav>
+      <div className="acr-pane" key={section}>
+        <h3>{title}</h3>
+        {lead ? <p>{lead}</p> : null}
+        <div className="acr-rows">{body}</div>
+      </div>
     </div>
   )
 }

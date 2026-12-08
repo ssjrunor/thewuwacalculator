@@ -16,25 +16,25 @@ import { cellRanks, counts, field, page, playerBuilds, rowView, standing } from 
 import type { CellResult } from '../../src/board/types.ts'
 import { facts, rulesetDef, snapOf } from './support.ts'
 
-/** tables small enough to scan: per-board settings, a ruleset's cells, interned texts, the outbox queue, and a
-    statement's bound json list or constant row. */
+// tables small enough to scan: per-board settings, a ruleset's cells, interned texts, the outbox queue, and a
+// statement's bound json list or constant row
 const SMALL = /^SCAN (meta|rulesets|cells|reasons|outbox|json_each|CONSTANT ROW)\b/
-/** partial indexes of open or unfinished work, or of rare defective scores, which scan only those rows. */
+// partial indexes of open or unfinished work, or of rare defective scores, which scan only those rows
 const PARTIAL = /^SCAN j1 USING (COVERING )?INDEX j1_(open|unsent|detail)$/
-/** a ruleset's staged bulk cells, bounded by its open bulk jobs (OPEN_BULK_JOBS, about 20 cells each), so the
-    alarm's cut scans it. */
+// a ruleset's staged bulk cells, bounded by its open bulk jobs (OPEN_BULK_JOBS, about 20 cells each), so the
+// alarm's cut scans it
 const STAGED = /^SCAN n1\b/
-/** the latest timings the costs average (store.meanCosts), a subquery bounded by its LIMIT and read on timings_at. */
+// the latest timings the costs average (store.meanCosts), a subquery bounded by its LIMIT and read on timings_at
 const SAMPLE = /^SCAN t$/
-/** an index whose key almost every row shares (nearly every build is active, state 0), so searching it alone reads
-    the board; only the rare states (deleted, hidden) may use it. */
+// an index whose key almost every row shares (nearly every build is active, state 0), so searching it alone reads
+// the board; only the rare states (deleted, hidden) may use it
 const WIDE = /USING (COVERING )?INDEX builds_state \(state=\?\)$/
-/** the statements allowed to search builds_state: a literal rare state (1 replaced, 2 deleted, 3 hidden), or the
-    admin count of kept builds, which reads the index alone on purpose (store.keptBuilds). */
+// the statements allowed to search builds_state: a literal rare state (1 replaced, 2 deleted, 3 hidden), or the
+// admin count of kept builds, which reads the index alone on purpose (store.keptBuilds)
 const RARE_STATE = /\bstate (=|IN \() ?[123]\b|^SELECT COUNT\(\*\) AS n FROM builds WHERE state = 0$/
 
-/** intended whole-board passes outside requests; empty, since background work runs a slice at a time
-    (tests/board/bounded.test.ts). */
+// intended whole-board passes outside requests; empty, since background work runs a slice at a time
+// (tests/board/bounded.test.ts)
 const WHOLE_BOARD: RegExp[] = []
 
 function recording(sql: SqlLike, seen: Set<string>): SqlLike {
@@ -61,7 +61,7 @@ describe('board query plans', () => {
     for (let index = 0; index < 40; index += 1) {
       const uid = 500_000_000 + (index % 25)
       const placed = store.place({ uid, player: facts(uid), card: `c${index}`, snap: snapOf(uid, index % 7, index), snapHash: `h${index}`,
-        seq: index % 7, drawnAt: now, owner: true, now: now++ })
+        seq: index % 7, drawnAt: now, owner: true, verified: true, now: now++ })
       store.markSent(placed.jobs, now)
       locals.push(placed.placement.local)
       const job = store.job(1, placed.placement.local)!
@@ -94,8 +94,8 @@ describe('board query plans', () => {
     playerBuilds(store, 500_000_002, { withEnded: true })
     field(store, 1)
     store.outboxApplied(store.outbox(5).at(-1)!.seq)
-    // grouped bulk work: a rescore walk stages its builds, a reuse's leftovers come back staged, groups are cut, and old
-    // timings are pruned.
+    // grouped bulk work: a rescore walk stages its builds, a reuse's leftovers come back staged, groups are cut, and
+    // old timings are pruned
     store.startRescoreWalk(1)
     const walked = store.rescoreSlice(1, 10, now++)
     store.stage(walked, now++)
@@ -118,14 +118,15 @@ describe('board query plans', () => {
     store.timingsToPrune(now)
     new BoardStore(sql, 1506).rank(3).total(0)
 
-    // read plans on a fresh schema (the workload ended rulesets and dropped their tables), with every ruleset's tables as 1's
+    // read plans on a fresh schema (the workload ended rulesets and dropped their tables), with every ruleset's
+    // tables as 1's
     const plans = new DatabaseSync(':memory:')
     const planSql = nodeSql(plans)
     ensureSchema(planSql)
     for (const statement of rulesetTables(1)) planSql.run(statement)
-    // a ruleset's tables as 1's, its rebuild tables (e1_new, e1_stage) too.
+    // a ruleset's tables as 1's, its rebuild tables (e1_new, e1_stage) too
     const asOne = (query: string) => query.replace(/\b([swjdecn])\d+(?=_|\b)/g, '$11')
-    // the tables a rebuild makes for itself, as the workload made them.
+    // the tables a rebuild makes for itself, as the workload made them
     for (const seenQuery of seen) {
       if (!/^CREATE (TABLE|INDEX)/i.test(seenQuery)) continue
       try {

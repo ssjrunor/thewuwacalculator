@@ -24,8 +24,8 @@ function loadTurnstile(): Promise<TurnstileApi> {
     const script = document.createElement('script')
     script.src = SCRIPT
     script.async = true
-    script.onload = () => window.turnstile ? resolve(window.turnstile) : reject(new Error('Turnstile did not load'))
-    script.onerror = () => { loading = null; reject(new Error('Turnstile did not load')) }
+    script.onload = () => window.turnstile ? resolve(window.turnstile) : reject(new Error("the bot check didn't load"))
+    script.onerror = () => { loading = null; reject(new Error("the bot check didn't load")) }
     document.head.appendChild(script)
   })
   return loading

@@ -24,16 +24,16 @@ export async function submitReport(context: RouteContext): Promise<Response> {
   const body = await readJsonBody<Partial<ReportRequest>>(request)
   await requireTurnstile(body.turnstileToken, env.TURNSTILE_SECRET, ip)
   if (typeof body.buildId !== 'string' || !REASONS.has(body.reason as ReportRequest['reason'])) {
-    throw new HttpError('bad_request', "hmm... pick a report reason first. if you already did, reopen the report and try again :P")
+    throw new HttpError('bad_request', 'pick a reason first')
   }
   if (body.details != null && (typeof body.details !== 'string' || body.details.length > 2000)) {
-    throw new HttpError('bad_request', "woah... report details can have up to 2000 characters. shorten them a little and try again :P")
+    throw new HttpError('bad_request', "that's over 2000 characters")
   }
   const session = await optionalSession(context)
-  // only kept builds can be reported
+  // only kept builds that others can open are reported
   const found = await buildViewOf(env, body.buildId).catch(() => null)
   const state = found?.view.row.state
-  if (!found || state !== 'active') throw new HttpError('not_found', "hmm... this build isn't available. it may have been hidden or deleted.")
+  if (!found || state !== 'active' || !found.view.row.verified) throw new HttpError('not_found', "this build isn't available")
   const build = { id: found.ref.id, uid: uidToText(found.view.row.uid) }
   const { id, statement } = insertReportStatement(env.LB, { buildId: build.id, subjectUid: build.uid,
     reason: body.reason as ReportRequest['reason'], details: body.details ?? null,

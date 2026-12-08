@@ -11,34 +11,34 @@ import { lbApi, LbError } from '../api/client'
 
 export { reasonText } from '@/domain/leaderboard/messages'
 
-/** the message for anything a request threw, keeping deliberate service refusals specific. */
+// the message for anything a request threw, keeping deliberate service refusals specific
 export const errorText = (error: unknown): string => {
   if (error instanceof LbError) return error.message
-  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return "uh oh... we couldn't finish the request. check your connection and try again; the leaderboard may be unavailable :("
-  return "oopsies... something went wrong while opening this. refresh the page and try again :("
+  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return 'well... something bad happened... the leaderboard is unreachable (._.)'
+  return 'something went sideways'
 }
 
-/** true when the service reports no live ruleset, meaning no board exists yet. */
+// true when the service reports no live ruleset, meaning no board exists yet
 export const noRuleset = (error: unknown) => error instanceof LbError && error.code === 'not_found'
 
 const READING = new Set(['pending', 'reading'])
 const TERMINAL = new Set(['rejected', 'scored', 'insufficient_data'])
 const EVERY_MS = 2000
-/** a read takes seconds to a minute; scoring can wait on a ruleset, so stop following it sooner. */
+// a read takes seconds to a minute; scoring can wait on a ruleset, so stop following it sooner
 const READ_FOR_MS = 180_000
 const SCORE_FOR_MS = 300_000
-/** the longest wait between polls while the service is not answering. */
+// the longest wait between polls while the service is not answering
 const MISS_MAX_MS = 30_000
 
 export interface CardTrack {
   status: CardStatusResponse | null
-  /** the read or scoring is taking longer than it should; following stopped. */
+  // the read or scoring is taking longer than it should; following stopped
   stalled: boolean
-  /** set when the last poll got no response; tracking continues more slowly until one arrives. */
+  // set when the last poll got no response; tracking continues more slowly until one arrives
   unreachable?: boolean
 }
 
-/** refresh the owner list when the build appears and when scoring finishes. */
+// refresh the owner list when the build appears and when scoring finishes
 export function useCardTrack(first: CardStatusResponse | null, onSettled?: (status: CardStatusResponse) => void): CardTrack {
   const [track, setTrack] = useState<CardTrack>({ status: first, stalled: false })
   const [prev, setPrev] = useState(first)

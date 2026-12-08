@@ -17,9 +17,6 @@ export interface PlayerRow {
   hide_uid: 0 | 1
   // the player shows as Anonymous: no name, uid or profile, only their region
   anonymous: 0 | 1
-  // a uid seeded onto the boards before its player took part (players.setup_at); it reads as anonymous
-  setup_at: number | null
-  opted_out_at: number | null
   first_seen_at: number
   last_seen_at: number
   // incremented with every change the boards read (BoardDO.syncPlayer)
@@ -45,19 +42,25 @@ export function regionOf(uid: string): string | null {
   return /^\d{9}$/.test(uid) ? uid[0] : null
 }
 
-// the condition for showing a player without a name or profile: their own choice, or a setup uid. `p` is a players
-// row alias, and every query naming players selects it as `masked`
-export const maskedSql = (p: string) => `(${p}.anonymous = 1 OR ${p}.setup_at IS NOT NULL)`
-export const isMasked = (player: Pick<PlayerRow, 'anonymous' | 'setup_at'>): boolean => player.anonymous === 1 || player.setup_at != null
+// the condition for showing a player without a name or profile: their own choice. `p` is a players row alias, and
+// every query naming players selects it as `masked`
+export const maskedSql = (p: string) => `(${p}.anonymous = 1)`
+export const isMasked = (player: Pick<PlayerRow, 'anonymous'>): boolean => player.anonymous === 1
 
 export const getPlayer = (db: D1Database, uid: string) =>
   db.prepare('SELECT * FROM players WHERE uid = ?').bind(uid).first<PlayerRow>()
 
-// a player anyone may look up (listed_players: not opted out, not banned)
+// a player anyone may look up (listed_players: not banned)
 export const getListedPlayer = (db: D1Database, uid: string) =>
   db.prepare('SELECT * FROM listed_players WHERE uid = ?').bind(uid).first<PlayerRow>()
 
-// repeat reads update the display name and last-seen time without resetting privacy or opt-out settings.
+// the row of a uid an uploaded image names, with nothing read off that image: it is only a key until a card is
+// verified
+export const addPlayerStatement = (db: D1Database, uid: string, now: number) =>
+  db.prepare(`INSERT INTO players (uid, region, last_name, name_at, hide_uid, first_seen_at, last_seen_at)
+    VALUES (?, ?, NULL, NULL, 0, ?, ?) ON CONFLICT (uid) DO NOTHING`).bind(uid, regionOf(uid), now, now)
+
+// repeat reads update the display name and last-seen time without resetting privacy settings.
 // whether the name on the incoming row (`excluded`) replaces the stored one: it is read, and its card was drawn no
 // earlier than the stored name's (an undated stored name is always replaced)
 const NEWER_NAME = `(excluded.last_name IS NOT NULL AND (players.name_at IS NULL OR excluded.name_at >= players.name_at))`
@@ -70,8 +73,8 @@ export function renamePlayerStatement(db: D1Database, uid: string, name: string,
 
 // records a uid seen on a card; `nameAt` is the card's first-drawn date, and an older card does not rename the player
 export function upsertPlayerStatement(db: D1Database, player: { uid: string; name: string | null; nameAt: number }, now: number) {
-  return db.prepare(`INSERT INTO players (uid, region, last_name, name_at, hide_uid, opted_out_at, first_seen_at, last_seen_at)
-    VALUES (?, ?, ?, ?, 0, NULL, ?, ?)
+  return db.prepare(`INSERT INTO players (uid, region, last_name, name_at, hide_uid, first_seen_at, last_seen_at)
+    VALUES (?, ?, ?, ?, 0, ?, ?)
     ON CONFLICT (uid) DO UPDATE SET
       last_name = CASE WHEN ${NEWER_NAME} THEN excluded.last_name ELSE players.last_name END,
       name_at = CASE WHEN ${NEWER_NAME} THEN excluded.name_at ELSE players.name_at END,
@@ -85,13 +88,6 @@ export const setHideUidStatement = (db: D1Database, uid: string, hide: boolean) 
 
 export const setAnonymousStatement = (db: D1Database, uid: string, anonymous: boolean) =>
   db.prepare('UPDATE players SET anonymous = ?, ver = ver + 1 WHERE uid = ?').bind(anonymous ? 1 : 0, uid)
-
-// ends a uid's setup state when a player acts for it; a no-op for other uids
-export const endSetupStatement = (db: D1Database, uid: string) =>
-  db.prepare('UPDATE players SET setup_at = NULL, ver = ver + 1 WHERE uid = ? AND setup_at IS NOT NULL').bind(uid)
-
-export const setOptedOutStatement = (db: D1Database, uid: string, at: number | null) =>
-  db.prepare('UPDATE players SET opted_out_at = ?, ver = ver + 1 WHERE uid = ?').bind(at, uid)
 
 export function insertClaimStatement(db: D1Database, claim: { uid: string; cardId: string }, now: number) {
   const id = uuidv7(now)
@@ -114,13 +110,12 @@ export interface SessionUidRow {
   last_name: string | null
   hide_uid: 0 | 1
   anonymous: 0 | 1
-  opted_out_at: number | null
 }
 
 // every uid a session acts for, oldest first: its account's linked uids, or a claim session's held uids; uids
 // blocked by a sanction are excluded
 export async function sessionUids(db: D1Database, session: { tokenHash: string; accountId: string | null }, now = Date.now()): Promise<SessionUidRow[]> {
-  const { results } = await db.prepare(`SELECT m.uid, m.linked, p.last_name, p.hide_uid, p.anonymous, p.opted_out_at FROM (
+  const { results } = await db.prepare(`SELECT m.uid, m.linked, p.last_name, p.hide_uid, p.anonymous FROM (
       SELECT l.uid, 1 AS linked, l.linked_at AS at FROM account_uids l WHERE l.account_id = ?2
       UNION ALL
       SELECT h.uid, 0, h.created_at FROM uid_holds h WHERE h.token_hash = ?1 AND ?2 IS NULL) m

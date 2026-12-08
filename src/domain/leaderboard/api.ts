@@ -13,12 +13,15 @@ import type { CardDoc, CardStyle, DocumentKind, ImageFrame, ProfileDoc, ViewsDoc
 import type { WeaponRole } from '@/domain/leaderboard/ruleset'
 import type { ScenarioInput } from '@/domain/leaderboard/scenarioInput'
 import type { SkillTypeKey } from '@/domain/entities/stats'
+import { canonicalResonatorId } from '@/domain/leaderboard/identity'
 
 export interface ApiError {
   error: {
     code:
       | 'bad_link' | 'not_kuro' | 'fetch_failed' | 'too_large' | 'bad_image'
-      | 'not_fresh' | 'uid_unreadable' | 'unreadable' | 'incomplete_build' | 'read_failed' | 'opted_out' | 'blocked'
+      | 'not_fresh' | 'uid_unreadable' | 'unreadable' | 'incomplete_build' | 'read_failed' | 'blocked'
+      // the card's build was deleted by its player, who alone can submit the card again
+      | 'deleted'
       | 'duplicate' | 'rate_limited' | 'unauthorized' | 'forbidden' | 'not_found'
       | 'bad_request' | 'turnstile_failed' | 'internal'
       // a sanction stops this uid or account; the message says until when
@@ -31,8 +34,8 @@ export interface ApiError {
 // cards
 
 export interface SubmitCardRequest {
-  // a kuro card link, a discord proxy link, or the card's file name; an upload sends only the file's name, and the
-  // service fetches kuro's original
+  // a kuro card link, a discord proxy link, or the card's file name. an image goes to POST /cards/image?name=<file
+  // name> as the body, with the token in x-turnstile-token
   input: string
   turnstileToken: string
 }
@@ -72,10 +75,13 @@ export interface CardStatusResponse {
   status: CardStatus
   rejectReason?: ApiError['error']['code']
   buildId?: string
-  // the build's resonator, once the card is read into a build
+  // the resonator on the card (a rover in its own gender form), once the card is read into a build
   resonatorId?: string
-  // false when the build is off the boards (deleted, or hidden by staff); every kept build is ranked as itself
+  // false when the build is off the boards (deleted, or hidden by staff); every kept verified build is ranked as
+  // itself
   active?: boolean
+  // false when the build was read from an uploaded image nobody has confirmed; such a build stays private
+  verified?: boolean
 }
 
 // auth (fresh card login)
@@ -96,7 +102,6 @@ export interface SessionUid {
   linked: boolean
   hideUid: boolean
   anonymous: boolean
-  optedOut: boolean
 }
 
 export type LoginProvider = 'discord' | 'google'
@@ -104,7 +109,8 @@ export type LoginProvider = 'discord' | 'google'
 // the signed-in account behind a session
 export interface AccountSummary {
   id: string
-  role: Role
+  // every role the account has, highest rank first; none for a plain user
+  roles: Role[]
   logins: Array<{ provider: LoginProvider; createdAt: number; lastUsedAt: number }>
   // unread notifications, and uploads in the follow feed since it was last read
   unread: { notifications: number; feed: number }
@@ -162,6 +168,8 @@ export interface BoardQuery {
 export interface BoardRow {
   rank: number
   buildId: string
+  // the resonator the card shows: a rover has its gender form, where the board's id covers both
+  formId: string
   // masked when the player hides their uid
   uid: string | null
   name: string | null
@@ -196,6 +204,11 @@ export interface RowLook {
   // where each image sits in its frame; absent when the service sends no framing
   avatarFrame?: ImageFrame | null
   bannerFrame?: ImageFrame | null
+  // an angel's profile (staff mark accounts by hand): it has the premium look, the mark beside the name and both
+  // accents; absent for everyone else
+  angel?: true
+  // an angel's second accent; null falls back to one derived from the first
+  accent2?: string | null
 }
 
 // one Sonata set on a build and how many distinct Echo identities wear it
@@ -232,6 +245,28 @@ export interface CellDetailResponse {
   programSha256: string | null
 }
 
+// one benchmark build of a cell: its stats as a board row lists them, its own damage per rotation loop (as the row's
+// dpr) and its team's
+export interface CellBenchmark {
+  stats: BuildStats
+  dpr: number
+  team: number | null
+}
+
+// GET /builds/:id/cells/:scenarioId/benchmarks: the cell's 100% (bench) and 200% (perfect) builds, scored on the
+// anchor state the build was scored at
+export interface CellBenchmarksResponse {
+  scenarioId: string
+  // the build's own team damage per loop (its cell's contribution); its own damage is the row's dpr
+  team: number | null
+  // the energy regen the scenario's anchors step through: the state the build scored at, and the lowest and highest
+  // states. null when energy regen is not a requirement (one state)
+  energyRegen: { at: number; low: number; high: number } | null
+  // null where the ruleset has no benchmark cards for the state
+  bench: CellBenchmark | null
+  perfect: CellBenchmark | null
+}
+
 // build detail
 
 export interface ScenarioSummary {
@@ -255,7 +290,7 @@ export interface ScenarioCell {
   // the scored resonator's own damage per rotation
   dpr: number | null
   // the team's damage per rotation as the rotation editor totals it (`contribution.team.total`); null or absent when
-  // the cell's breakdown is not kept yet, and its cell detail has the total
+  // the cell's breakdown is not stored yet, and its cell detail has the total
   teamDpr?: number | null
   // rank on that scenario's own board
   rank: number | null
@@ -275,12 +310,14 @@ export interface ScoredContribution {
   team?: TeamLedger
 }
 
-// a cell's team damage per rotation from its kept breakdown: the ledger's editor total, or, for a score without
+// a cell's team damage per rotation from its stored breakdown: the ledger's editor total, or, for a score without
 // one, `dpr` plus the teammates' damage. null without a breakdown
 export function teamDamageOf(dpr: number | null, resonatorId: string, team: TeamLedger | null | undefined): number | null {
   if (team?.total != null) return team.total
   if (dpr == null || !team?.members.length) return null
-  return dpr + team.members.reduce((sum, member) => member.resonatorId === resonatorId ? sum : sum + member.damage, 0)
+  // a rover's ledger entry is the card's form, and the scenario names the male one
+  const own = canonicalResonatorId(resonatorId)
+  return dpr + team.members.reduce((sum, member) => canonicalResonatorId(member.resonatorId) === own ? sum : sum + member.damage, 0)
 }
 
 // what the team did in a scored run: every member's damage, and each teammate effect that reached the scored
@@ -319,8 +356,11 @@ export interface BuildDetailResponse {
   name: string | null
   // the player shows as Anonymous: no uid, name or profile (the snapshot's are blanked too)
   anonymous?: boolean
+  // false for a build read from an uploaded image: unranked, and open only to its owner and staff, until its Kuro
+  // link is sent or staff confirm it
+  verified: boolean
   submittedAt: number
-  // when kuro first drew this build's card
+  // when kuro first drew this build's card, or when its image was uploaded
   drawnAt: number
   snapshot: BuildSnapshot
   // the cell the board ranks the build by, or the build's own best off the board; null before any score
@@ -377,6 +417,46 @@ export interface BoardStatsResponse {
   field: number[]
 }
 
+// one pinned player's place on a board: their listed build there, which is their best
+export interface BoardPinRow {
+  rank: number
+  buildId: string
+  formId: string
+  // masked when the player hides their uid
+  uid: string | null
+  name: string | null
+  region: string | null
+  score: number
+  look?: RowLook | null
+}
+
+// where the viewer's pinned players stand on one board, best first; a pinned player with no listed build there is
+// left out
+export interface BoardPinsResponse {
+  rows: BoardPinRow[]
+}
+
+// what a board's builds are built like, for the list a team/weapon pick and a server/sequence filter leave
+export interface BoardSampleResponse {
+  rulesetId: string
+  resonatorId: string
+  // the builds in that list
+  total: number
+  // up to 240 of them evenly spaced by rank, best first
+  sample: BoardStatSample
+}
+
+// the stats a board sample carries
+export type SampledStat = 'atk' | 'hp' | 'def' | 'energyRegen' | 'critRate' | 'critDmg' | 'attributeBonus' | 'basicAttack' | 'heavyAttack'
+  | 'resonanceSkill' | 'resonanceLiberation'
+
+export interface BoardStatSample {
+  // each sampled build's place on the board, 0 the top, best first
+  at: number[]
+  // the sampled builds' stats in the same order, one list per stat
+  stats: Record<SampledStat, number[]>
+}
+
 // boards index
 
 export interface BoardSummary {
@@ -427,7 +507,7 @@ export interface ProfileListRow {
   region: string | null
   // kept builds across every board
   builds: number
-  // resonators of the uid's newest listed builds, up to three
+  // resonators of the uid's newest listed builds as their cards show them, up to three
   resonators: string[]
   firstSeenAt: number
   lastSeenAt: number
@@ -449,16 +529,22 @@ export interface ProfilesResponse {
 export interface PlayerBuild {
   buildId: string
   resonatorId: string
+  // the resonator the card shows: a rover has its gender form, where the board's id covers both
+  formId: string
   // true while the build is still being scored on this ruleset
   scoring: boolean
-  // the board rank; null when unranked (scoring, or no verified team can score it)
+  // the board rank; null when unranked (scoring, unverified, or no verified team can score it)
   rank: number | null
+  // an unverified build's place on the board if it were verified, once scored; `total` does not count it
+  wouldRank?: number
   // the board's size
   total: number
   // the build's board score; null when it has none on this ruleset
   score: number | null
   damage: number | null
   sequence: number
+  // as BuildDetailResponse.verified
+  verified: boolean
   drawnAt: number
   submittedAt: number
   // the scenario the score comes from; null with the score
@@ -481,12 +567,16 @@ export interface PlayerProfileResponse {
   uid: string | null
   name: string | null
   region: string | null
-  // only the owner opens an anonymous profile; this tells them it shows to no one else
+  // only the owner opens an anonymous profile; for them it is marked as shown to no one else
   anonymous?: boolean
+  // when the uid it was reached by was first seen
+  firstSeenAt?: number
   // every build that stands, ranked or not
   builds: PlayerBuild[]
   // the player's profile document without unapproved images (the owner's own view includes them)
   profile: ProfileDoc | null
+  // the account is an angel's: the profile has the premium look
+  angel?: true
 }
 
 // activity
@@ -494,6 +584,8 @@ export interface PlayerProfileResponse {
 export interface ActivityRow {
   buildId: string
   resonatorId: string
+  // the resonator the card shows: a rover has its gender form, where the board's id covers both
+  formId: string
   uid: string | null
   name: string | null
   region: string | null
@@ -554,6 +646,29 @@ export interface LiveRulesetResponse {
   gameVer: string
   liveAt: number | null
   scenarios: ScenarioSummary[]
+}
+
+// what changed since the page last looked: one small read the leaderboard polls. each value is an opaque version that
+// changes with its source; the page refetches only the reads whose version moved
+
+// a board as it opens, in one read: its first page, its score field, its team and weapon counts and its stat sample,
+// each as its own read returns it (GET /boards/:id/view)
+export interface BoardViewResponse {
+  page: BoardResponse
+  stats: BoardStatsResponse
+  counts: BoardCountsResponse
+  sample: BoardSampleResponse
+}
+
+export interface PulseResponse {
+  // the live ruleset: a new one changes every read
+  live: string
+  // the boards index: any board's summary
+  boards: string
+  // the uploads list and its strip
+  activity: string
+  // the asked board's pages, stats, counts and sample; null when none was asked
+  board: string | null
 }
 
 // reports
@@ -628,7 +743,9 @@ export interface StaffCardResponse {
   cardId: string
   status: 'pending' | 'read' | 'rejected' | 'blocked'
   rejectReason: string | null
-  // when Kuro first drew it
+  // whether Kuro served the image or someone uploaded it
+  source: 'kuro' | 'upload'
+  // when Kuro first drew it, or when it was uploaded
   drawnAt: number
   fetchedAt: number
   // false once retention erased the image
@@ -642,7 +759,31 @@ export interface StaffCardResponse {
   // the newest read in full: its snapshot, and the flags and corrections behind any doubts
   read: CardReadResult | null
   // the build it was asked for by, as stored (staff edits included); null when asked for by card
-  build: { id: string; uid: string; snapshot: BuildSnapshot; removed: boolean } | null
+  build: { id: string; uid: string; snapshot: BuildSnapshot; verified: boolean; removed: boolean } | null
+}
+
+// builds waiting for staff to verify them (GET /admin/builds/unverified), the longest wait first
+export interface StaffUnverifiedResponse {
+  // how many wait; `builds` holds the first 200
+  total: number
+  builds: StaffUnverifiedBuild[]
+}
+
+export interface StaffUnverifiedBuild {
+  buildId: string
+  resonatorId: string
+  // the resonator the card shows (a rover's gender form)
+  formId: string
+  uid: string
+  // the player's name from a verified card, if any
+  name: string | null
+  // null until it is scored
+  score: number | null
+  // as PlayerBuild.wouldRank; null until it is scored
+  wouldRank: number | null
+  // the board's size
+  total: number
+  at: number
 }
 
 // what staff fill in on a build (POST /admin/builds/:id/details): only what scoring maxes, so scores and ownership
@@ -717,8 +858,16 @@ export interface HistoryResponse {
   reports: StaffReport[]
 }
 
+// POST /admin/accounts/:id/roles: give (granted true) or take one role
 export interface RoleRequest {
   role: Role
+  granted: boolean
+}
+
+export interface RoleResponse {
+  id: string
+  roles: Role[]
+  changed: boolean
 }
 
 // social: follows, saves, blocks and notifications; every write requires a signed-in account
@@ -773,7 +922,10 @@ export interface NotificationItem {
   // repeats are grouped: how many since it was last read
   count: number
   buildId: string | null
+  // the build's board
   resonatorId: string | null
+  // the resonator the build's card shows
+  formId: string | null
   actor: PlayerRef | null
   // kind-specific: a sanction's kind and end, a media item's purpose and outcome
   data: unknown
@@ -798,9 +950,15 @@ export interface BlocksResponse {
   players: Array<PlayerRef & { id: string; at: number }>
 }
 
+// builds saved in a browser while signed out, merged into the account at sign-in
+export interface BookmarkImportRequest {
+  builds: Array<{ buildId: string; at: number }>
+}
+
 export interface BookmarksResponse {
   // newest first, while the build is kept
-  builds: Array<{ buildId: string; resonatorId: string; player: PlayerRef; at: number }>
+  // `resonatorId` is the board's, `formId` the resonator the card shows
+  builds: Array<{ buildId: string; resonatorId: string; formId: string; player: PlayerRef; at: number }>
 }
 
 // appeals

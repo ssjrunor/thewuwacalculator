@@ -20,12 +20,15 @@ export type ActionStep = { id: string; type: 'swap'; fromSlot: number; toSlot: n
 //  - `swap`: the seat that takes the field
 //  - `cast`: seat, action name (`#echo` the equipped Echo, `#tuneBreak` the break), hits that landed
 //    (-1: all) and, when only some did, the share of the cast's multiplier they cover;
-//    optional landed event indices and their hit offsets on the reference fight clock
+//    optional landed event indices, hit offsets on the fight clock, and active seats at swap-frame hits
 //  - `state`: owner seat, kit effect name, stacks (0 ends it), target seat (-1 team, -2 enemy)
 //  - `status`: seat, negative status key, stacks
+//  - `infliction`: source seat, status key, applied stacks, optional source action
 //  - `tick`: seat, negative status key, optional hit-local stack count
 //  - `heal`/`shield`: the seat that heals or shields; optionally whether it
-//    follows queued hits at this frame (0/1) and its originating action name
+//    follows queued hits at this frame (0/1), its originating action, and an
+//    explicit self-heal marker where required by gear
+//  - `hpCost`: paying seat, after-hit marker (0/1), and percent of Max HP paid
 //  - `control`: calculator path, value
 //  - `hitControl`: actor seat, cast name, damage-event ordinal, control owner
 //    seat, editor control path, JSON value; scoped to that hit's features
@@ -39,14 +42,19 @@ export type TimelineEvent =
   | [number, 'cast', number, string, number, number | null, number[]]
   | [number, 'cast', number, string, number, number | null, number[], number[]]
   | [number, 'cast', number, string, number, number | null, number[], number[], number]
+  | [number, 'cast', number, string, number, number | null, number[], number[], null, (number | null)[]]
   | [number, 'state', number, string, number, number]
   | [number, 'status', number, string, number]
+  | [number, 'infliction', number, string, number]
+  | [number, 'infliction', number, string, number, string]
   | [number, 'tick', number, string]
   | [number, 'tick', number, string, number]
   | [number, 'heal' | 'shield', number]
   | [number, 'heal' | 'shield', number, number]
   | [number, 'heal' | 'shield', number, number, string]
-  | [number, 'control', string, number]
+  | [number, 'heal', number, number, string, 'self']
+  | [number, 'hpCost', number, number, number]
+  | [number, 'control', string, number | boolean]
   | [number, 'consume', number, string, number, string]
   | [number, 'hitControl', number, string, number, number, string, string]
   | [number, 'hitInfliction', number, string, number, number, string, number]
@@ -63,6 +71,13 @@ export interface PackedTimeline {
   events: number[][]
 }
 
+// a packed hitControl event can store a block index after its actor and cast. blocks list row indices in observation
+// order. rows store owner, path and JSON value indices, followed by the exact hit ordinals they apply to
+export interface PackedHitControls {
+  blocks: number[][]
+  rows: number[][]
+}
+
 // the reference solve for each context seat and sequence (`<seat>:<sequence>`; a string
 // names another key with the same timeline). `owns` maps each resonator to effects
 // whose state comes from the timeline; kit rules evaluate other effects
@@ -70,6 +85,9 @@ export interface ActionTimelines {
   owns: Record<string, string[]>
   names: string[]
   runs: Record<string, PackedTimeline | string>
+  hitControls?: PackedHitControls
+  packedCasts?: true
+  chunks?: number[][][]
 }
 
 export interface ActionPlan {

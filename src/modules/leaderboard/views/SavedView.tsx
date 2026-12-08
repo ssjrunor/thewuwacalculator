@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: the viewer's saved builds, newest first.
+  description: the viewer's saved builds, newest first: the account's, or this browser's while signed out.
 */
 
 import { useQueries, useQuery } from '@tanstack/react-query'
@@ -10,19 +10,21 @@ import { queryClient } from '@/shared/lib/queryClient'
 import { lbApi } from '../api/client'
 import { lbKeys, lbq } from '../api/queries'
 import { errorText } from '../model/cardTrack'
-import { grp, monthDay, resFace, resName, score1, scoreInk, wpnOf } from '../model/format'
+import { grp, initialOf, monthDay, resFace, resName, score1, scoreInk, wpnOf } from '../model/format'
 import { useScope } from '../state/ctx'
-import { boardPath } from '../model/listed'
+import { boardPath, formOf } from '../model/listed'
 import { playerName } from '../model/players'
+import { dropLocalSave, useLocalSaves } from '../model/saves'
 
 type Saved = BookmarksResponse['builds'][number]
 // scores are read for the first rows only; the rest open to show theirs
 const SCORED = 40
 
-export function SavedView() {
+export function SavedView({ local = false }: { local?: boolean }) {
   const { go, playerTo, toast } = useScope()
-  const saved = useQuery(lbq.bookmarks())
-  const list = saved.data?.builds ?? null
+  const saved = useQuery({ ...lbq.bookmarks(), enabled: !local })
+  const here = useLocalSaves()
+  const list = local ? here : saved.data?.builds ?? null
   const error = saved.error
   // each of the first rows' scores loads separately from the build's own key
   const details = useQueries({ queries: (list ?? []).slice(0, SCORED).map((b) => lbq.build(b.buildId)) })
@@ -33,6 +35,7 @@ export function SavedView() {
 
   // the row is removed at once; a refused unsave restores it
   const drop = (b: Saved) => {
+    if (local) { dropLocalSave(b.buildId); return }
     const edit = (change: (builds: Saved[]) => Saved[]) =>
       queryClient.setQueryData<BookmarksResponse>(lbKeys.bookmarks(), (r) => r ? { ...r, builds: change(r.builds) } : r)
     edit((builds) => builds.filter((x) => x.buildId !== b.buildId))
@@ -40,11 +43,12 @@ export function SavedView() {
   }
 
   if (error && !list) return <div className="empty">{errorText(error)}</div>
-  if (!list) return <div className="empty">loading your saved builds... :P</div>
-  if (!list.length) return <div className="empty">nothing saved yet! open someone's build and hit Save to keep it here :P</div>
+  if (!list) return <div className="empty">loading...</div>
+  if (!list.length) return <div className="empty">nothing saved yet</div>
 
   return (
     <div className="svv">
+      {local ? <p className="svv-here">these live in this browser only</p> : null}
       <div className="svv-hd"><span>Player</span><span>Resonator</span><span>Weapon</span><span>Saved</span><span>Score</span><span /></div>
       {list.map((b) => {
         const d = detail[b.buildId]
@@ -54,8 +58,8 @@ export function SavedView() {
           <div key={b.buildId} className="svv-r" role="button" tabIndex={0}
             onClick={() => go(target(b))}
             onKeyDown={(event) => { if (event.key === 'Enter') go(target(b)) }}>
-            <span className="svv-pl"><span className="mono">{(b.player.anonymous ? '?' : b.player.name ?? '?')[0]?.toUpperCase()}</span>{playerName(b.player)}</span>
-            <span className="svv-res"><img src={resFace(b.resonatorId)} alt="" />{resName(b.resonatorId)}
+            <span className="svv-pl"><span className="mono">{initialOf(b.player.anonymous ? null : b.player.name)}</span>{playerName(b.player)}</span>
+            <span className="svv-res"><img src={resFace(formOf(b))} alt="" />{resName(b.resonatorId)}
               {d?.best?.rank != null ? <small>#{grp(d.best.rank)}{d.best.total ? `/${grp(d.best.total)}` : ''}</small> : null}</span>
             <span className="svv-w">{w?.icon ? <img src={w.icon} alt="" title={w.name} /> : null}</span>
             <span className="svv-at">{monthDay(b.at)}</span>

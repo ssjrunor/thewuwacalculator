@@ -7,7 +7,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSP
 import { useLocation } from 'react-router-dom'
 import type { CellDetailResponse, TeamBuff } from '@/domain/leaderboard/api'
 import type { EchoInstance } from '@/domain/entities/runtime'
-import { canonicalResonatorId } from '@/domain/rotationActions/identities'
+import { sharedResonatorId } from '@/domain/leaderboard/identity'
 import { getEchoById } from '@/data/catalog/echoCatalogService'
 import { getSntSetClr, getSntSetIco, getSntSetNam } from '@/data/gameData/catalog/sonataSets'
 import { getEchoSetDe } from '@/data/gameData/echoSets/effects'
@@ -16,8 +16,11 @@ import { leaderboardWeaponRank } from '@/engine/leaderboard/weaponRank'
 import { fmtWpnStatDs, resPssvPrms, weaponStatsAt, WPNSTATLBLS } from '@/modules/simulation/features/weapons/lib/weapon'
 import { getRarityColor } from '@/modules/simulation/model/display'
 import { RichDscr } from '@/modules/simulation/ui/RichDescription'
+import { remPx, matesOf } from '../../model/listed'
 import { cmp, grp, resColor, resFace, resName, wpnOf } from '../../model/format'
-import { loadCellDetail } from '../../api/queries'
+import { lbq, loadCellDetail } from '../../api/queries'
+import { queryClient } from '@/shared/lib/queryClient'
+import { addHoverSurface } from '../../hover/intent'
 import { truncTo } from '@/shared/lib/number'
 
 type Kind = 'mate' | 'wpn' | 'set'
@@ -39,7 +42,7 @@ export const khSet = (id: number, pieces: number) => ({ 'data-kh': 'set', 'data-
 // attributes of the kit's cell: the build and scenario its teammates are read from
 export const khCell = (buildId: string, scenarioId: string, scored: string, members: string[]) => ({
   'data-kh-build': buildId, 'data-kh-scn': scenarioId,
-  'data-kh-team': [scored, ...members.filter((id) => id !== scored)].join(','),
+  'data-kh-team': [sharedResonatorId(scored), ...matesOf(members, scored)].join(','),
 })
 
 function subjectOf(img: HTMLElement): Subject | null {
@@ -53,10 +56,14 @@ function subjectOf(img: HTMLElement): Subject | null {
     pieces: Number(d.khPc ?? 0), res: res || resColor(cell?.khTeam?.split(',')[0] ?? '') }
 }
 
-// settled cells, which render previously seen teammates at once
-const settled = new Map<string, CellDetailResponse>()
-const failed = new Set<string>()
-const same = (a: string, b: string) => canonicalResonatorId(a) === canonicalResonatorId(b)
+// a teammate's cell from the query cache (lbq.cell), which renders a teammate seen before at once, and the cache
+// drops cells no longer read
+const cellOf = (s: Subject): CellDetailResponse | null => queryClient.getQueryData<CellDetailResponse>(lbq.cell(s.build, s.scenario).queryKey) ?? null
+const cellFailed = (s: Subject) => {
+  const state = queryClient.getQueryState(lbq.cell(s.build, s.scenario).queryKey)
+  return state?.status === 'error' && state.fetchStatus === 'idle'
+}
+const same = (a: string, b: string) => sharedResonatorId(a) === sharedResonatorId(b)
 
 const BOX = 46, R = 20.5, SW = 1.9
 const C = 2 * Math.PI * R
@@ -76,10 +83,7 @@ function Ring({ arcs, className }: { arcs: Arc[]; className?: string }) {
   )
 }
 
-// pips around the ring, lit up to n in the subject's colour (a set's own, a weapon's rarity) mixed toward the text
-// ink for legible white sets and gold on light themes; GAP is the clear space between round caps
 const GAP = 2.6
-// white sets (Moonlit Clouds and similar) mix to the unlit grey on light themes, so they use text ink
 const paper = (hex: string) => /^#[0-9a-f]{6}$/i.test(hex) && [1, 3, 5].every((at) => parseInt(hex.slice(at, at + 2), 16) > 0xe0)
 function pips(count: number, lit: number, colour: string | null | undefined): Arc[] {
   const on = colour && !paper(colour) ? `color-mix(in srgb, ${colour} var(--figmix), var(--text))` : 'var(--text)'
@@ -92,8 +96,6 @@ function pips(count: number, lit: number, colour: string | null | undefined): Ar
 
 type Split = Array<{ id: string; damage: number; share: number; ink: string }>
 
-// each member in their attribute colour; a second member of the same attribute gets a lighter shade and a third a
-// darker one
 const SHADE = ['', 'color-mix(in srgb, {c} 55%, white)', 'color-mix(in srgb, {c} 60%, black)']
 function inksOf(team: readonly string[]): string[] {
   const seen = new Map<string, number>()
@@ -144,16 +146,16 @@ function buffIcon(b: TeamBuff): { src: string | null; face: boolean } {
   if (b.source.type === 'weapon') return { src: wpnOf(b.source.id)?.icon ?? null, face: false }
   if (b.source.type === 'echoSet') return { src: getSntSetIco(Number(b.source.id)), face: false }
   if (b.source.type === 'echo') return { src: getEchoById(b.source.id)?.icon ?? null, face: false }
-  return { src: resFace(b.from), face: true }
+  return { src: resFace(sharedResonatorId(b.from)), face: true }
 }
 const buffName = (b: TeamBuff) => b.source.type === 'weapon' ? wpnOf(b.source.id)?.name ?? b.name : b.name
 
 function MateBody({ s, cell, failed }: { s: Subject; cell: CellDetailResponse | null; failed: boolean }) {
-  if (failed) return <p className="kh-note">This run did not load.</p>
-  if (!cell) return <p className="kh-note">Reading the run</p>
+  if (failed) return <p className="kh-note">this run didn't load (._.)</p>
+  if (!cell) return <p className="kh-note">reading the run...</p>
   const team = cell.contribution?.team
   const split = splitOf(s, cell)
-  if (!team || !split) return <p className="kh-note">to be calculated...</p>
+  if (!team || !split) return <p className="kh-note">still crunching the numbers...</p>
   const buffs = team.buffs.filter((b) => same(b.from, s.id))
   return (
     <>
@@ -192,7 +194,7 @@ function MateBody({ s, cell, failed }: { s: Subject; cell: CellDetailResponse | 
               </li>
             )
           })}</ul>
-        ) : <p className="kh-note">oh, they don't offer anything useful to {resName(s.team[0])}'s damage.</p>}
+        ) : <p className="kh-note">adds nothing to {resName(s.team[0])}'s damage, sadly</p>}
       </section>
     </>
   )
@@ -247,15 +249,14 @@ function SetBody({ id, pieces }: { id: number; pieces: number }) {
 
 interface Face { src: string | null; sq: boolean; arcs: Arc[]; name: string; seq: number | null; cap: ReactNode; body: ReactNode }
 function faceOf(s: Subject): Face {
-  const key = `${s.build}|${s.scenario}`
   if (s.kind === 'mate') {
-    const cell = settled.get(key) ?? null
+    const cell = cellOf(s)
     const split = splitOf(s, cell)
     const mine = split?.find((m) => same(m.id, s.id))
     return { src: resFace(s.id), sq: false, name: resName(s.id), arcs: mateArcs(split),
       seq: cell?.input?.members.find((m) => same(m.resonatorId, s.id))?.sequence ?? null,
       cap: mine ? <><b>{pct(mine.share)}</b> of team damage</> : null,
-      body: <MateBody s={s} cell={cell} failed={failed.has(key)} /> }
+      body: <MateBody s={s} cell={cell} failed={!cell && cellFailed(s)} /> }
   }
   if (s.kind === 'wpn') {
     const weapon = wpnOf(s.id)
@@ -292,13 +293,14 @@ type Pt = { x: number; y: number; cl: number }
 // a fresh open waits for the pointer to settle, and leaving an icon leaves the medallion open briefly for the next
 // one. the spring retains its velocity when the target moves
 const NEAR = 7, SETTLE = 70, GRACE = 200, SWAP = 320
+// how long the pointer rests on a kit icon before a closed card opens (a teammate's card reads the service)
+const KIT_DELAY_MS = 130
 const SPRING = { k: 300, d: 30 }
-const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
 
 export function KitHoverLayer() {
   const ref = useRef<HTMLDivElement | null>(null)
   const [view, setView] = useState<View | null>(null)
-  // cells are stored in settled and failed; a finished request bumps this to reread them
+  // a teammate's cell or a weapon's passive that finished loading bumps this to read the cache again
   const [, landed] = useState(0)
   const live = useRef({
     // the icon under the medallion (hidden while covered), and the icon a slide is leaving (shown once cleared)
@@ -432,13 +434,10 @@ export function KitHoverLayer() {
       return () => { on = false }
     }
     if (cur?.kind !== 'mate') return
-    const key = `${cur.build}|${cur.scenario}`
-    if (settled.has(key)) return
-    failed.delete(key)
+    if (cellOf(cur)) return
     let on = true
-    loadCellDetail(cur.build, cur.scenario).then(
-      (value) => { settled.set(key, value); if (on) landed((n) => n + 1) },
-      () => { failed.add(key); if (on) landed((n) => n + 1) })
+    const reread = () => { if (on) landed((n) => n + 1) }
+    loadCellDetail(cur.build, cur.scenario).then(reread, reread)
     return () => { on = false }
   }, [cur])
 
@@ -460,11 +459,9 @@ export function KitHoverLayer() {
 
   useEffect(() => {
     const l = live.current
-    const iconOf = (e: Event) => (e.target as Element | null)?.closest?.('.lbs [data-kh]') as HTMLElement | null
     const target = (icon: HTMLElement) => {
       const r = icon.getBoundingClientRect()
       l.x = r.left + r.width / 2; l.y = r.top + r.height / 2; l.w = r.width
-      // the medallion image is 69% of its 4.6rem box and starts at the icon's width
       ref.current?.style.setProperty('--from', String(r.width / (4.6 * 0.69 * remPx())))
     }
     const open = (icon: HTMLElement, s: Subject) => {
@@ -500,38 +497,34 @@ export function KitHoverLayer() {
           glide(icon, s)
           return
         }
+        // an icon farther off waits for the pointer to settle before the open card moves there
+        window.clearTimeout(l.wait)
+        l.wait = window.setTimeout(() => { if (l.hovered === icon) open(icon, s) }, SETTLE)
+        return
       }
+      // a closed card: the pointer reader (hover/intent.ts) already waited for the pointer to rest
       window.clearTimeout(l.wait)
-      l.wait = window.setTimeout(() => { if (l.hovered === icon) open(icon, s) }, SETTLE)
+      open(icon, s)
     }
-    const over = (e: PointerEvent) => {
-      const icon = iconOf(e)
-      if (!icon || e.pointerType === 'touch') return
-      // passives start loading while the pointer settles
-      if (icon.dataset.kh === 'wpn') loadWpnPssvs().catch(() => {})
-      l.hovered = icon
-      show(icon)
-    }
-    const out = (e: PointerEvent) => {
-      const icon = iconOf(e)
-      if (!icon || icon.contains(e.relatedTarget as Node | null)) return
-      l.hovered = null
-      window.clearTimeout(l.wait); window.clearTimeout(l.shut)
-      l.shut = window.setTimeout(() => hide(true), GRACE)
-    }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') hide() }
-    const shut = () => hide()
-    document.addEventListener('pointerover', over)
-    document.addEventListener('pointerout', out)
-    document.addEventListener('pointerdown', shut)
-    document.addEventListener('scroll', shut, { capture: true, passive: true })
-    document.addEventListener('keydown', key)
+    const removeSurface = addHoverSurface({
+      selector: '[data-kh]',
+      delay: KIT_DELAY_MS,
+      isOpen: () => Boolean(ref.current?.classList.contains('on')),
+      open: (icon) => {
+        // a weapon's passive text loads with its first card
+        if (icon.dataset.kh === 'wpn') loadWpnPssvs().catch(() => {})
+        l.hovered = icon
+        show(icon)
+      },
+      leave: () => {
+        l.hovered = null
+        window.clearTimeout(l.wait); window.clearTimeout(l.shut)
+        l.shut = window.setTimeout(() => hide(true), GRACE)
+      },
+      close: () => hide(),
+    })
     return () => {
-      document.removeEventListener('pointerover', over)
-      document.removeEventListener('pointerout', out)
-      document.removeEventListener('pointerdown', shut)
-      document.removeEventListener('scroll', shut, { capture: true })
-      document.removeEventListener('keydown', key)
+      removeSurface()
       hide()
     }
   }, [])
@@ -543,7 +536,7 @@ export function KitHoverLayer() {
   const was = view?.prev ? faceOf(view.prev.s) : null
   const pics = now ? [...(was?.src && was.src !== now.src ? [{ ...was, out: true }] : []), { ...now, out: false }] : []
   const ring = now ? ringKey(now.arcs) : '', ringWas = was ? ringKey(was.arcs) : ring
-  // the new picture fades in over the old only when it differs (the same weapon a row down is one img)
+  // the new picture replaces the old only when it differs (the same weapon a row down is one img)
   const fresh = Boolean(was), newPic = fresh && was!.src !== now?.src
   return (
     <div ref={ref} className="kh" aria-hidden="true" style={view ? { '--res': view.cur.s.res } as CSSProperties : undefined}>

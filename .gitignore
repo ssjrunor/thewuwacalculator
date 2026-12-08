@@ -21,6 +21,7 @@ prod-app.json
 
 /riley
 /ref
+/art/
 
 /dev-app-state-test.json
 /*.wwcalc
@@ -39,3 +40,8 @@ prod-app.json
 *.tsbuildinfo
 
 services/leaderboard/wrangler.scorer.dev.jsonc
+
+/reports
+/research_notes
+/public/__seed-rotslice.json
+/src/engine/rotationGen/__tests__/partialScoring.test.ts

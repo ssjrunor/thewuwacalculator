@@ -45,7 +45,7 @@ export interface InterpreterEnvironment {
   gear: GearLibrary
   echoCatalog: RuntimeRecord[]
   echoSources: RuntimeRecord[]
-  weaponSources: RuntimeRecord[]
+  weaponIds: ReadonlySet<string>
   sonataDefinitions: RuntimeRecord[]
   enemySources: RuntimeRecord[]
 }

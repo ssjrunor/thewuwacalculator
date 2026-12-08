@@ -3,7 +3,7 @@
   description: the showcase card of a board build, in the owner's look for its resonator.
 */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { DEF_SHOWCASE_CARD_STYLE, DEF_SHOWCASE_HIDE, type ShowcaseCardHidden, type ShowcaseCardStyle } from '@/domain/entities/preferences'
 import { mediaRefId, type CardDoc } from '@/domain/leaderboard/documents'
 import { BuildRail } from '@/modules/simulation/workspace/BuildRail'
@@ -29,7 +29,7 @@ export const lookStyle = (look: CardDoc | null | undefined): ShowcaseCardStyle =
 export const lookHidden = (look: CardDoc | null | undefined): ShowcaseCardHidden =>
   look ? { ...DEF_SHOWCASE_HIDE, ...look.hidden } : DEFAULT_HIDDEN
 
-export function LbCard({ build, score, damage, holder, look, onSurface }: {
+export function LbCard({ build, score, damage, holder, look, onSurface, cardRef: outerRef }: {
   build: CardBuild
   score: number | null
   damage: number | null
@@ -39,8 +39,12 @@ export function LbCard({ build, score, damage, holder, look, onSurface }: {
   look?: CardDoc | null
   // the card's surface colour as drawn: the look's, or sampled from the portrait
   onSurface?: (color: string) => void
+  // the drawn card element, for capturing it as an image
+  cardRef?: MutableRefObject<HTMLElement | null>
 }) {
   const cardRef = useRef<HTMLElement | null>(null)
+  // hand the drawn card to the caller after each render
+  useLayoutEffect(() => { if (outerRef) outerRef.current = cardRef.current })
   const resId = build.runtime.id
   const style = useMemo(() => lookStyle(look), [look])
   const hidden = useMemo(() => lookHidden(look), [look])

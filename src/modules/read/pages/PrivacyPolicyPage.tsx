@@ -38,7 +38,7 @@ export function PrvcPlcyPage() {
 
           <div className="tile-prose">
             <p>
-              The Wuthering Waves Calculator is a fan-made tool designed to help users simulate and plan
+              thewuwacalculator is a fan-made tool designed to help users simulate and plan
               character builds. We value your privacy and aim to collect the minimum amount of personal
               information necessary to provide our services.
             </p>

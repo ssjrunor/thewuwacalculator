@@ -27,7 +27,7 @@ interface CompPathRef {
   from: EvalScpRoot
   parts: string[]
   runtimePath: string
-  // tracks runtime-root paths for dependency metadata without reparsing.
+  // tracks runtime-root paths for dependency metadata without reparsing
   usesRtPath: boolean
 }
 
@@ -40,6 +40,7 @@ const FORM_TABLE = 3
 const FORM_ADD = 4
 const FORM_MUL = 5
 const FORM_CLAMP = 6
+const FORM_FLOOR = 7
 
 const COND_ALWAYS = 1
 const COND_NOT = 2
@@ -63,7 +64,7 @@ interface CompiledFormProgram {
   readonly y: Float64Array
   readonly paths: readonly CompPathRef[]
   readonly tables: readonly number[][]
-  /** re-entrant scratch lanes; ordinary execution uses only lane zero. */
+  // re-entrant scratch lanes; ordinary execution uses only lane zero
   readonly stacks: Float64Array[]
   activeDepth: number
 }
@@ -243,7 +244,7 @@ function readBjctPath(root: unknown, parts: readonly string[]): unknown {
 }
 
 // read a value from a compiled scoped path
-// runtime-backed roots use the dedicated path helper shared by simulation.
+// runtime-backed roots use the dedicated path helper shared by simulation
 function readCompPath(scope: EffectScope, compiled: CompPathRef): unknown {
   const root = resolveRoot(scope, compiled.from)
 
@@ -359,6 +360,10 @@ function compileFormProgram(formula: FormExpr): CompiledFormProgram {
     }
 
     visit(expression.value)
+    if (expression.type === 'floor') {
+      emit(FORM_FLOOR)
+      return
+    }
     emit(
       FORM_CLAMP,
       0,
@@ -438,6 +443,10 @@ function executeFormProgram(program: CompiledFormProgram, scope: EffectScope): n
         continue
       }
 
+      if (opcode === FORM_FLOOR) {
+        stack[stackSize - 1] = Math.floor(stack[stackSize - 1]!)
+        continue
+      }
       if (opcode === FORM_CLAMP) {
         const index = stackSize - 1
         const min = x[instruction]
@@ -502,8 +511,8 @@ function compileConditionProgram(condition: CondExpr): CompiledConditionProgram 
 
     if (entry.type === 'and' || entry.type === 'or') {
       const indexes = entry.values.map(visit)
-      // compile children before recording this range: nested child lists must
-      // not become interleaved with this parent's contiguous references.
+      // compile children before recording this range, so nested child lists stay apart from this parent's contiguous
+      // references
       childStarts[nodeIndex] = children.length
       children.push(...indexes)
       childCounts[nodeIndex] = indexes.length

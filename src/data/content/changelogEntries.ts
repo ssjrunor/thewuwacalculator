@@ -51,7 +51,7 @@ export interface WnEntry {
 }
 
 export interface ChngRcrd {
-  /** stable id for the latest notice and published entries. */
+  // stable id for the latest notice and published entries
   id?: string
   date: string
   shortDesc?: string
@@ -78,7 +78,7 @@ export const curChngEnts: ChngRcrd[] = [
       {
         type: 'paragraph',
         content: `
-          The <strong>New Wuwa Calculator</strong> is available. I rebuilt the app to make future changes easier.
+          The new <strong>thewuwacalculator</strong> is available. I rebuilt the app to make future changes easier.
         `,
       },
       {

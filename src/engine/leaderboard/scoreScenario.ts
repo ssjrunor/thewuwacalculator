@@ -52,9 +52,12 @@ export interface ExecutionGroup {
   random: () => number
 }
 
+// how much of a score is computed at once (ExecutionRequest.detail)
+export type ScoreDetail = 'full' | 'lean' | 'score'
+
 // what the executor is handed: the scenario with its generated program
 export interface ExecutionRequest {
-  // partial programs search anchors on their supported mechanics; full programs use the frozen full-model anchors
+  // optional mechanics omitted when building or translating the scoring input
   omissions?: Array<{ code: string; [key: string]: unknown }>
   def: ScenarioDef
   input: ScenarioInput
@@ -62,8 +65,9 @@ export interface ExecutionRequest {
   // absent when the build is scored alone
   group?: ExecutionGroup
   // 'lean' allows an executor to skip breakdown-only work (the run's contribution, contribution.team and peaks) when
-  // it can compute the scored seat's DPR without them; full when absent
-  detail?: 'full' | 'lean'
+  // it can compute the scored seat's DPR without them; 'score' allows it to skip the DPR too, for a cell whose DPR a
+  // fill brings; full when absent
+  detail?: ScoreDetail
 }
 
 export type ExecutionResult =
@@ -102,10 +106,14 @@ export const pendingRotationExecutor: RotationExecutor = async () =>
 // generates a team's program on a scenario; the rotation generator unless a caller substitutes one
 export type RotationGenerator = (plan: ActionPlan, scenario: CombatScenario) => Promise<InterpretationResult>
 
-// the stored, content-addressed rotation behind a score (LB_DATA rotations/<sha256>.json)
+// how programs are hashed. 1 put the scenario id, and so its ruleset's, in the document: such a hash compares with no
+// other ruleset's
+export const PROGRAM_HASH_V = 2
+
+// the rotation behind a score, as it is hashed: nothing in it names a ruleset, so a program that did not change
+// hashes alike on every ruleset
 export interface ProgramDocument {
-  v: 1
-  scenarioId: string
+  v: typeof PROGRAM_HASH_V
   teamId: string
   initialOnFieldMemberId: string
   members: Array<{ id: string; resonatorId: string }>
@@ -123,6 +131,8 @@ export interface ScenarioScore {
   program: ProgramDocument | null
   programText: string | null
   programSha256: string | null
+  // how programSha256 was hashed (PROGRAM_HASH_V), from the code that hashed it; absent on a row without one
+  programV?: number
   // the scored seat's build stats; null when the scenario input could not be built
   stats: BuildStats | null
   input: ScenarioInput | null
@@ -167,13 +177,19 @@ export interface ScenarioScoringContext {
   // defaults to interpretTeamActions on `interpreter`
   generate?: RotationGenerator
   plans: Readonly<Record<string, ActionPlan>>
+  // reads a team's plan on request (a ruleset's plans, OpenedRuleset.plan); `plans` answers when it is absent
+  loadPlan?: (teamId: string) => Promise<ActionPlan | undefined>
   teammates: ReadonlyMap<string, ResolvedTeammate>
   deps: ScenarioInputDeps
   refsFor(scenarioId: string, sequence: number): ScenarioRefs | null
   execute: RotationExecutor
-  // where programs are found and kept (rotationStore.ts withStoredRotations); without it every build generates
+  // where programs are found and stored (rotationStore.ts withStoredRotations); without it every build generates
   programs?: ProgramShelf
 }
+
+// a team's plan from the context: its loader when it has one, else its plans
+const planOf = (context: ScenarioScoringContext, teamId: string): Promise<ActionPlan | undefined> =>
+  context.loadPlan ? context.loadPlan(teamId) : Promise.resolve(context.plans[teamId])
 
 // how a group checks the programs it reuses
 export interface GroupScoringOptions {
@@ -190,7 +206,7 @@ export interface GroupScoringOptions {
   compileMin?: number
   // detail level of each build's score (ExecutionRequest.detail): one for the group or one per snapshot; full when
   // unset
-  detail?: 'full' | 'lean' | ReadonlyArray<'full' | 'lean'>
+  detail?: ScoreDetail | ReadonlyArray<ScoreDetail>
 }
 
 // a group's cached result per program key: the program, or the generator's refusal
@@ -220,9 +236,9 @@ export async function scoreScenarioGroup(snapshots: readonly BuildSnapshot[], de
   const scores: ScenarioScore[] = []
   // a ruleset parses its plans on each read (rulesetReader.ts): the group reads its scenario's once, and every build
   // keys, rebases and generates on that one (read-only) object
-  const plan = context.plans[def.teamId]
+  const plan = await planOf(context, def.teamId)
   // (spreading plans would read and parse every one; the others stay behind the ruleset's getters)
-  const planned: ScenarioScoringContext = plan ? { ...context,
+  const planned: ScenarioScoringContext = plan ? { ...context, loadPlan: undefined,
     plans: Object.create(context.plans, { [def.teamId]: { value: plan, enumerable: true } }) as Record<string, ActionPlan> } : context
   let at = 0
   const worn = new Map<string, readonly [string, number]>()
@@ -245,17 +261,28 @@ export async function scoreScenarioGroup(snapshots: readonly BuildSnapshot[], de
   return scores
 }
 
+// a scenario's units with the scored seat wearing nothing, which a stored program's key reads (rotationStore.ts keyOf
+// adds the seat's gear as the key includes it); one list per scenario and teammate set
+const scenarioKeyReads = new WeakMap<ScenarioDef, { teammates: ScenarioScoringContext['teammates']; reads: string[] }>()
+function keyReads(def: ScenarioDef, context: ScenarioScoringContext): string[] {
+  const known = scenarioKeyReads.get(def)
+  if (known?.teammates === context.teammates) return known.reads
+  const reads = scenarioReads(def, context.teammates, context.deps, [])
+  scenarioKeyReads.set(def, { teammates: context.teammates, reads })
+  return reads
+}
+
 // the program text compared between a reused program and the build's own
 const programIdentity = (result: Extract<InterpretationResult, { status: 'interpreted' }>) =>
   canonicalJson({ opener: result.scenario.initialOnFieldMemberId, program: result.scenario.program.program })
 
-// the build's interpretation: the group's or the store's program for its key when there is one, else generated
-// (and kept under the key when it may be shared)
+// the build's interpretation: the group's or the store's program for its key when there is one, else generated (and
+// stored under the key when it may be shared)
 async function programFor(plan: ActionPlan, scenario: CombatScenario, context: ScenarioScoringContext,
-  remembered: Map<string, Remembered>, options: GroupScoringOptions): Promise<{ result: InterpretationResult; source: 'generated' | 'stored' | 'shared'; mismatch?: boolean }> {
+  remembered: Map<string, Remembered>, options: GroupScoringOptions, reads: readonly string[]): Promise<{ result: InterpretationResult; source: 'generated' | 'stored' | 'shared'; mismatch?: boolean }> {
   const generate = context.generate ?? ((teamPlan, teamScenario) => interpretTeamActions(context.interpreter, teamPlan, teamScenario, { allowPartial: true }))
   const shelf = context.programs
-  const key = shelf ? await shelf.keyOf(plan, scenario, true) : null
+  const key = shelf ? await shelf.keyOf(plan, scenario, true, reads) : null
   let reused: { program: InterpretedProgram; source: 'stored' | 'shared' } | null = null
   if (key) {
     const known = remembered.get(key)
@@ -271,7 +298,7 @@ async function programFor(plan: ActionPlan, scenario: CombatScenario, context: S
   }
   // a program that read build stats is specific to its build: generate it (or find it under the build's own key)
   if (reused?.program.diagnostics.readsBuildStats) {
-    const own = await shelf!.keyOf(plan, scenario, false)
+    const own = await shelf!.keyOf(plan, scenario, false, reads)
     const stored = own ? await shelf!.get(own) : null
     if (stored) return { result: rebaseInterpretation(stored, plan, scenario, { shared: true }), source: 'stored' }
     const result = await generate(plan, scenario)
@@ -284,7 +311,7 @@ async function programFor(plan: ActionPlan, scenario: CombatScenario, context: S
       const own = await generate(plan, scenario)
       if (own.status !== 'interpreted' || programIdentity(own) !== programIdentity(result)) {
         // the key missed something this scenario's generator reads, so every later build generates its own, here and
-        // through the store; builds that used the shared program earlier keep their scores
+        // through the store; builds that used the shared program earlier retain their scores
         const unshared = { ...reused.program, diagnostics: { ...reused.program.diagnostics, readsBuildStats: true } }
         remembered.set(key!, { program: unshared })
         await shelf!.put(key!, unshared)
@@ -306,10 +333,9 @@ async function programFor(plan: ActionPlan, scenario: CombatScenario, context: S
 }
 
 // the generator's output for evaluation as a score records it: the opener, the seats in order and the program
-function programDocumentOf(def: ScenarioDef, scenario: CombatScenario, omissions?: Array<Record<string, unknown>>): ProgramDocument {
+export function programDocumentOf(def: ScenarioDef, scenario: CombatScenario, omissions?: Array<Record<string, unknown>>): ProgramDocument {
   return {
-    v: 1,
-    scenarioId: def.id,
+    v: PROGRAM_HASH_V,
     teamId: def.teamId,
     initialOnFieldMemberId: scenario.initialOnFieldMemberId,
     members: scenario.team.members.map((member) => ({ id: member.id, resonatorId: member.resonatorId })),
@@ -326,10 +352,10 @@ export async function scenarioProgramSha(snapshot: BuildSnapshot, def: ScenarioD
   memo: ProgramMemo = new Map()): Promise<string | null> {
   if (!hasScoringData(def)) return null
   const built = buildScenarioInput(snapshot, def, context.teammates, context.deps, { allowPartial: true })
-  const plan = context.plans[def.teamId]
   if (!built.ok) return null
+  const plan = await planOf(context, def.teamId)
   await ensureResonatorData(scenarioResonatorIds(built.input))
-  const made = plan ? await programFor(plan, createScenario(built.input), context, memo, {})
+  const made = plan ? await programFor(plan, createScenario(built.input), context, memo, {}, keyReads(def, context))
     : { result: await catalogRotationFallback(context.interpreter, createScenario(built.input), { code: 'missing-action-plan', teamId: def.teamId }) }
   return made.result.status === 'interpreted' ? (await programDocumentText(programDocumentOf(def, made.result.scenario,
     [...built.input.omissions ?? [], ...made.result.diagnostics.omissions ?? []]))).sha : null
@@ -355,7 +381,7 @@ async function programDocumentText(document: ProgramDocument): Promise<{ text: s
 
 async function scoreTimed(snapshot: BuildSnapshot, def: ScenarioDef, context: ScenarioScoringContext,
   lap: (stage: string) => void, timing: ScoreTiming, remembered: Map<string, Remembered>, options: GroupScoringOptions,
-  group: ExecutionGroup | undefined, detail: 'full' | 'lean'): Promise<ScenarioScore> {
+  group: ExecutionGroup | undefined, detail: ScoreDetail): Promise<ScenarioScore> {
   if (!hasScoringData(def)) return row(def, 'unsupported', 'insufficient_data', { case: `${def.resonatorId}:${def.teamId}:${def.weapon.id}` })
   try {
     const built = buildScenarioInput(snapshot, def, context.teammates, context.deps, { allowPartial: true })
@@ -370,7 +396,7 @@ async function scoreTimed(snapshot: BuildSnapshot, def: ScenarioDef, context: Sc
     const plan = context.plans[def.teamId]
     lap('input')
 
-    const made = plan ? await programFor(plan, created, context, remembered, options)
+    const made = plan ? await programFor(plan, created, context, remembered, options, keyReads(def, context))
       : { result: await catalogRotationFallback(context.interpreter, created, { code: 'missing-action-plan', teamId: def.teamId }), source: 'generated' as const, mismatch: false }
     const interpreted = made.result
     lap(made.source === 'generated' ? 'generate' : 'rebase')
@@ -384,11 +410,11 @@ async function scoreTimed(snapshot: BuildSnapshot, def: ScenarioDef, context: Sc
     if (omissions.length) input.omissions = omissions
     const program = programDocumentOf(def, scenario, omissions)
     const { text: programText, sha: programSha256 } = await programDocumentText(program)
-    const generated = { program, programText, programSha256, stats, input, reads, ...provenance }
+    const generated = { program, programText, programSha256, programV: PROGRAM_HASH_V, stats, input, reads, ...provenance }
     lap('program')
 
     const executed = await context.execute({ def, input: built.input, scenario, ...(omissions.length ? { omissions } : {}), ...(group ? { group } : {}),
-      ...(detail === 'lean' ? { detail } : {}) })
+      ...(detail !== 'full' ? { detail } : {}) })
     lap('execute')
     if (executed.timing) for (const [stage, ms] of Object.entries(executed.timing)) timing[`execute.${stage}`] = ms
     if (executed.status !== 'ok') return row(def, executed.status, executed.reason, executed.detail ?? null, generated)

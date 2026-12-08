@@ -22,15 +22,15 @@ import {
 
 const crossOriginIsolationHeaders = {
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
-  // `credentialless` keeps cross-origin isolation (SharedArrayBuffer) while
+  // `credentialless` retains cross-origin isolation (SharedArrayBuffer) while
   // allowing cross-origin images/backgrounds (e.g. imgbb uploads) to load
-  // without the host sending corp headers, which `require-corp` would block.
+  // without the host sending corp headers, which `require-corp` would block
   'Cross-Origin-Embedder-Policy': 'credentialless',
 }
 
 function buildGoogleAuthEnv(mode: string): GglAuthEnv {
   // dev and preview use the server route handler and need unprefixed server
-  // environment keys.
+  // environment keys
   const env = loadEnv(mode, process.cwd(), '')
   return {
     GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
@@ -69,8 +69,7 @@ function createGoogleAuthMiddleware(env: GglAuthEnv) {
     }
 
     try {
-      // keep local /api auth behavior aligned with deployed handlers while
-      // still letting vite serve every other request normally.
+      // local /api auth matches the deployed handlers, and vite serves every other request
       const body = await readRequestBody(req)
       const handler = pathname === '/api/exchange-code'
         ? onExchangeCode
@@ -147,7 +146,7 @@ function lucideMotionTreeShakingPlugin(): VitePlugin {
       if (!id.replaceAll('\\', '/').endsWith('/node_modules/lucide-react-motion/dist/index.js')) return null
       // lucide-react-motion 0.5.1 retains unused signatures and components
       // through their displayName writes. keep those writes inside pure
-      // constructors so used icons keep their names and animation definitions.
+      // constructors so used icons keep their names and animation definitions
       const code = source
         .replaceAll('= compose(', '= /* @__PURE__ */ compose(')
         .replace(
@@ -167,16 +166,17 @@ export default defineConfig(({ mode }) => ({
     },
   },
   // brotli-wasm resolves its .wasm asset through import.meta.url, which dep
-  // pre-bundling would break; excluding it lets vite serve the module as-is.
+  // pre-bundling would break; excluding it lets vite serve the module as-is
   optimizeDeps: {
     exclude: ['brotli-wasm'],
   },
   test: {
     setupFiles: ['vitest.setup.ts'],
-    // the leaderboard service's Durable Objects run in-process under test (services/leaderboard/tests/durableObjects.ts).
+    // the leaderboard service's Durable Objects run in-process under test
+    // (services/leaderboard/tests/durableObjects.ts)
     alias: { 'cloudflare:workers': path.resolve(__dirname, 'services/leaderboard/tests/cloudflareWorkers.ts') },
     // calculation suites hydrate large registries; bound concurrent workers
-    // so the full suite does not exhaust memory alongside lint and builds.
+    // so the full suite does not exhaust memory alongside lint and builds
     maxWorkers: 4,
     // local-only archives are not part of the maintained test surface
     exclude: [...configDefaults.exclude, 'legacy/**', 'scripts/**', '**/.wrangler/**'],
@@ -204,7 +204,7 @@ export default defineConfig(({ mode }) => ({
               return 'motion-vendor'
             }
             // stable vendor groups keep high-churn simulation code from
-            // invalidating framework and icon chunks on every feature edit.
+            // invalidating framework and icon chunks on every feature edit
             if (
               id.includes('/react/') ||
               id.includes('/react-dom/') ||
@@ -245,13 +245,15 @@ export default defineConfig(({ mode }) => ({
     host: '0.0.0.0',
     port: 5174,
     headers: crossOriginIsolationHeaders,
-    // the leaderboard service runs on its own worker, locally `wrangler dev` in services/leaderboard (port 8787 unless
-    // LB_DEV_ORIGIN is set)
+    // the leaderboard service runs on its own worker, locally `wrangler dev` in services/leaderboard (port 8787
+    // unless LB_DEV_ORIGIN is set)
     proxy: {
       '/api/lb': { target: process.env.LB_DEV_ORIGIN ?? 'http://localhost:8787', changeOrigin: true },
+      '/api/shares': { target: process.env.LB_DEV_ORIGIN ?? 'http://localhost:8787', changeOrigin: true },
     },
     watch: {
-      // limit the watch set to files the app serves; services/ has 100k+ constantly changing cache and wrangler state files
+      // limit the watch set to files the app serves; services/ has 100k+ constantly changing cache and wrangler state
+      // files
       ignored: [
         '**/.git/**', '**/node_modules/**', '**/dist/**', '**/.idea/**',
         '**/.wrangler/**', '**/.cache/**',

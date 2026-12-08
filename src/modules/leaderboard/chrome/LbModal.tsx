@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: leaderboard modals (sign in, edit profile) on the app's modal:
+  description: leaderboard modals (reporting a build) on the app's modal:
                the shared panel and head with the app's open and close motion.
                `open` is the caller's state, and this plays the entry and exit
                around it.
