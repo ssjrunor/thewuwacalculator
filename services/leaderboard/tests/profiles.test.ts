@@ -2,7 +2,7 @@
   Author: Runor Ewhro
   description: the profiles index (GET /profiles) through the real routes and
                sql: who it lists, its four orders and their reverse, the
-               server and search filters, and the build counts the 0014
+               server and search filters, and the build counts the player_boards
                triggers keep on each players row.
 */
 

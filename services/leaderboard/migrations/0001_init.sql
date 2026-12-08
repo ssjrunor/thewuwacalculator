@@ -17,19 +17,34 @@ CREATE TABLE players (
   hide_uid       INTEGER NOT NULL DEFAULT 0 CHECK (hide_uid IN (0, 1)),
   -- set by the player's own choice: shown as Anonymous with their region
   anonymous      INTEGER NOT NULL DEFAULT 0 CHECK (anonymous IN (0, 1)),
-  -- set for a uid whose builds were seeded before its player took part: shown as anonymous until the player
-  -- first acts for it (a submission or a fresh-card login)
-  setup_at       INTEGER,
-  opted_out_at   INTEGER,                                -- null while participating
   first_seen_at  INTEGER NOT NULL,
   last_seen_at   INTEGER NOT NULL,
   seed_batch     TEXT REFERENCES seed_batches (id),
-  -- incremented with every change the boards read (hide_uid, anonymous, setup, opt-out, a ban); boards store the
-  -- newest copy they receive (BoardDO.syncPlayer)
-  ver            INTEGER NOT NULL DEFAULT 1
+  -- incremented with every change the boards read (hide_uid, anonymous, a ban); boards store the newest copy they
+  -- receive (BoardDO.syncPlayer)
+  ver            INTEGER NOT NULL DEFAULT 1,
+  -- the first-drawn date of the card last_name was read off. cards arrive in any order, so a name is replaced only by
+  -- one read off a card drawn at or after it; an undated name is always replaced
+  name_at        INTEGER,
+  -- kept builds and listed boards, kept by the player_boards triggers below for the profiles index (GET /profiles)
+  builds         INTEGER NOT NULL DEFAULT 0,
+  listed_boards  INTEGER NOT NULL DEFAULT 0,
+  -- one more with every write to the player's player_boards rows: the version of their cached profile
+  -- (src/api/board/queries.ts profileVersion)
+  boards_changes INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX players_region ON players (region);
 CREATE INDEX players_seed_batch ON players (seed_batch) WHERE seed_batch IS NOT NULL;
+-- the profiles index: one index per order over the listed set (src/api/profiles.ts LISTED repeats this condition
+-- word for word, which the planner needs to use them); the uid breaks ties so pages never overlap
+CREATE INDEX players_profiles_upload ON players (last_seen_at, uid)
+  WHERE anonymous = 0 AND listed_boards > 0;
+CREATE INDEX players_profiles_age ON players (first_seen_at, uid)
+  WHERE anonymous = 0 AND listed_boards > 0;
+CREATE INDEX players_profiles_builds ON players (builds, last_seen_at, uid)
+  WHERE anonymous = 0 AND listed_boards > 0;
+CREATE INDEX players_profiles_name ON players (last_name COLLATE NOCASE, uid)
+  WHERE anonymous = 0 AND listed_boards > 0;
 
 CREATE TABLE claims (
   id             TEXT PRIMARY KEY,
@@ -63,13 +78,24 @@ CREATE INDEX uid_holds_session ON uid_holds (token_hash);
 
 CREATE TABLE accounts (
   id             TEXT PRIMARY KEY,
-  role           TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'moderator', 'admin')),
   created_at     INTEGER NOT NULL,
   last_seen_at   INTEGER NOT NULL,
   feed_seen_at   INTEGER,
   seed_batch     TEXT REFERENCES seed_batches (id)
 );
 CREATE INDEX accounts_seed_batch ON accounts (seed_batch) WHERE seed_batch IS NOT NULL;
+
+-- an account's roles, one row per role; an account with none is a plain user. each role's grants, rank and look are
+-- defined in the contract (src/domain/leaderboard/permissions.ts), which checks the role names. `granted_by` names
+-- the staff member as the audit log does (`admin:<email>`, `account:<id>`)
+CREATE TABLE account_roles (
+  account_id     TEXT NOT NULL REFERENCES accounts (id),
+  role           TEXT NOT NULL,
+  granted_at     INTEGER NOT NULL,
+  granted_by     TEXT NOT NULL,
+  PRIMARY KEY (account_id, role)
+) WITHOUT ROWID;
+CREATE INDEX account_roles_role ON account_roles (role, granted_at);
 
 CREATE TABLE account_logins (
   provider       TEXT NOT NULL CHECK (provider IN ('discord', 'google')),
@@ -191,9 +217,12 @@ CREATE INDEX card_presets_account ON card_presets (account_id, updated_at);
 
 -- moderation
 
+-- a report is about a build, or about a card that made no build: the reader refused it for its uid alone, and staff
+-- read the uid off the image (POST /admin/cards/:id/uid); its build_id is filled in once that places the build
 CREATE TABLE reports (
   id               TEXT PRIMARY KEY,
-  build_id         TEXT NOT NULL,
+  build_id         TEXT,                                 -- null while a card report's build is not placed
+  card_id          TEXT,                                 -- set for a report the reader filed about a refused card
   -- the uid of the reported build's owner, for reading a player's reports without their boards
   subject_uid      TEXT,
   reason           TEXT NOT NULL CHECK (reason IN ('misread', 'not_owner', 'abuse', 'other')),
@@ -204,11 +233,13 @@ CREATE TABLE reports (
   created_at       INTEGER NOT NULL,
   resolved_at      INTEGER,
   assigned_to      TEXT,
-  assigned_at      INTEGER
+  assigned_at      INTEGER,
+  CHECK (build_id IS NOT NULL OR card_id IS NOT NULL)
 );
 CREATE INDEX reports_open ON reports (status, created_at);
 CREATE INDEX reports_build ON reports (build_id);
 CREATE INDEX reports_subject ON reports (subject_uid, created_at);
+CREATE INDEX reports_card ON reports (card_id) WHERE card_id IS NOT NULL;
 
 CREATE TABLE report_notes (
   id             TEXT PRIMARY KEY,
@@ -267,7 +298,7 @@ CREATE INDEX audit_subject ON audit_log (subject_kind, subject_id, at);
 CREATE VIEW banned_uids AS SELECT DISTINCT subject_id AS uid FROM sanctions
   WHERE subject_kind = 'uid' AND kind = 'ban' AND lifted_at IS NULL;
 CREATE VIEW listed_players AS SELECT * FROM players
-  WHERE opted_out_at IS NULL AND uid NOT IN (SELECT uid FROM banned_uids);
+  WHERE uid NOT IN (SELECT uid FROM banned_uids);
 
 -- rulesets
 
@@ -291,12 +322,7 @@ CREATE TABLE rulesets (
   live_at        INTEGER,
   archived_at    INTEGER,
   fingerprint    TEXT,
-  scorer         TEXT,
-  -- the scorer hash in two parts (tools/lib/fingerprint.mjs scorerParts): the generator (src/engine/rotationGen) and
-  -- the rest of the scoring code (evaluation). a rollout whose scorer differs only in its generator reuses each score
-  -- with an unchanged program (board/BoardDO.ts cellsOf, scorer/reuse.ts)
-  generator_fp   TEXT,
-  evaluation_fp  TEXT
+  scorer         TEXT
 );
 
 -- a ruleset's scenarios, numbered per resonator; a board cell is (rs, cell)
@@ -314,7 +340,6 @@ CREATE TABLE scenarios (
   weapon_rank    INTEGER NOT NULL,
   weapon_role    TEXT NOT NULL CHECK (weapon_role IN ('signature', 'primary', 'alternative', 'standard')),
   members        TEXT NOT NULL,                          -- json: member resonator ids in slot order
-  fingerprint    TEXT,
   data_fingerprint TEXT,
   UNIQUE (rs, resonator_id, cell)
 );
@@ -324,12 +349,34 @@ CREATE TABLE rollouts (
   ruleset_id     TEXT PRIMARY KEY REFERENCES rulesets (id),
   from_ruleset   TEXT REFERENCES rulesets (id),
   status         TEXT NOT NULL CHECK (status IN ('scoring', 'done', 'cancelled')),
-  keep           TEXT NOT NULL DEFAULT 'scenario' CHECK (keep IN ('scenario', 'data', 'none')),
+  -- reuse: old scores stand where their reads are unchanged and the scorer or its check confirms them; none: every
+  -- build scores again
+  keep           TEXT NOT NULL DEFAULT 'reuse' CHECK (keep IN ('reuse', 'none')),
   boards         INTEGER NOT NULL DEFAULT 0,             -- number of boards it started on
   started_by     TEXT NOT NULL,
   started_at     INTEGER NOT NULL,
   live_at        INTEGER,
   finished_at    INTEGER
+);
+
+-- the boards a rollout carries over unchanged (api/moderation/carry.ts): their scenarios, anchors and every unit
+-- their builds read are equal on both rulesets, so each takes the new ruleset at go-live by renaming its tables
+-- (BoardStore.carryLive) without a rescore
+CREATE TABLE rollout_carry (
+  ruleset_id    TEXT NOT NULL,
+  resonator_id  TEXT NOT NULL,
+  PRIMARY KEY (ruleset_id, resonator_id)
+) WITHOUT ROWID;
+
+-- stored rotation programs are keyed by the generator code that made them (rotationStore.ts). a generator whose check
+-- (lb verify, api/moderation/checks.ts) found every sampled program unchanged inherits the namespace of the
+-- generator it replaced, so the programs stored under it remain readable; one whose programs changed has no row here
+-- and keys under its own hash. written when a rollout starts
+CREATE TABLE program_namespaces (
+  generator   TEXT PRIMARY KEY,        -- a generator code hash (fingerprint.mjs generatorBundleHash)
+  namespace   TEXT NOT NULL,           -- the generator hash its programs are stored under
+  ruleset_id  TEXT NOT NULL,           -- the ruleset whose rollout found the programs unchanged
+  at          INTEGER NOT NULL
 );
 
 CREATE TABLE ruleset_checks (
@@ -344,8 +391,12 @@ CREATE TABLE ruleset_checks (
 );
 
 -- a sample check's result per scenario (moderation/checks.ts): the number of the scenario's stored live-ruleset
--- scores the new ruleset's scorer rescored and the number that differed. a rollout with a new scorer reuses old
--- scores only on scenarios where every sample matched (BoardDO.cellsOf); ruleset_checks stores the totals
+-- scores the new ruleset's scorer rescored and the number that differed. code hashes only identify the code; the
+-- check runs the new code on stored scores to find what a change moves. a rollout reuses an old score when the reads
+-- behind it are unchanged and either the scorer is the same code or the scenario's check found the new scorer scoring
+-- stored builds alike: every sample (differing 0), or every sample whose program the new generator left unchanged
+-- (same_program > 0, program_differing 0), which reuses the scores whose program is unchanged (BoardDO.cellsOf,
+-- scorer/reuse.ts); ruleset_checks stores the totals
 CREATE TABLE ruleset_check_scenarios (
   ruleset_id     TEXT NOT NULL REFERENCES rulesets (id),
   from_ruleset   TEXT NOT NULL REFERENCES rulesets (id),
@@ -355,6 +406,8 @@ CREATE TABLE ruleset_check_scenarios (
   samples        INTEGER NOT NULL,
   differing      INTEGER NOT NULL,
   checked_at     INTEGER NOT NULL,
+  same_program   INTEGER NOT NULL DEFAULT 0,
+  program_differing INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (ruleset_id, from_ruleset, key)
 ) WITHOUT ROWID;
 
@@ -407,6 +460,82 @@ CREATE TABLE player_boards (
 CREATE INDEX player_boards_listed ON player_boards (resonator_id, listed_at) WHERE listed IS NOT NULL;
 CREATE INDEX player_boards_active ON player_boards (active) WHERE active IS NOT NULL;
 
+-- counters kept by triggers, because summing on each read walks every row:
+--   kept_builds: kept builds across every board, for the activity page's "ranked / unranked" line (the ranked count is
+--     the live boards' totals, and the rest of the kept builds are unranked)
+--   boards_changes, uploads_changes: one more with every write to boards or recent_uploads, the versions of the cached
+--     boards index and activity feed (src/api/board/queries.ts). the rows' own timestamps come from the boards, whose
+--     outboxes reach D1 in any order, so only a count of writes changes with every change
+CREATE TABLE totals (
+  key  TEXT PRIMARY KEY,
+  n    INTEGER NOT NULL
+) WITHOUT ROWID;
+INSERT INTO totals (key, n) VALUES ('kept_builds', 0), ('boards_changes', 0), ('uploads_changes', 0);
+
+-- triggers follow every writer of player_boards (projections, seeds, purges): totals.kept_builds, and the player's
+-- builds, listed_boards and boards_changes
+CREATE TRIGGER player_boards_kept_in AFTER INSERT ON player_boards
+BEGIN
+  UPDATE totals SET n = n + NEW.standing WHERE key = 'kept_builds';
+END;
+
+CREATE TRIGGER player_boards_kept_out AFTER DELETE ON player_boards
+BEGIN
+  UPDATE totals SET n = n - OLD.standing WHERE key = 'kept_builds';
+END;
+
+CREATE TRIGGER player_boards_kept_move AFTER UPDATE OF standing ON player_boards WHEN OLD.standing <> NEW.standing
+BEGIN
+  UPDATE totals SET n = n + NEW.standing - OLD.standing WHERE key = 'kept_builds';
+END;
+
+CREATE TRIGGER player_boards_profile_in AFTER INSERT ON player_boards
+BEGIN
+  UPDATE players SET builds = builds + NEW.standing, listed_boards = listed_boards + (NEW.listed IS NOT NULL) WHERE uid = NEW.uid;
+END;
+
+CREATE TRIGGER player_boards_profile_out AFTER DELETE ON player_boards
+BEGIN
+  UPDATE players SET builds = builds - OLD.standing, listed_boards = listed_boards - (OLD.listed IS NOT NULL) WHERE uid = OLD.uid;
+END;
+
+CREATE TRIGGER player_boards_profile_move AFTER UPDATE OF standing, listed ON player_boards
+  WHEN OLD.standing <> NEW.standing OR (OLD.listed IS NULL) <> (NEW.listed IS NULL)
+BEGIN
+  UPDATE players SET builds = builds + NEW.standing - OLD.standing,
+    listed_boards = listed_boards + (NEW.listed IS NOT NULL) - (OLD.listed IS NOT NULL) WHERE uid = NEW.uid;
+END;
+
+CREATE TRIGGER player_boards_change_in AFTER INSERT ON player_boards
+BEGIN
+  UPDATE players SET boards_changes = boards_changes + 1 WHERE uid = NEW.uid;
+END;
+
+CREATE TRIGGER player_boards_change_move AFTER UPDATE ON player_boards
+BEGIN
+  UPDATE players SET boards_changes = boards_changes + 1 WHERE uid = NEW.uid;
+END;
+
+CREATE TRIGGER player_boards_change_out AFTER DELETE ON player_boards
+BEGIN
+  UPDATE players SET boards_changes = boards_changes + 1 WHERE uid = OLD.uid;
+END;
+
+CREATE TRIGGER boards_change_in AFTER INSERT ON boards
+BEGIN
+  UPDATE totals SET n = n + 1 WHERE key = 'boards_changes';
+END;
+
+CREATE TRIGGER boards_change_move AFTER UPDATE ON boards
+BEGIN
+  UPDATE totals SET n = n + 1 WHERE key = 'boards_changes';
+END;
+
+CREATE TRIGGER boards_change_out AFTER DELETE ON boards
+BEGIN
+  UPDATE totals SET n = n + 1 WHERE key = 'boards_changes';
+END;
+
 -- recent uploads for the activity page and follow feeds, pruned after 90 days
 CREATE TABLE recent_uploads (
   build_id       TEXT PRIMARY KEY,
@@ -446,6 +575,30 @@ BEGIN
   INSERT INTO upload_slots (q, entries) SELECT NEW.at / 900000, 1 WHERE NEW.shown = 1
     ON CONFLICT (q) DO UPDATE SET entries = entries + 1;
 END;
+
+CREATE TRIGGER recent_uploads_change_in AFTER INSERT ON recent_uploads
+BEGIN
+  UPDATE totals SET n = n + 1 WHERE key = 'uploads_changes';
+END;
+
+CREATE TRIGGER recent_uploads_change_move AFTER UPDATE ON recent_uploads
+BEGIN
+  UPDATE totals SET n = n + 1 WHERE key = 'uploads_changes';
+END;
+
+CREATE TRIGGER recent_uploads_change_out AFTER DELETE ON recent_uploads
+BEGIN
+  UPDATE totals SET n = n + 1 WHERE key = 'uploads_changes';
+END;
+
+-- builds read from an uploaded image and waiting for staff to verify them: a row goes in with the build and leaves
+-- once it is verified, hidden or deleted
+CREATE TABLE unverified_builds (
+  build_id      TEXT PRIMARY KEY,
+  uid           TEXT NOT NULL,
+  at            INTEGER NOT NULL         -- when the build was uploaded
+) WITHOUT ROWID;
+CREATE INDEX unverified_builds_at ON unverified_builds (at);
 
 -- applied outbox batches, so a resent batch applies once
 CREATE TABLE board_sync (

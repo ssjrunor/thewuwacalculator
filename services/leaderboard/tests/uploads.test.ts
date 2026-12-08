@@ -12,6 +12,7 @@ import type { CardReadResult } from '@lb/contract/read'
 import type { BuildSnapshot } from '@lb/contract/snapshot'
 import type { CardReader } from '../src/api/read/dispatch.ts'
 import { ingestCard } from '../src/api/read/ingest.ts'
+import { boardsVersion } from '../src/api/board/queries.ts'
 import { nodeSql } from '../src/board/sql.ts'
 import { RegistryStore } from '../src/cards/registry.ts'
 import { A, B, boardIds, call, claimSession, env, pngOf, SCENARIO, scoreQueued, seedPlayer, setUpAccountHarness, settle } from './accountHarness'
@@ -187,6 +188,29 @@ describe('staff verification', () => {
     expect(await feed()).toEqual([buildId, other])
   })
 
+  it('heads the boards index once it is verified above the first', async () => {
+    onKuro = false
+    const first = await seedPlayer(B, 'Beta', 0.001)
+    const { buildId } = await uploadedBuild()
+    const head = async () => ((await call('GET', '/boards')).body.boards as Array<{ resonatorId: string; topBuildId: string | null; total: number }>)
+      .find((board) => board.resonatorId === '1108')
+    expect(await head()).toMatchObject({ topBuildId: first, total: 1 })
+    expect((await call('POST', `/admin/builds/${buildId}/verified`, { admin: true, body: { verified: true } })).status).toBe(200)
+    await settle()
+    expect(await head()).toMatchObject({ topBuildId: buildId, total: 2 })
+  })
+
+  it('versions the boards index by its writes, whatever their stamps', async () => {
+    const write = (resonator: string, at: number) => env.LB.sqlite.prepare(`INSERT INTO boards (resonator_id, ruleset_id, total, top,
+      updated_at) VALUES (?, 'r', 1, '[]', ?) ON CONFLICT (resonator_id) DO UPDATE SET total = total + 1, updated_at = excluded.updated_at`)
+      .run(resonator, at)
+    write('1205', 2000)
+    const before = await boardsVersion(env.LB)
+    // a summary stamped before the newest one arrives after it
+    write('1206', 1000)
+    expect(await boardsVersion(env.LB)).not.toBe(before)
+  })
+
   it('shows the rank an unverified build would take', async () => {
     onKuro = false
     await seedPlayer(B, 'Beta', 90)
@@ -296,31 +320,10 @@ describe('a deleted build', () => {
 })
 
 describe('the card store', () => {
-  it('reads every card of a first-version shard as kuro\'s', () => {
+  it('refuses a shard older than the oldest migratable schema', () => {
     const db = new DatabaseSync(':memory:')
-    const store = new RegistryStore(nodeSql(db), 3)
-    const { card } = store.record({ linkHash: 'a', contentType: 'image/png', byteSize: 1, imageSha256: 's', source: 'kuro', lastModified: 1 }, 1)
-    db.exec(`ALTER TABLE cards DROP COLUMN source; DELETE FROM meta WHERE k = 'schema'`)
-    const reopened = new RegistryStore(nodeSql(db), 3)
-    expect(reopened.get(card.no)?.source).toBe('kuro')
-    // a second start leaves the migrated shard as it is
-    expect(new RegistryStore(nodeSql(db), 3).get(card.no)?.source).toBe('kuro')
-  })
-
-  it('unblocks the cards blocked only by their player deleting the build', () => {
-    const db = new DatabaseSync(':memory:')
-    const store = new RegistryStore(nodeSql(db), 3)
-    const blocked = (linkHash: string, actors: string[]) => {
-      const { card } = store.record({ linkHash, contentType: 'image/png', byteSize: 1, imageSha256: 's', source: 'kuro', lastModified: 1 }, 1)
-      store.setPlaced(card.no, Number(A), 1108, '1108-1', 1)
-      for (const actor of actors) store.block(card.no, actor, 2)
-      return card.no
-    }
-    const cards = [blocked('a', [`uid:${A}`]), blocked('b', ['account:x']), blocked('c', [`uid:${A}`, 'account:x']), blocked('d', [`uid:${A}`])]
-    store.markErased([cards[3]], 3)
-    db.exec(`UPDATE meta SET v = 2 WHERE k = 'schema'`)
-    const next = new RegistryStore(nodeSql(db), 3)
-    expect(cards.map((no) => next.get(no)).map((card) => [card?.status, card?.reject_reason]))
-      .toEqual([['read', null], ['blocked', 'blocked'], ['blocked', 'blocked'], ['rejected', 'deleted']])
+    new RegistryStore(nodeSql(db), 3)
+    db.exec(`UPDATE meta SET v = 3 WHERE k = 'schema'`)
+    expect(() => new RegistryStore(nodeSql(db), 3)).toThrow(/schema 3/)
   })
 })

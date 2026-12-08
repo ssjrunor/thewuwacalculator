@@ -13,7 +13,7 @@
     "prebuild": "node tools/data/buildRuntimeAssets.mjs",
     "build": "tsc -b && vite build",
     "prebuild:beta": "node tools/data/buildRuntimeAssets.mjs",
-    "build:beta": "tsc -b && vite build --mode beta && npm run postbuild",
+    "build:beta": "tsc -b && vite build --mode beta && npm run postbuild -- --noindex",
     "postbuild": "node tools/seo/writeStaticRoutes.mjs",
     "seo:sync": "node tools/seo/writeStaticRoutes.mjs --sync-public",
     "seo:indexnow": "node tools/seo/indexNow.mjs",

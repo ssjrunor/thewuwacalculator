@@ -6,7 +6,7 @@
                uid search. each row is the uid itself (its in-game name,
                server, counts and dates) in the look of the account it is
                linked to. the order and the count read partial indexes over
-               the listed set (migration 0014), and pages are edge-cached for a
+               the listed set (migrations/0001_init.sql), and pages are edge-cached for a
                short window.
 */
 
@@ -23,7 +23,7 @@ const MAX_PAGE = 100
 const PROFILES_CACHE_S = 30
 const PROFILES_WINDOW_MS = 30_000
 
-// the listed set, word for word as the 0021 partial indexes state it, then the ban check the indexes cannot express
+// the listed set, word for word as the players_profiles_* partial indexes state it, then the ban check the indexes cannot express
 const LISTED = `p.anonymous = 0 AND p.listed_boards > 0
   AND p.uid NOT IN (SELECT uid FROM banned_uids)`
 

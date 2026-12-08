@@ -23,15 +23,12 @@ import type { SqlLike } from './sql.ts'
 export const SCHEMA_VERSION = 8
 
 // the oldest schema a board can be migrated from; every board was made at or moved to it
-const OLDEST_SCHEMA = 7
+const OLDEST_SCHEMA = 8
 
 // statements per version, applied to a board at the previous version. a migration changes only structure (tables,
 // indexes, columns) and meta, and row work is a backfill the alarm runs a slice at a time (BoardDO BACKGROUND), since
 // migrations run while the board loads (tests/board/bounded.test.ts checks this)
-export const MIGRATIONS: Record<number, string[]> = {
-  // every build placed under schema 7 was read from a card kuro served
-  8: [`ALTER TABLE builds ADD COLUMN verified INTEGER NOT NULL DEFAULT 1`],
-}
+export const MIGRATIONS: Record<number, string[]> = {}
 
 // per-version changes to the tables of every ruleset already on a board
 export const RULESET_MIGRATIONS: Record<number, (sql: SqlLike, rs: number) => void> = {}

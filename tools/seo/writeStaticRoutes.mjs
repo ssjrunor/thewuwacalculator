@@ -9,6 +9,9 @@
                pages are written as <path>.html, never <path>/index.html: the asset host serves /modulation from
                modulation.html, and would redirect /modulation to /modulation/ for a folder index.
 
+               --noindex (the beta build) marks every page noindex, sends X-Robots-Tag through _headers, and writes a
+               robots.txt with no sitemap in place of the discovery files, so the beta host stays out of search.
+
                --sync-public (npm run seo:sync) also refreshes the committed files: the board and docs index the app
                imports (src/shared/lib/seoExtras.generated.json), each board's 1200x630 preview image, the public
                discovery files and index.html's head.
@@ -28,6 +31,7 @@ const publicDir = path.join(root, 'public')
 const distDir = path.join(root, 'dist')
 const extrasPath = path.join(root, 'src/shared/lib/seoExtras.generated.json')
 const syncPublic = process.argv.includes('--sync-public')
+const noindex = process.argv.includes('--noindex')
 
 const config = JSON.parse(fs.readFileSync(path.join(root, 'src/shared/lib/seoRoutes.json'), 'utf8'))
 const catalog = JSON.parse(fs.readFileSync(path.join(publicDir, 'data/live/resonators/catalog.json'), 'utf8'))
@@ -319,7 +323,7 @@ function htmlForRoute(baseHtml, route, extras, { body = true } = {}) {
   const graph = buildStructuredData(config, route)
   graph['@graph'].push(...extraGraph(route, extras))
   const json = JSON.stringify(graph).replaceAll('</', '<\\/')
-  const robots = route.indexable ? 'index,follow,max-image-preview:large,max-snippet:-1' : 'noindex,follow'
+  const robots = noindex ? 'noindex,nofollow' : route.indexable ? 'index,follow,max-image-preview:large,max-snippet:-1' : 'noindex,follow'
 
   let html = baseHtml
   html = html.replace(/<title>.*?<\/title>/s, `<title>${escapeText(route.fullTitle)}</title>`)
@@ -535,6 +539,14 @@ function writeFile(filePath, content) {
   fs.writeFileSync(filePath, content)
 }
 
+// a host kept out of search: crawlers may read it, so they see each page's noindex
+function writeUnlisted(dir) {
+  for (const name of ['sitemap.xml', 'llms.txt', 'llms-full.txt']) fs.rmSync(path.join(dir, name), { force: true })
+  writeFile(path.join(dir, 'robots.txt'), ['# a preview host: every page is noindex. the site is ' + config.siteUrl + '/', '',
+    'User-agent: *', 'Allow: /', ''].join('\n'))
+  fs.appendFileSync(path.join(dir, '_headers'), '\n/*\n  X-Robots-Tag: noindex, nofollow\n')
+}
+
 function writeDiscovery(dir, extras) {
   writeFile(path.join(dir, 'sitemap.xml'), buildSitemap(extras))
   writeFile(path.join(dir, 'robots.txt'), buildRobots())
@@ -555,7 +567,8 @@ if (syncPublic) {
 }
 
 if (fs.existsSync(path.join(distDir, 'index.html'))) {
-  writeDiscovery(distDir, extras)
+  if (noindex) writeUnlisted(distDir)
+  else writeDiscovery(distDir, extras)
   const indexPath = path.join(distDir, 'index.html')
   const baseHtml = fs.readFileSync(indexPath, 'utf8')
   let written = 0
@@ -564,5 +577,5 @@ if (fs.existsSync(path.join(distDir, 'index.html'))) {
     writeFile(file, htmlForRoute(baseHtml, route, extras))
     written += 1
   }
-  console.log(`[seo] wrote ${written} pages, sitemap.xml, robots.txt, llms.txt and llms-full.txt`)
+  console.log(noindex ? `[seo] wrote ${written} noindex pages and robots.txt` : `[seo] wrote ${written} pages, sitemap.xml, robots.txt, llms.txt and llms-full.txt`)
 }
