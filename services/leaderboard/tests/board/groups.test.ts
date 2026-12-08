@@ -19,15 +19,15 @@ function board() {
   return made
 }
 
-/** a build of `uid`; builds with equal `salt` and `seq` have the same echoes and share a program key. */
+// a build of `uid`; builds with equal `salt` and `seq` have the same echoes and share a program key
 function place(store: BoardStore, uid: number, salt: number, now: number, seq = 0) {
   const placed = store.place({ uid, player: facts(uid), card: `c${uid}-${salt}`, snap: snapOf(uid, seq, salt), snapHash: `h${uid}-${salt}`, seq,
-    drawnAt: now, owner: true, now })
+    drawnAt: now, owner: true, verified: true, now })
   store.markSent(placed.jobs, now)
   return placed.placement.local
 }
 
-/** every cell of a build's job on a ruleset scored. */
+// every cell of a build's job on a ruleset scored
 function finish(store: BoardStore, rs: number, local: number, now: number) {
   const job = store.job(rs, local)!
   const results: CellResult[] = [...store.ruleset(rs)!.cells.values()].map((cell) => ({ rs, local, gen: job.gen, cell: cell.cell, status: 'ok',
@@ -35,7 +35,7 @@ function finish(store: BoardStore, rs: number, local: number, now: number) {
   store.recordScores(results, now)
 }
 
-/** a rollout to ruleset 2, its whole walk admitted. */
+// a rollout to ruleset 2, its whole walk admitted
 function rollOut(store: BoardStore, now: number): JobOrder[] {
   store.installRuleset(rulesetDef(2), now)
   const orders: JobOrder[] = []
@@ -59,7 +59,7 @@ describe('grouped bulk work', () => {
     for (const local of [...alike, other]) expect(store.job(2, local)!.sent_at).toBe(21)
     expect(store.unsentOrders()).toEqual([])
 
-    // not yet waited long enough, and no group is full: nothing goes.
+    // not yet waited long enough, and no group is full: nothing goes
     expect(store.cutGroups(22)).toEqual([])
     expect(store.stagedSince()).toBe(21)
     const groups = store.cutGroups(21 + GROUP_WAIT_MS)
@@ -75,7 +75,7 @@ describe('grouped bulk work', () => {
     expect(store.stagedSince()).toBeNull()
   })
 
-  it('sizes a cell\'s groups to its measured cost per build, and keeps a cell it has not timed small', () => {
+  it('sizes a cell\'s groups to its measured cost per build, and sizes a cell it has not timed small', () => {
     const { store } = board()
     const local = place(store, 500_000_001, 7, 10)
     const job = store.job(1, local)!
@@ -99,7 +99,7 @@ describe('grouped bulk work', () => {
     store.stage(orders, 20)
     const full = store.cutGroups(20)
     expect(full.map((group) => group.builds.length)).toEqual(Array(6).fill(size))
-    // the 3 left over wait for more, then go.
+    // the 3 left over wait for more, then go
     expect(staged(store, 1)).toBe(3 * 6)
     const rest = store.cutGroups(20, GROUP_WAIT_MS, true)
     expect(rest.map((group) => group.builds.length)).toEqual(Array(6).fill(3))
@@ -115,7 +115,7 @@ describe('grouped bulk work', () => {
     const c = place(store, 500_000_003, 7, 10)
     store.stage([a, b, c].map((local) => store.restartJob(1, local, 'bulk', 20)!), 20)
     finish(store, 1, a, 21)
-    // b starts over: its old rows go with its scores, and its new job is staged afresh.
+    // b starts over: its old rows go with its scores, and its new job is staged afresh
     const again = store.restartJob(1, b, 'bulk', 22)!
     store.stage([again], 22)
     const groups = store.cutGroups(23, 0)
@@ -146,12 +146,12 @@ describe('grouped bulk work', () => {
     expect(admitted).toBe(OPEN_BULK_JOBS)
     expect(store.fanOutSlice(2, 300, 21)).toEqual({ orders: [], done: false })
     expect(store.hasRolloutWork()).toBe(false)
-    // two jobs finish: two more builds come in, and then the walk is over.
+    // two jobs finish: two more builds come in, and then the walk is over
     finish(store, 2, locals[0], 22)
     finish(store, 2, locals[1], 22)
     expect(store.hasRolloutWork()).toBe(true)
     expect(store.fanOutSlice(2, 300, 23).orders).toHaveLength(2)
-    // with more room than builds left, the walk takes the last three and is done.
+    // with more room than builds left, the walk takes the last three and is done
     for (const local of locals.slice(2, 7)) finish(store, 2, local, 24)
     const last = store.fanOutSlice(2, 300, 25)
     expect([last.orders.length, last.done]).toEqual([3, true])

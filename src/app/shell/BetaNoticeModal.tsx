@@ -16,6 +16,7 @@ import {
 
 const NOTICE_DELAY_MS = 10000
 const COUNTDOWN_TICK_MS = 100
+const DISCORD_URL = 'https://discord.gg/wNaauhE4uH'
 
 function countdownLabel(seconds: number) {
   return `${seconds} second${seconds === 1 ? '' : 's'}`
@@ -78,7 +79,7 @@ export function BetaNoticeModal() {
     <AppModal
       state={{ visible: true, open: !closing, closing }}
       variant="beta-notice"
-      ariaLabel="Welcome to the UI beta"
+      ariaLabel="Welcome to the leaderboard beta"
       ariaDscrBy="beta-notice-description"
       dismissible={false}
       onClose={() => undefined}
@@ -89,7 +90,7 @@ export function BetaNoticeModal() {
             <FlaskConical />
           </span>
           <span className="amdl__title">
-            <span className="amdl__over">Public preview</span>
+            <span className="amdl__over">Leaderboard beta</span>
             <h2 id="beta-notice-title">Hewo~!</h2>
           </span>
           <span className="amdl__fill" />
@@ -105,13 +106,14 @@ export function BetaNoticeModal() {
 
         <div className="amdl__pane bnm__body">
           <div id="beta-notice-description" className="amdl__prose bnm__intro">
-            <p>Hey everyone, thank you for using the beta app, it's days are numbered as i think i'm done with everything rn.</p>
-            <p>Your feedback is still appreciated but unless anything crazy happens, this is most likely what you're gonna see on the live app real soon.</p>
-            <p>As usual, if you do find something that seems broken, please let me know on the discord, if you aren't on the discord... oh well, sucks to suck i guess, i can't read your mind.</p>
-            <p>Well... i will update the "What's New" section, the changelog, etc, but other than that, there's nothing more to expect.</p>
+            <p>bonjour, thanks for trying the leaderboard before at the WIP stage. Submit your builds, read the faqs, poke around the boards and profiles, and break whatever you can.</p>
             <p>
               This is an early preview intended to help shape the new experience. Expect parts of
-              it to change while the beta is public.
+              it to change while the beta is public
+            </p>
+            <p>
+              Found something broken or weird? Tell me on the{' '}
+              <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer">Discord</a>, i can't read your mind.
             </p>
           </div>
 
@@ -120,9 +122,10 @@ export function BetaNoticeModal() {
               Before you continue
             </h3>
             <ul className="bnm__points">
-              <li>The guides have been restructured and are now more illustrative (and helpful hopefully). Please look at them..</li>
-              <li>Backend-dependent features, saved data, and shared links may be unavailable or reset.</li>
-              <li>Results and workflows in this preview should not be treated as production-ready.</li>
+              <li>Scores can change when the scoring ruleset updates.</li>
+              <li>Builds from uploaded images stay private until you submit it's bot card image address or staff verifies them.</li>
+              <li>Boards, builds and accounts may be reset before the main release.</li>
+              <li>some of you may find your builds on here already.</li>
             </ul>
           </section>
         </div>

@@ -12,19 +12,18 @@
 */
 
 import type { AnchorState, ScenarioAnchorsFile } from '@/domain/leaderboard/ruleset'
+import { validAnchors } from './scoreFormula'
 
-/** the state's key inside its scenario, stored with a score for rollout comparison. */
+// the state's key inside its scenario, stored with a score for rollout comparison
 export const anchorStateKey = (sequence: number, state: Pick<AnchorState, 'er'>) =>
   `s${sequence}|${state.er == null ? 'er-' : `er${state.er.toFixed(1)}`}`
 
-/** float noise allowed between a build's float32 energy regen and a state's when matching the state. */
+// float noise allowed between a build's float32 energy regen and a state's when matching the state
 const ER_TOLERANCE = 1e-4
 
-/**
- * the final energy regen of the case's reference builds, the repair target for builds under `below`
- * (evaluation/erRepair.ts): for need, its lowest state; for search, its floor. null for none, or for a search ruleset
- * packaged without its floor.
- */
+// the final energy regen of the case's reference builds, the repair target for builds under `below`
+// (evaluation/erRepair.ts): for need, its lowest state; for search, its floor. null for none, or for a search ruleset
+// packaged without its floor
 export function anchorErRequirement(file: ScenarioAnchorsFile, sequence: number): { target: number; below: number } | null {
   const entry = file.sequences[String(sequence)]
   if (!entry?.states.length) return null
@@ -47,4 +46,11 @@ export function anchorStateFor(file: ScenarioAnchorsFile, sequence: number, ener
   }
   const state = best ?? least
   return { key: anchorStateKey(sequence, state), state }
+}
+
+export function verifiedAnchorFor(file: ScenarioAnchorsFile, sequence: number, energyRegen: number) {
+  const hit = anchorStateFor(file, sequence, energyRegen)
+  if (hit?.state.exact !== true) return null
+  const anchors = { baselineDamage: hit.state.baseline, benchDamage: hit.state.bench, perfectDamage: hit.state.perfect }
+  return validAnchors(anchors) ? { anchorKey: hit.key, anchors } : null
 }

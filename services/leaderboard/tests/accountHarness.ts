@@ -12,7 +12,8 @@ import type { ApiEnv, ReadMessage } from '../src/env.ts'
 import { discordProfile, type OAuthProvider } from '../src/api/auth/oauth.ts'
 import type { ScoreMessage } from '../src/scorer/messages.ts'
 import { handle } from '../src/api/worker.ts'
-import { cellMessagesOfGroup, isGroupMessage, type CellMessage } from '../src/scorer/messages.ts'
+import type { ApiServices } from '../src/api/router.ts'
+import { cellMessagesOfGroup, cellMessagesOfJob, isGroupMessage, isJobMessage, type CellMessage } from '../src/scorer/messages.ts'
 import { sessionTokenHash } from '../src/lib/session.ts'
 import { packSnapshot } from '../src/lib/snapshotPack.ts'
 import { playerFacts } from '../src/api/players.ts'
@@ -39,6 +40,7 @@ export const pngOf = (width: number, height: number) => {
   return bytes
 }
 export const PNG = pngOf(64, 64)
+export const GIF = new Uint8Array([...new TextEncoder().encode('GIF89a'), 64, 0, 64, 0, 0, 0, 0, 0x3b])
 
 export let env: ApiEnv & { LB: ReturnType<typeof memoryD1>; CARDS: ReturnType<typeof memoryR2>; SCORE_QUEUE: ReturnType<typeof memoryQueue<ScoreMessage>>
   BOARDS: MemoryNamespace<BoardDO>; CARD_REGISTRY: MemoryNamespace<CardRegistryDO> }
@@ -55,15 +57,16 @@ const fakeDiscord: OAuthProvider = {
     // a person named `plain-*` has a bare discord profile; anyone else has a name, avatar, banner and accent
     const id = String(1000 + [...code].reduce((sum, char) => sum + char.charCodeAt(0), 0))
     const profile = discordProfile(code.startsWith('plain-') ? { id, username: code }
-      : { id, username: code, global_name: `Discord ${code}`, avatar: 'a'.repeat(32), banner: 'b'.repeat(32), accent_color: 0x3366cc })
+      : { id, username: code, global_name: `Discord ${code}`, avatar: `${code === 'moving' ? 'a_' : ''}${'a'.repeat(32)}`, banner: `${code === 'moving' ? 'a_' : ''}${'b'.repeat(32)}`, accent_color: 0x3366cc })
     return { subject: `person-${code}`, profile }
   },
 }
 
 // `devAdmin` signs in as the local `lb` tool does: the dev token, on a request to this machine
 export async function call(method: string, path: string,
-  options: { body?: unknown; raw?: Uint8Array; cookie?: string; admin?: boolean; devAdmin?: boolean; devToken?: string; origin?: string } = {}) {
-  const headers = new Headers({ origin: APP, 'cf-connecting-ip': '203.0.113.9' })
+  options: { body?: unknown; raw?: Uint8Array; cookie?: string; admin?: boolean; devAdmin?: boolean; devToken?: string; origin?: string; headers?: Record<string, string>
+    services?: ApiServices } = {}) {
+  const headers = new Headers({ origin: APP, 'cf-connecting-ip': '203.0.113.9', ...options.headers })
   if (options.body !== undefined) headers.set('content-type', 'application/json')
   if (options.cookie) headers.set('cookie', options.cookie)
   if (options.admin) headers.set('cf-access-jwt-assertion', await issuer.token())
@@ -71,7 +74,7 @@ export async function call(method: string, path: string,
   const body = options.raw ?? (options.body === undefined ? undefined : JSON.stringify(options.body))
   const origin = options.origin ?? (options.devAdmin ? 'http://127.0.0.1:8787' : 'https://api.example.test')
   const response = await handle(new Request(`${origin}/api/lb${path}`, { method, headers, body }), env, ctx,
-    { services: { oauth: { discord: fakeDiscord } } })
+    { services: { oauth: { discord: fakeDiscord }, ...options.services } })
   const type = response.headers.get('content-type') ?? ''
   const parsed = type.includes('json') ? await response.json() as any : null // eslint-disable-line @typescript-eslint/no-explicit-any
   return { status: response.status, headers: response.headers, body: parsed }
@@ -117,7 +120,8 @@ export const boardDb = (resonator = '1108') => env.BOARDS.instances.get(resonato
 
 // what was queued, a group message (bulk work, many builds) taken apart into one cell message per build
 export const cellsOf = (messages: unknown[]): CellMessage[] =>
-  messages.flatMap((message) => isGroupMessage(message) ? cellMessagesOfGroup(message) : [message as CellMessage])
+  messages.flatMap((message) => isGroupMessage(message) ? cellMessagesOfGroup(message) : isJobMessage(message) ? cellMessagesOfJob(message)
+    : [message as CellMessage])
 
 // the queued messages, as cells (cellsOf)
 export const takeCells = () => cellsOf(env.SCORE_QUEUE.take())
@@ -155,11 +159,11 @@ export async function placeScored(uid: string, score: number | null, { at = 1, d
   const hash = linkHash ?? n.toString(16).padStart(64, '0')
   const registry = shardOfLink(env, hash)
   const { card } = await registry.stub.record(registry.shard, { linkHash: hash, contentType: 'image/jpeg', byteSize: 1,
-    imageSha256: `image-${n}`, lastModified: drawnAt })
+    imageSha256: `image-${n}`, source: 'kuro', lastModified: drawnAt })
   const snapHash = `hash-${uid}-${n}`
   const board = boardOf(env, 1108)
   const { placement } = await board.place(1108, { uid: Number(uid), player: (await playerFacts(env.LB, uid))!, card: card.id,
-    snap: packSnapshot(snapshot), snapHash, seq, drawnAt, owner, now: at })
+    snap: packSnapshot(snapshot), snapHash, seq, drawnAt, owner, verified: true, now: at })
   expect(env.SCORE_QUEUE.sent).toHaveLength(1)
   if (score != null) await scoreQueued(score, Number(weapon))
   await settle()
@@ -184,7 +188,9 @@ export function setUpAccountHarness(): void {
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) === `https://${TEAM}/cdn-cgi/access/certs`) return Response.json(issuer.certs)
       if (String(input) === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') return Response.json({ success: true })
-      // the discord image cdn returns the same png for every avatar and banner
+      // the discord image cdn returns the same png for every avatar and banner, and a gif for an animated avatar only
+      if (/^https:\/\/cdn\.discordapp\.com\/avatars\/.*\.gif\?/.test(String(input))) return new Response(GIF, { headers: { 'content-type': 'image/gif' } })
+      if (/^https:\/\/cdn\.discordapp\.com\/.*\.gif\?/.test(String(input))) return new Response(null, { status: 415 })
       if (String(input).startsWith('https://cdn.discordapp.com/')) return new Response(PNG, { headers: { 'content-type': 'image/png' } })
       return realFetch(input as RequestInfo, init)
     })

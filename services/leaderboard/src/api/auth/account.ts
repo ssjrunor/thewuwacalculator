@@ -37,7 +37,7 @@ const providersOf = (context: RouteContext) => context.services.oauth ?? configu
 function providerFor(context: RouteContext): { id: LoginProvider; provider: OAuthProvider } {
   const id = context.params.provider as LoginProvider
   const provider = Object.hasOwn(providersOf(context), id) ? providersOf(context)[id] : undefined
-  if (!provider) throw new HttpError('not_found', "hmm... that sign-in method isn't available. reopen your account window and try another one.")
+  if (!provider) throw new HttpError('not_found', "that sign-in method isn't available")
   return { id, provider }
 }
 
@@ -144,8 +144,8 @@ export async function removeLogin(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context)
   const db = context.env.LB
   const logins = await loginsOf(db, session.accountId)
-  if (!logins.some((login) => login.provider === context.params.provider)) throw new HttpError('not_found', "hmm... that sign-in method isn't available. reopen your account window and try another one.")
-  if (logins.length < 2) throw new HttpError('bad_request', "hold on... keep at least one sign-in method so you can get back into your account :P")
+  if (!logins.some((login) => login.provider === context.params.provider)) throw new HttpError('not_found', "that sign-in method isn't available")
+  if (logins.length < 2) throw new HttpError('bad_request', "keep at least one sign-in method, or you're locked out")
   await db.batch([deleteLoginStatement(db, session.accountId, context.params.provider as LoginProvider),
     auditStatement(db, { actorKind: 'account', actorId: session.accountId, action: 'account.login_remove', subjectKind: 'account',
       subjectId: session.accountId, data: { provider: context.params.provider } }, context.now)])
@@ -158,7 +158,7 @@ export async function unlinkUid(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context)
   const db = context.env.LB
   const uid = context.params.uid
-  if ((await linkOf(db, uid))?.account_id !== session.accountId) throw new HttpError('not_found', "hmm... that UID isn't linked to this account. refresh your account details and try again.")
+  if ((await linkOf(db, uid))?.account_id !== session.accountId) throw new HttpError('not_found', "that UID isn't on this account")
   await db.batch([unlinkUidStatement(db, uid),
     auditStatement(db, { actorKind: 'account', actorId: session.accountId, action: 'uid.unlink', subjectKind: 'player', subjectId: uid }, context.now)])
   return json(await meFor(db, session, context.now))

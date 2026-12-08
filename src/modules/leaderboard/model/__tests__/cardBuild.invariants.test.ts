@@ -26,7 +26,7 @@ function fixture() {
     members: ['1108', '1109', '1110'], weaponId: '21020086', weaponRole: 'signature' }, status: 'ok',
     reason: null, score: 134.93, damage: 10_000_000, dpr: null, rank: 1, total: 1 }
   const detail: BuildDetailResponse = { rulesetId: 'ruleset', buildId: 'build', uid: null, name: null,
-    scoringStatus: 'scored', submittedAt: 1, drawnAt: 1, stats: null, best: cell, cells: [cell], scoredInput: input,
+    scoringStatus: 'scored', verified: true, submittedAt: 1, drawnAt: 1, stats: null, best: cell, cells: [cell], scoredInput: input,
     card: null,
     snapshot: { v: 1, gameVer: 'test', uid: '', name: null, resonator: { id: '1108', level: 1, sequence: 6, skillLevels: {} },
       weapon: { id: '21020086', level: 1 }, echoes: [] } }

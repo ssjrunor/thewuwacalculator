@@ -1,0 +1,94 @@
+# thewuwacalculator
+
+> thewuwacalculator is a free, fan-made Wuthering Waves toolkit: a damage calculator and build planner, a GPU-accelerated Echo optimizer, a team rotation simulator, main stat, Sonata set and weapon suggestions, showcase build cards, build scores, and leaderboards that rank real player builds by simulated damage.
+
+thewuwacalculator (https://thewuwacalculator.com) is written as one word, all lowercase. It runs in the browser and needs no account. thewuwacalculator is a free, fan-made tool. It is not affiliated with or endorsed by Kuro Games. Wuthering Waves and its characters and art belong to Kuro Games.
+
+## Tools
+
+- [Modulation: damage calculator and build planner](https://thewuwacalculator.com/modulation): Set a Resonator's level, Resonance Chain, weapon, Echoes and teammates, then read final stats, skill damage and a build score.
+- [Rotation: team DPS calculator](https://thewuwacalculator.com/rotation): Build a team rotation step by step, simulate it and read damage per member, per skill and over time.
+- [Optimizer: Echo optimizer](https://thewuwacalculator.com/optimizer): Search your saved Echoes or theoretical ones for the highest-damage build for one skill or a whole rotation.
+- [Suggestions: main stats, Echo sets and weapons](https://thewuwacalculator.com/suggestions): Rank Echo main stats, Sonata sets and weapons by the damage each one adds to your build.
+- [Showcase: build card maker](https://thewuwacalculator.com/showcase): Turn a build into a Seal or Classic showcase card and export it as an image.
+- [Leaderboards: top builds ranked](https://thewuwacalculator.com/leaderboard): Real player builds read from Kuro build cards, simulated across team and weapon scenarios and ranked per Resonator.
+- [Docs: damage, scoring and optimizer math](https://thewuwacalculator.com/docs): Every step behind build scores, Echo scores, Crit Value, Tune Break, negative effects and the optimizer search.
+- [Guides: how to use each page](https://thewuwacalculator.com/guides): Illustrated, step-by-step guides for every page of the app.
+
+## Docs
+
+- [Wuthering Waves Build Score, Echo Score & Crit Value Explained](https://thewuwacalculator.com/docs/build-evaluation): How thewuwacalculator scores a Wuthering Waves build against 0%, 100% and 200% reference builds, how Echo scores and stat weights work, and how Crit Value is counted.
+- [How the Wuthering Waves Echo Optimizer Works](https://thewuwacalculator.com/docs/optimizer-engine): How thewuwacalculator's Echo optimizer turns a build into damage templates, searches inventory and theoretical Echoes on the CPU and GPU, and ranks main stats, sets and weapons.
+- [Wuthering Waves Tune Break & Negative Effect Damage Formula](https://thewuwacalculator.com/docs/negative-effects): The Wuthering Waves damage formulas for level-based Tune Break and stack-based negative effects, with enemy multipliers, bonuses and Crit, as thewuwacalculator computes them.
+- [Full docs and guides as plain text](https://thewuwacalculator.com/llms-full.txt)
+
+## Leaderboards
+
+- [Aalto leaderboard](https://thewuwacalculator.com/leaderboard/aalto): the best Aalto builds, ranked by build score
+- [Aemeath leaderboard](https://thewuwacalculator.com/leaderboard/aemeath): the best Aemeath builds, ranked by build score
+- [Aero Rover leaderboard](https://thewuwacalculator.com/leaderboard/rover-aero): the best Aero Rover builds, ranked by build score
+- [Augusta leaderboard](https://thewuwacalculator.com/leaderboard/augusta): the best Augusta builds, ranked by build score
+- [Baizhi leaderboard](https://thewuwacalculator.com/leaderboard/baizhi): the best Baizhi builds, ranked by build score
+- [Brant leaderboard](https://thewuwacalculator.com/leaderboard/brant): the best Brant builds, ranked by build score
+- [Buling leaderboard](https://thewuwacalculator.com/leaderboard/buling): the best Buling builds, ranked by build score
+- [Calcharo leaderboard](https://thewuwacalculator.com/leaderboard/calcharo): the best Calcharo builds, ranked by build score
+- [Camellya leaderboard](https://thewuwacalculator.com/leaderboard/camellya): the best Camellya builds, ranked by build score
+- [Cantarella leaderboard](https://thewuwacalculator.com/leaderboard/cantarella): the best Cantarella builds, ranked by build score
+- [Carlotta leaderboard](https://thewuwacalculator.com/leaderboard/carlotta): the best Carlotta builds, ranked by build score
+- [Cartethyia leaderboard](https://thewuwacalculator.com/leaderboard/cartethyia): the best Cartethyia builds, ranked by build score
+- [Changli leaderboard](https://thewuwacalculator.com/leaderboard/changli): the best Changli builds, ranked by build score
+- [Chisa leaderboard](https://thewuwacalculator.com/leaderboard/chisa): the best Chisa builds, ranked by build score
+- [Chixia leaderboard](https://thewuwacalculator.com/leaderboard/chixia): the best Chixia builds, ranked by build score
+- [Ciaccona leaderboard](https://thewuwacalculator.com/leaderboard/ciaccona): the best Ciaccona builds, ranked by build score
+- [Danjin leaderboard](https://thewuwacalculator.com/leaderboard/danjin): the best Danjin builds, ranked by build score
+- [Denia leaderboard](https://thewuwacalculator.com/leaderboard/denia): the best Denia builds, ranked by build score
+- [Electro Rover leaderboard](https://thewuwacalculator.com/leaderboard/rover-electro): the best Electro Rover builds, ranked by build score
+- [Encore leaderboard](https://thewuwacalculator.com/leaderboard/encore): the best Encore builds, ranked by build score
+- [Galbrena leaderboard](https://thewuwacalculator.com/leaderboard/galbrena): the best Galbrena builds, ranked by build score
+- [Havoc Rover leaderboard](https://thewuwacalculator.com/leaderboard/rover-havoc): the best Havoc Rover builds, ranked by build score
+- [Hiyuki leaderboard](https://thewuwacalculator.com/leaderboard/hiyuki): the best Hiyuki builds, ranked by build score
+- [Hsin leaderboard](https://thewuwacalculator.com/leaderboard/hsin): the best Hsin builds, ranked by build score
+- [Iuno leaderboard](https://thewuwacalculator.com/leaderboard/iuno): the best Iuno builds, ranked by build score
+- [Jianxin leaderboard](https://thewuwacalculator.com/leaderboard/jianxin): the best Jianxin builds, ranked by build score
+- [Jingran leaderboard](https://thewuwacalculator.com/leaderboard/jingran): the best Jingran builds, ranked by build score
+- [Jinhsi leaderboard](https://thewuwacalculator.com/leaderboard/jinhsi): the best Jinhsi builds, ranked by build score
+- [Jiyan leaderboard](https://thewuwacalculator.com/leaderboard/jiyan): the best Jiyan builds, ranked by build score
+- [Lily leaderboard](https://thewuwacalculator.com/leaderboard/lily): the best Lily builds, ranked by build score
+- [Lingyang leaderboard](https://thewuwacalculator.com/leaderboard/lingyang): the best Lingyang builds, ranked by build score
+- [Lucilla leaderboard](https://thewuwacalculator.com/leaderboard/lucilla): the best Lucilla builds, ranked by build score
+- [Lucy leaderboard](https://thewuwacalculator.com/leaderboard/lucy): the best Lucy builds, ranked by build score
+- [Lumi leaderboard](https://thewuwacalculator.com/leaderboard/lumi): the best Lumi builds, ranked by build score
+- [Lupa leaderboard](https://thewuwacalculator.com/leaderboard/lupa): the best Lupa builds, ranked by build score
+- [Luuk Herssen leaderboard](https://thewuwacalculator.com/leaderboard/luuk-herssen): the best Luuk Herssen builds, ranked by build score
+- [Lynae leaderboard](https://thewuwacalculator.com/leaderboard/lynae): the best Lynae builds, ranked by build score
+- [Mornye leaderboard](https://thewuwacalculator.com/leaderboard/mornye): the best Mornye builds, ranked by build score
+- [Mortefi leaderboard](https://thewuwacalculator.com/leaderboard/mortefi): the best Mortefi builds, ranked by build score
+- [Phoebe leaderboard](https://thewuwacalculator.com/leaderboard/phoebe): the best Phoebe builds, ranked by build score
+- [Phrolova leaderboard](https://thewuwacalculator.com/leaderboard/phrolova): the best Phrolova builds, ranked by build score
+- [Qingxiao leaderboard](https://thewuwacalculator.com/leaderboard/qingxiao): the best Qingxiao builds, ranked by build score
+- [Qiuyuan leaderboard](https://thewuwacalculator.com/leaderboard/qiuyuan): the best Qiuyuan builds, ranked by build score
+- [Rebecca leaderboard](https://thewuwacalculator.com/leaderboard/rebecca): the best Rebecca builds, ranked by build score
+- [Roccia leaderboard](https://thewuwacalculator.com/leaderboard/roccia): the best Roccia builds, ranked by build score
+- [Sanhua leaderboard](https://thewuwacalculator.com/leaderboard/sanhua): the best Sanhua builds, ranked by build score
+- [Shorekeeper leaderboard](https://thewuwacalculator.com/leaderboard/shorekeeper): the best Shorekeeper builds, ranked by build score
+- [Sigrika leaderboard](https://thewuwacalculator.com/leaderboard/sigrika): the best Sigrika builds, ranked by build score
+- [Spectro Rover leaderboard](https://thewuwacalculator.com/leaderboard/rover-spectro): the best Spectro Rover builds, ranked by build score
+- [Suisui leaderboard](https://thewuwacalculator.com/leaderboard/suisui): the best Suisui builds, ranked by build score
+- [Suoming leaderboard](https://thewuwacalculator.com/leaderboard/suoming): the best Suoming builds, ranked by build score
+- [Taoqi leaderboard](https://thewuwacalculator.com/leaderboard/taoqi): the best Taoqi builds, ranked by build score
+- [Verina leaderboard](https://thewuwacalculator.com/leaderboard/verina): the best Verina builds, ranked by build score
+- [Xiangli Yao leaderboard](https://thewuwacalculator.com/leaderboard/xiangli-yao): the best Xiangli Yao builds, ranked by build score
+- [Yangyang leaderboard](https://thewuwacalculator.com/leaderboard/yangyang): the best Yangyang builds, ranked by build score
+- [Yangyang Xuanling leaderboard](https://thewuwacalculator.com/leaderboard/yangyang-xuanling): the best Yangyang Xuanling builds, ranked by build score
+- [Yinlin leaderboard](https://thewuwacalculator.com/leaderboard/yinlin): the best Yinlin builds, ranked by build score
+- [Youhu leaderboard](https://thewuwacalculator.com/leaderboard/youhu): the best Youhu builds, ranked by build score
+- [Yuanwu leaderboard](https://thewuwacalculator.com/leaderboard/yuanwu): the best Yuanwu builds, ranked by build score
+- [Zani leaderboard](https://thewuwacalculator.com/leaderboard/zani): the best Zani builds, ranked by build score
+- [Zhezhi leaderboard](https://thewuwacalculator.com/leaderboard/zhezhi): the best Zhezhi builds, ranked by build score
+
+## Optional
+
+- [Guides](https://thewuwacalculator.com/guides): how to use each page
+- [Changelog](https://thewuwacalculator.com/changelog): updates and Wuthering Waves patch support
+- [Privacy Policy](https://thewuwacalculator.com/privacy)
+- [Terms of Service](https://thewuwacalculator.com/terms)

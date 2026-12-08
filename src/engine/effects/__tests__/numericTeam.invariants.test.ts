@@ -1,6 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: verifies the numericTeam.invariants.test behavior and its compatibility invariants.
+  description: checks the numeric team effect kernel: source-stat ordering and chains, Unison Boon and shared field
+               counts, scoped state writes, and agreement with the object executor and detailed rows.
 */
 
 import { describe, expect, it } from 'vitest'
@@ -23,6 +24,9 @@ import {
   prepareRunEnv,
   prepareRotationProgram,
 } from '@/engine/rotation/execute.ts'
+import { PortableTeam, TEAM_INPUT } from '@/engine/rotation/portable/team.ts'
+import { executeScalarProgram } from '@/engine/rotation/portable/ir.ts'
+import { finalTopCell } from '@/engine/rotation/numericLayout.ts'
 import {
   forkNumericTeam,
   materializeNumericContext,
@@ -107,6 +111,30 @@ describe('numeric team effect kernel', () => {
     const shared = read('team1').finalStats.critDmg
     writeNumericRuntime(packed, sk.id, 'state.controls.resonator:1505:inner_stellarealm:active', false)
     expect(shared - read('team1').finalStats.critDmg).toBeCloseTo(25)
+  })
+
+  it('applies a source stat built on another source the same way in the compiled program, at every Crit. Rate', () => {
+    const qiuyuan = getResSeedBy('1411')!, shorekeeper = getResSeedBy('1505')!
+    // 5% base Crit. Rate plus these, with Shorekeeper's 12.5% on top: under the 50% his buff starts at with and
+    // without her, over it only with her, over it either way, and past its cap
+    for (const added of [20, 39.6, 50, 80]) {
+      const q = makeResRuntime(qiuyuan), sk = makeResRuntime(shorekeeper)
+      for (const runtime of [q, sk]) { runtime.base.level = 90; runtime.build.team = [q.id, sk.id, null] }
+      q.state.manualBuffs.quick.critRate = added
+      sk.state.manualBuffs.quick.energyRegen = 150
+      q.state.controls['resonator:1411:sundering_strike:active'] = true
+      sk.state.controls['resonator:1505:inner_stellarealm:active'] = true
+      const graph = makeCombatGraph({ actRt: q, activeSeed: qiuyuan, partRts: { [sk.id]: sk } })
+      const packed = forkNumericTeam(makeCombatEnv({ graph, targetSlotId: 'active', enemy: makeEnemy() }).numericTeam!)
+      const replayed = materializeNumericContext(packed, graph, 'active', makeEnemy()).finalStats
+      const portable = new PortableTeam(graph, makeEnemy(), q.id, [])
+      portable.sync()
+      const lane = portable.sourceLane
+      const program = portable.ir.finish([portable.finals[lane]![finalTopCell('critRate')]!, portable.finals[lane]![finalTopCell('critDmg')]!])
+      const [critRate, critDmg] = executeScalarProgram(program, new Float64Array(TEAM_INPUT.count))
+      expect([added, critRate]).toEqual([added, expect.closeTo(replayed.critRate, 9)])
+      expect([added, critDmg]).toEqual([added, expect.closeTo(replayed.critDmg, 9)])
+    }
   })
 
   it('writes Unison Boon as a capped team rotation condition in both executors', () => {
@@ -351,7 +379,7 @@ describe('numeric team effect kernel', () => {
     }
   })
 
-  it('keeps packed score execution equal to detailed rows for each baseline advanced rotation', () => {
+  it('matches packed score execution to detailed rows for each baseline advanced rotation', () => {
     const seeds = ['1108', '1212', '1413'].map((id) => getResSeedBy(id))
     if (seeds.some((seed) => !seed)) throw new Error('Missing baseline team data')
     const resolved = seeds as NonNullable<typeof seeds[number]>[]

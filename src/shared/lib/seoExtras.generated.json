@@ -1,0 +1,616 @@
+{
+  "boards": {
+    "1102": {
+      "id": "1102",
+      "slug": "sanhua",
+      "name": "Sanhua",
+      "attribute": "glacio",
+      "rarity": 4,
+      "image": "/assets/app/social/boards/1102.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1103": {
+      "id": "1103",
+      "slug": "baizhi",
+      "name": "Baizhi",
+      "attribute": "glacio",
+      "rarity": 4,
+      "image": "/assets/app/social/boards/1103.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1104": {
+      "id": "1104",
+      "slug": "lingyang",
+      "name": "Lingyang",
+      "attribute": "glacio",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1104.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1105": {
+      "id": "1105",
+      "slug": "zhezhi",
+      "name": "Zhezhi",
+      "attribute": "glacio",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1105.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1106": {
+      "id": "1106",
+      "slug": "youhu",
+      "name": "Youhu",
+      "attribute": "glacio",
+      "rarity": 4
+    },
+    "1107": {
+      "id": "1107",
+      "slug": "carlotta",
+      "name": "Carlotta",
+      "attribute": "glacio",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1107.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1108": {
+      "id": "1108",
+      "slug": "hiyuki",
+      "name": "Hiyuki",
+      "attribute": "glacio",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1108.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1109": {
+      "id": "1109",
+      "slug": "lucilla",
+      "name": "Lucilla",
+      "attribute": "glacio",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1109.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1110": {
+      "id": "1110",
+      "slug": "suisui",
+      "name": "Suisui",
+      "attribute": "glacio",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1110.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1202": {
+      "id": "1202",
+      "slug": "chixia",
+      "name": "Chixia",
+      "attribute": "fusion",
+      "rarity": 4
+    },
+    "1203": {
+      "id": "1203",
+      "slug": "encore",
+      "name": "Encore",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1203.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1204": {
+      "id": "1204",
+      "slug": "mortefi",
+      "name": "Mortefi",
+      "attribute": "fusion",
+      "rarity": 4,
+      "image": "/assets/app/social/boards/1204.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1205": {
+      "id": "1205",
+      "slug": "changli",
+      "name": "Changli",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1205.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1206": {
+      "id": "1206",
+      "slug": "brant",
+      "name": "Brant",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1206.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1207": {
+      "id": "1207",
+      "slug": "lupa",
+      "name": "Lupa",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1207.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1208": {
+      "id": "1208",
+      "slug": "galbrena",
+      "name": "Galbrena",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1208.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1209": {
+      "id": "1209",
+      "slug": "mornye",
+      "name": "Mornye",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1209.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1210": {
+      "id": "1210",
+      "slug": "aemeath",
+      "name": "Aemeath",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1210.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1211": {
+      "id": "1211",
+      "slug": "denia",
+      "name": "Denia",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1211.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1212": {
+      "id": "1212",
+      "slug": "jingran",
+      "name": "Jingran",
+      "attribute": "fusion",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1212.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1301": {
+      "id": "1301",
+      "slug": "calcharo",
+      "name": "Calcharo",
+      "attribute": "electro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1301.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1302": {
+      "id": "1302",
+      "slug": "yinlin",
+      "name": "Yinlin",
+      "attribute": "electro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1302.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1303": {
+      "id": "1303",
+      "slug": "yuanwu",
+      "name": "Yuanwu",
+      "attribute": "electro",
+      "rarity": 4
+    },
+    "1304": {
+      "id": "1304",
+      "slug": "jinhsi",
+      "name": "Jinhsi",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1304.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1305": {
+      "id": "1305",
+      "slug": "xiangli-yao",
+      "name": "Xiangli Yao",
+      "attribute": "electro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1305.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1306": {
+      "id": "1306",
+      "slug": "augusta",
+      "name": "Augusta",
+      "attribute": "electro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1306.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1307": {
+      "id": "1307",
+      "slug": "buling",
+      "name": "Buling",
+      "attribute": "electro",
+      "rarity": 4,
+      "image": "/assets/app/social/boards/1307.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1308": {
+      "id": "1308",
+      "slug": "rebecca",
+      "name": "Rebecca",
+      "attribute": "electro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1308.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1309": {
+      "id": "1309",
+      "slug": "rover-electro",
+      "name": "Electro Rover",
+      "attribute": "electro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/rover.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1311": {
+      "id": "1311",
+      "slug": "hsin",
+      "name": "Hsin",
+      "attribute": "electro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1311.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1312": {
+      "id": "1312",
+      "slug": "suoming",
+      "name": "Suoming",
+      "attribute": "electro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1312.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1402": {
+      "id": "1402",
+      "slug": "yangyang",
+      "name": "Yangyang",
+      "attribute": "aero",
+      "rarity": 4,
+      "image": "/assets/app/social/boards/1402.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1403": {
+      "id": "1403",
+      "slug": "aalto",
+      "name": "Aalto",
+      "attribute": "aero",
+      "rarity": 4
+    },
+    "1404": {
+      "id": "1404",
+      "slug": "jiyan",
+      "name": "Jiyan",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1404.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1405": {
+      "id": "1405",
+      "slug": "jianxin",
+      "name": "Jianxin",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1405.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1406": {
+      "id": "1406",
+      "slug": "rover-aero",
+      "name": "Aero Rover",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/rover.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1407": {
+      "id": "1407",
+      "slug": "ciaccona",
+      "name": "Ciaccona",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1407.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1409": {
+      "id": "1409",
+      "slug": "cartethyia",
+      "name": "Cartethyia",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1409.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1410": {
+      "id": "1410",
+      "slug": "iuno",
+      "name": "Iuno",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1410.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1411": {
+      "id": "1411",
+      "slug": "qiuyuan",
+      "name": "Qiuyuan",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1411.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1412": {
+      "id": "1412",
+      "slug": "sigrika",
+      "name": "Sigrika",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1412.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1413": {
+      "id": "1413",
+      "slug": "qingxiao",
+      "name": "Qingxiao",
+      "attribute": "aero",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1413.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1501": {
+      "id": "1501",
+      "slug": "rover-spectro",
+      "name": "Spectro Rover",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/rover.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1503": {
+      "id": "1503",
+      "slug": "verina",
+      "name": "Verina",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1503.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1504": {
+      "id": "1504",
+      "slug": "lumi",
+      "name": "Lumi",
+      "attribute": "electro",
+      "rarity": 4
+    },
+    "1505": {
+      "id": "1505",
+      "slug": "shorekeeper",
+      "name": "Shorekeeper",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1505.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1506": {
+      "id": "1506",
+      "slug": "phoebe",
+      "name": "Phoebe",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1506.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1507": {
+      "id": "1507",
+      "slug": "zani",
+      "name": "Zani",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1507.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1508": {
+      "id": "1508",
+      "slug": "chisa",
+      "name": "Chisa",
+      "attribute": "havoc",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1508.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1509": {
+      "id": "1509",
+      "slug": "lynae",
+      "name": "Lynae",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1509.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1510": {
+      "id": "1510",
+      "slug": "luuk-herssen",
+      "name": "Luuk Herssen",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1510.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1511": {
+      "id": "1511",
+      "slug": "lucy",
+      "name": "Lucy",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1511.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1512": {
+      "id": "1512",
+      "slug": "lily",
+      "name": "Lily",
+      "attribute": "spectro",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1512.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1601": {
+      "id": "1601",
+      "slug": "taoqi",
+      "name": "Taoqi",
+      "attribute": "havoc",
+      "rarity": 4,
+      "image": "/assets/app/social/boards/1601.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1602": {
+      "id": "1602",
+      "slug": "danjin",
+      "name": "Danjin",
+      "attribute": "havoc",
+      "rarity": 4,
+      "image": "/assets/app/social/boards/1602.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1603": {
+      "id": "1603",
+      "slug": "camellya",
+      "name": "Camellya",
+      "attribute": "havoc",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1603.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1604": {
+      "id": "1604",
+      "slug": "rover-havoc",
+      "name": "Havoc Rover",
+      "attribute": "havoc",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/rover.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1606": {
+      "id": "1606",
+      "slug": "roccia",
+      "name": "Roccia",
+      "attribute": "havoc",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1606.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1607": {
+      "id": "1607",
+      "slug": "cantarella",
+      "name": "Cantarella",
+      "attribute": "havoc",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1607.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1608": {
+      "id": "1608",
+      "slug": "phrolova",
+      "name": "Phrolova",
+      "attribute": "havoc",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1608.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    },
+    "1610": {
+      "id": "1610",
+      "slug": "yangyang-xuanling",
+      "name": "Yangyang Xuanling",
+      "attribute": "havoc",
+      "rarity": 5,
+      "image": "/assets/app/social/boards/1610.jpg",
+      "imageWidth": 1200,
+      "imageHeight": 630
+    }
+  },
+  "docTopics": [
+    {
+      "id": "build-evaluation",
+      "title": "Wuthering Waves Build Score, Echo Score & Crit Value Explained",
+      "description": "How thewuwacalculator scores a Wuthering Waves build against 0%, 100% and 200% reference builds, how Echo scores and stat weights work, and how Crit Value is counted."
+    },
+    {
+      "id": "optimizer-engine",
+      "title": "How the Wuthering Waves Echo Optimizer Works",
+      "description": "How thewuwacalculator's Echo optimizer turns a build into damage templates, searches inventory and theoretical Echoes on the CPU and GPU, and ranks main stats, sets and weapons."
+    },
+    {
+      "id": "negative-effects",
+      "title": "Wuthering Waves Tune Break & Negative Effect Damage Formula",
+      "description": "The Wuthering Waves damage formulas for level-based Tune Break and stack-based negative effects, with enemy multipliers, bonuses and Crit, as thewuwacalculator computes them."
+    }
+  ]
+}

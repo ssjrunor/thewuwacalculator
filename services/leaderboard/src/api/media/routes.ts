@@ -23,13 +23,13 @@ export const mediaItem = (row: MediaRow): MediaItem => ({ id: row.id, purpose: r
 
 const isPurpose = (value: string | null): value is MediaPurpose => value === 'avatar' || value === 'banner' || value === 'card'
 
-/** POST /media?purpose=avatar|banner|card with the image as the body. */
+// POST /media?purpose=avatar|banner|card with the image as the body
 export async function uploadMedia(context: RouteContext): Promise<Response> {
   const { env, now } = context
   const session = await requireAccount(context)
   await rateLimit(env.SUBMIT_LIMIT, `media:${session.accountId}`)
   const purpose = context.url.searchParams.get('purpose')
-  if (!isPurpose(purpose)) throw new HttpError('bad_request', "hmm... choose an avatar, banner or card image to upload :P")
+  if (!isPurpose(purpose)) throw new HttpError('bad_request', 'not sure what that image is for')
   const declared = Number(context.request.headers.get('content-length') ?? 0)
   if (declared > MEDIA_LIMITS[purpose].bytes) throw tooLarge(purpose)
   const bytes = new Uint8Array(await context.request.arrayBuffer())
@@ -39,40 +39,40 @@ export async function uploadMedia(context: RouteContext): Promise<Response> {
   if (!exempt) {
     const { pendingMedia } = await limitsOf(env.LB, session.accountId, now)
     if (await pendingCount(env.LB, session.accountId) >= pendingMedia) {
-      throw new HttpError('rate_limited', "hold on... you've reached the limit for images awaiting review. wait for staff to review your earlier uploads before adding more :P")
+      throw new HttpError('rate_limited', 'too many images are already waiting on staff')
     }
   }
   const id = await storeMedia(env, { accountId: session.accountId, purpose, bytes, approvedBy: exempt ? staffName(exempt) : null }, now)
   return json(mediaItem((await getMedia(env.LB, id))!), { status: 201 })
 }
 
-/** GET /media: the signed-in account's uploads. */
+// GET /media: the signed-in account's uploads
 export async function listOwnMedia(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context)
   const body: MediaListResponse = { media: (await mediaOf(context.env.LB, session.accountId)).map(mediaItem) }
   return json(body)
 }
 
-/** GET /media/:id: approved images for anyone, cached long because an id's bytes are immutable; pending images for
-    the owner and staff only. */
+// GET /media/:id: approved images for anyone, cached long because an id's bytes are immutable; pending images for
+// the owner and staff only
 export async function getMediaFile(context: RouteContext): Promise<Response> {
   const { env } = context
   const media = await getMedia(env.LB, context.params.id)
-  if (!media || media.status === 'deleted' || media.status === 'rejected') throw new HttpError('not_found', "hmm... that image isn't available. it may have been removed or may still be awaiting review.")
+  if (!media || media.status === 'deleted' || media.status === 'rejected') throw new HttpError('not_found', "that image isn't available")
   if (media.status !== 'approved' && (await optionalSession(context))?.accountId !== media.account_id
-    && !await staffWith(context, 'media.review')) throw new HttpError('not_found', "hmm... that image isn't available. it may have been removed or may still be awaiting review.")
+    && !await staffWith(context, 'media.review')) throw new HttpError('not_found', "that image isn't available")
   const object = await env.CARDS.get(media.r2_key)
-  if (!object) throw new HttpError('not_found', "hmm... that image isn't available. it may have been removed or may still be awaiting review.")
+  if (!object) throw new HttpError('not_found', "that image isn't available")
   return new Response(object.body, { headers: { 'content-type': media.content_type, 'x-content-type-options': 'nosniff',
     'cache-control': media.status === 'approved' ? 'public, max-age=86400, immutable' : 'private, no-store' } })
 }
 
-/** DELETE /media/:id: the owner takes an upload down; documents naming it stop showing it. */
+// DELETE /media/:id: the owner takes an upload down; documents naming it stop showing it
 export async function deleteOwnMedia(context: RouteContext): Promise<Response> {
   const { env, now } = context
   const session = await requireAccount(context)
   const media = await getMedia(env.LB, context.params.id)
-  if (!media || media.account_id !== session.accountId || media.status === 'deleted') throw new HttpError('not_found', "hmm... that image isn't available. it may have been removed or may still be awaiting review.")
+  if (!media || media.account_id !== session.accountId || media.status === 'deleted') throw new HttpError('not_found', "that image isn't available")
   await env.LB.batch([setMediaStatusStatement(env.LB, media.id, 'deleted', null, now),
     auditStatement(env.LB, { actorKind: 'account', actorId: session.accountId, action: 'media.delete', subjectKind: 'media', subjectId: media.id }, now)])
   await env.CARDS.delete(media.r2_key)

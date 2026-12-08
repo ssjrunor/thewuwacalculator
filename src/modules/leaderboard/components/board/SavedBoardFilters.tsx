@@ -13,11 +13,12 @@ import type { BoardView, ViewsDoc } from '@/domain/leaderboard/documents'
 import { lbApi } from '../../api/client'
 import { errorText } from '../../model/cardTrack'
 import { useScope } from '../../state/ctx'
+import { said } from '../../chrome/toasts'
 
 export interface ViewFilter { team: string | null; weapon: string | null; region: string | null; sequence: number | null }
 
 const MAX_VIEWS = 30
-// the account's views, read once per session and shared by every board.
+// the account's views, read once per session and shared by every board
 let views: BoardView[] | null = null
 let asked: string | null = null
 const listeners = new Set<() => void>()
@@ -57,7 +58,7 @@ export function SavedBoardFilters({ rid, filter, apply }: { rid: string; filter:
     if (!n) return
     const v: BoardView = { name: n, resonatorId: rid, ...(filter.team ? { team: filter.team } : {}), ...(filter.weapon ? { weapon: filter.weapon } : {}),
       ...(filter.region ? { region: filter.region } : {}), ...(filter.sequence != null ? { sequence: filter.sequence } : {}) }
-    write([...all, v], `Saved "${n}".`)
+    write([...all, v], said.viewSaved(n))
     setNaming(false)
     setName('')
   }
@@ -72,7 +73,7 @@ export function SavedBoardFilters({ rid, filter, apply }: { rid: string; filter:
           <span key={`${v.name}-${all.indexOf(v)}`} className={`bvw-v${on ? ' on' : ''}`}>
             <button type="button" onClick={() => apply(filterOf(v))}>{v.name}</button>
             <button type="button" className="bvw-x" aria-label={`Delete ${v.name}`} title="Delete view"
-              onClick={() => write(all.filter((x) => x !== v), `Deleted "${v.name}".`)}><X aria-hidden="true" /></button>
+              onClick={() => write(all.filter((x) => x !== v), said.viewDeleted(v.name))}><X aria-hidden="true" /></button>
           </span>
         )
       })}
@@ -85,7 +86,7 @@ export function SavedBoardFilters({ rid, filter, apply }: { rid: string; filter:
         </form>
       ) : filtered && !saved && all.length < MAX_VIEWS ? (
         <button type="button" className="bvw-v add" onClick={() => setNaming(true)}><Plus aria-hidden="true" />Save this view</button>
-      ) : !mine.length ? <span className="bvw-hint">pick a team, weapon, server or sequence, then save those filters as a view :P</span> : null}
+      ) : null}
     </div>
   )
 }

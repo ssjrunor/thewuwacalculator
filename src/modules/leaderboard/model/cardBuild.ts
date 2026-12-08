@@ -17,6 +17,8 @@ import type { CombatScenario } from '@/domain/entities/combatScenario'
 import { ensureResonatorData } from '@/data/gameData'
 import { getResSeedBy, resResBaseSt } from '@/data/catalog/resonatorSeedService'
 import { getSntSetNam } from '@/data/gameData/catalog/sonataSets'
+import { roverPairFor } from '@/domain/entities/roverGender'
+import { ROVER_PAIR_ART } from './format'
 import { canonicalResonatorId, cardScenarioInput, createScenario } from '@/engine/leaderboard'
 import { mkActRt, mkPartRtLkp } from '@/engine/runtime/runtimeAdapters'
 import { getBuildStats } from '@/engine/pipeline/buildStats'
@@ -41,12 +43,12 @@ export interface CardBuild {
 // the input a cell was scored with: the detail's own for the best cell, or one fetched for other cells
 // (GET /builds/:id/scenarios/:sid/input)
 export function cardInput(detail: BuildDetailResponse, cell: ScenarioCell, input: ScenarioInput | null | undefined = detail.scoredInput): ScenarioInput {
-  if (!input) throw new CardBuildError("hmm... we can't show this build's card right now. try again later :(")
+  if (!input) throw new CardBuildError("can't draw this card yet")
   const scored = input.members.find(member => member.slot === input.scoredSlot && member.role === 'scored')
   if (input.scenarioId !== cell.scenario.id || !scored
     || canonicalResonatorId(scored.resonatorId) !== canonicalResonatorId(detail.snapshot.resonator.id)
     || scored.weapon.id !== cell.scenario.weaponId) {
-    throw new CardBuildError("hmm... we can't show the card for this team and weapon right now. try another available option or check back later :(")
+    throw new CardBuildError("can't draw this team and weapon yet")
   }
   return structuredClone(input)
 }
@@ -57,7 +59,7 @@ export function loadCardBuild(detail: BuildDetailResponse, cell: ScenarioCell, i
 
 const ROLE_ORDER: WeaponRole[] = ['signature', 'primary', 'alternative', 'standard']
 
-// the weapon the board's top scenario scores with: what stands in on a card that drew none
+// the weapon the board's top scenario scores with, used on a card that drew none
 export function standInWeapon(scenarios: ScenarioSummary[], resonatorId: string): string | null {
   const own = scenarios.filter((scenario) => canonicalResonatorId(scenario.resonatorId) === canonicalResonatorId(resonatorId))
   own.sort((a, b) => a.teamRank - b.teamRank || ROLE_ORDER.indexOf(a.weaponRole) - ROLE_ORDER.indexOf(b.weaponRole))
@@ -71,7 +73,7 @@ export async function loadPendingCard(detail: Pick<BuildDetailResponse, 'buildId
   if (!detail.snapshot.weapon.id) {
     const live = await queryClient.fetchQuery(lbq.live()).catch(() => null)
     fallback = live ? standInWeapon(live.scenarios, detail.snapshot.resonator.id) : null
-    if (!fallback) throw new CardBuildError("hmm... this card drew no weapon, and no board weapon could stand in. try again later :(")
+    if (!fallback) throw new CardBuildError('no weapon to draw with')
   }
   return drawCard(detail, cardScenarioInput(detail.snapshot, fallback))
 }
@@ -81,12 +83,14 @@ async function drawCard(detail: Pick<BuildDetailResponse, 'buildId'>, input: Sce
   await ensureResonatorData(ids)
   const scenario = createScenario({ ...input, scenarioId: `card:${detail.buildId}:${input.scenarioId}` })
   const runtime = mkActRt(scenario)
-  if (!runtime) throw new CardBuildError("oopsies... we couldn't display this build. refresh the page and try again :(")
+  if (!runtime) throw new CardBuildError("couldn't draw this build, sorry")
   const partRts = mkPartRtLkp(scenario)
   const seed = getResSeedBy(runtime.id)
   const stats = seed ? getBuildStats(runtime, resResBaseSt(seed, runtime.base.level)) : null
   const combat = computeShowcaseStats({ runtime, runtimesById: partRts, enemy: scenario.target, selectedTargets: {} })
-  const rail = makeRailModel(runtime.id, { actResId: runtime.id, runtime, partRtsById: partRts, initRtsById: partRts })
+  const model = makeRailModel(runtime.id, { actResId: runtime.id, runtime, partRtsById: partRts, initRtsById: partRts })
+  // a rover teammate is the scenario's, not the player's, so the card shows both forms
+  const rail = { ...model, teamSupports: model.teamSupports.map((mate) => roverPairFor(mate.id) ? { ...mate, ...ROVER_PAIR_ART } : mate) }
   const showcase: ShowcaseBuildModel = {
     combatStatsView: combat ? makeStatsView(runtime, combat) : null,
     buildStatsView: stats ? makeStatsView(runtime, stats) : null,

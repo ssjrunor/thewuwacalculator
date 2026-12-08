@@ -68,6 +68,7 @@ export class PortableDsl {
     if (expression.type === 'const') return ir.constant(expression.value)
     if (expression.type === 'add') return ir.sum(expression.values.map((value) => this.formula(value, read, authored)))
     if (expression.type === 'mul') return ir.product(expression.values.map((value) => this.formula(value, read, authored)))
+    if (expression.type === 'floor') return ir.operation(ScalarOp.floor, this.formula(expression.value, read, authored))
     if (expression.type === 'clamp') {
       let value = this.formula(expression.value, read, authored)
       if (expression.min !== undefined) value = ir.max(ir.constant(expression.min), value)
@@ -131,7 +132,7 @@ export class PortableDsl {
   formulaScale(expression: FormExpr, scale: ScaleReader): Scalar {
     if (expression.type === 'const') return this.ir.one
     if (expression.type === 'add' || expression.type === 'mul') return expression.values.reduce((result, child) => this.ir.min(result, this.formulaScale(child, scale)), this.ir.one)
-    if (expression.type === 'clamp') return this.formulaScale(expression.value, scale)
+    if (expression.type === 'clamp' || expression.type === 'floor') return this.formulaScale(expression.value, scale)
     const path = this.path(expression.path, expression.from)
     return scale(path.from, path.path)
   }

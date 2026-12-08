@@ -23,18 +23,16 @@ import { decodeCoreWeaponCatalog, type CoreWeaponCatalog } from '@/data/gameData
 
 const GAME_DATA_KEY = '__wuwaGameDataState__'
 
-/* whether the host still needs the full calculation data. the browser app
-   registers a route check at startup; workers, node and server runtimes keep
-   the default and never release. */
-// the host supplies route-dependent retention policy; non-browser hosts retain calculation data by default.
+// whether the host needs the full calculation data: the browser app registers a route check at startup, and workers,
+// node and server runtimes use the default and never release
 let keepCalculationData: () => boolean = () => true
 
-/** let the host decide when the full calculation data may be released. */
+// the host's release policy for the full calculation data
 export function setCalculationDataPolicy(keep: () => boolean): void {
   keepCalculationData = keep
 }
 
-/** manages registry subscriptions and delayed release around the hmr-safe data state. */
+// manages registry subscriptions and delayed release around the hmr-safe data state
 export class GameDataSession {
   private readonly registryListeners = new Set<() => void>()
   private nonSimulationReleaseTimer: ReturnType<typeof setTimeout> | null = null
@@ -44,7 +42,7 @@ export class GameDataSession {
     const scope = globalThis as typeof globalThis & { [GAME_DATA_KEY]?: GameDataGlbl }
     const existing = scope[GAME_DATA_KEY]
     if (existing) {
-      // development hot reload can retain an older singleton shape.
+      // development hot reload can retain an older singleton shape
       existing.commonSources ??= null
       existing.commonRegistry ??= null
       existing.coreCatalogs ??= null
@@ -130,7 +128,7 @@ export class GameDataSession {
     return () => {
       state.leases.delete(lease)
       if (state.releaseRequested && state.leases.size === 0) {
-        // allow a draft's cleanup/setup pair to settle before releasing kits.
+        // allow a draft's cleanup/setup pair to settle before releasing kits
         setTimeout(() => {
           if (this.getState() === state && state.releaseRequested && state.leases.size === 0) {
             this.releaseCalculationData()
@@ -421,11 +419,13 @@ export class GameDataSession {
     state.resonatorScope = `core:${ids.sort().join(',')}`
     const urls = makeDataUrls(mode)
     state.initializationPromise = (async () => {
-      const [seeds, bundles, weapons, echoes, echoStats, sonataSets, echoSets, manifest] = await Promise.all([
+      const [seeds, scopedBundles, weapons, echoes, echoStats, sonataSets, echoSets, manifest] = await Promise.all([
         fetchGameData(urls.resonatorPickerCatalog).then((response) => response.json() as Promise<ResSeed[]>),
+        // saved state can name a resonator this data set lacks (another branch or
+        // mode); it is left out of the scope, the same as the lazy loader does
         Promise.all(ids.map(async (id) => {
           const response = await fetchGameData(gameDataUrl(mode, `resonators/worker-bundles/${encodeURIComponent(id)}.json`))
-          if (!response.ok) throw new Error(`Resonator data unavailable: ${id}`)
+          if (!response.ok || response.headers?.get('content-type')?.includes('html')) return null
           return response.json() as Promise<ResonatorWorkerBundle>
         })),
         fetchGameData(urls.weaponCoreCatalog).then((response) => response.json() as Promise<CoreWeaponCatalog>).then(decodeCoreWeaponCatalog),
@@ -435,6 +435,7 @@ export class GameDataSession {
         fetchGameData(urls.sonataEffects).then((response) => response.json() as Promise<SetDef[]>),
         fetchGameData(urls.sourceManifest).then((response) => response.json() as Promise<SourceManifest>),
       ])
+      const bundles = scopedBundles.filter((bundle): bundle is ResonatorWorkerBundle => bundle !== null)
       const details = Object.fromEntries(bundles.flatMap((bundle) => bundle.details ? [[bundle.source.source.id, bundle.details]] : []))
       initResCat(seeds)
       initResKitSeeds(Object.fromEntries(bundles.flatMap((bundle) => bundle.seed ? [[bundle.seed.id, bundle.seed]] : [])))
@@ -463,7 +464,7 @@ export class GameDataSession {
       }
       state.coreOnly = true
       // source identities are sufficient for persisted-state validation. the
-      // full source graph is rebuilt only when a calculation route is entered.
+      // full source graph is rebuilt only when a calculation route is entered
       this.installRegistry(state, mkGameDataRe(state.coreCatalogs.sourceStubs))
     })().catch((error) => {
       state.initializationPromise = null
@@ -476,7 +477,7 @@ export class GameDataSession {
 
 const gameDataSession = new GameDataSession()
 
-/** derived caches must release removed kits as soon as the registry changes. */
+// derived caches release removed kits as soon as the registry changes
 export function onGameDataChange(listener: () => void): () => void {
   return gameDataSession.onChange(listener)
 }
@@ -542,17 +543,17 @@ export function gameDataUrl(mode: GameDataMode, path: string): string {
 type GameDataReader = (url: string) => Promise<Response>
 
 const fetchFromOrigin: GameDataReader = (url) => fetch(url)
-// the default reader uses this origin; scoring hosts can supply a verified immutable snapshot reader.
+// the default reader uses this origin; scoring hosts can supply a verified immutable snapshot reader
 let readGameData: GameDataReader = fetchFromOrigin
 
-/** where game data files come from: the app's own /data/<mode>/ by default. a
-    host with no such origin (the leaderboard scorer reads a ruleset's
-    snapshot) supplies its own reader; null restores the default. */
+// where game data files come from: the app's own /data/<mode>/ by default. a
+// host with no such origin (the leaderboard scorer reads a ruleset's
+// snapshot) supplies its own reader; null restores the default
 export function setGameDataReader(reader: GameDataReader | null): void {
   readGameData = reader ?? fetchFromOrigin
 }
 
-/** fetch one game data file (a gameDataUrl) through the current reader. */
+// fetch one game data file (a gameDataUrl) through the current reader
 export function fetchGameData(url: string): Promise<Response> {
   return readGameData(url)
 }
@@ -593,7 +594,7 @@ interface SourceManifest {
 }
 
 // omitted ids preserve the full registry for offline tools and migrations.
-// browser and worker entry points request only their current team.
+// browser and worker entry points request only their current team
 export function initGameData(options: {
   mode?: GameDataMode
   resonatorIds?: readonly string[]
@@ -603,13 +604,13 @@ export function initGameData(options: {
   return gameDataSession.initialize(options)
 }
 
-/** boot routes that only need catalogs and persisted-state validation without
- * constructing the calculation registry and all of its derived indexes. */
+// boot routes that only need catalogs and persisted-state validation without
+// constructing the calculation registry and all of its derived indexes
 export function initCoreGameData(options: { mode?: GameDataMode; resonatorIds?: readonly string[] } = {}): Promise<void> {
   return gameDataSession.initializeCore(options)
 }
 
-// get the global game-data registry (must call initializeGameData first)
+// get the global game-data registry (initializeGameData runs first)
 export function getGameData(): GameDataReg {
   const state = getGameDataG()
   if (!state.registry) {
@@ -619,8 +620,8 @@ export function getGameData(): GameDataReg {
   return state.registry
 }
 
-// the browser keeps full picker metadata but only a bounded set of detailed
-// kits. full initialization remains available to offline tools and migrations.
+// the browser stores full picker metadata but only a bounded set of detailed
+// kits. full initialization remains available to offline tools and migrations
 const RECENT_RESONATOR_LIMIT = 3
 
 export function hasResonatorData(ids: readonly string[]): boolean {
@@ -651,13 +652,13 @@ export async function ensureResonatorData(ids: readonly string[]): Promise<void>
   return gameDataSession.ensureResonators(ids)
 }
 
-/** keep a kit resident while a detached modal or configuration draft uses it. */
+// keep a kit resident while a detached modal or configuration draft uses it
 export function holdResonatorData(ids: readonly string[]): () => void {
   return gameDataSession.hold(getGameDataG(), ids)
 }
 
-/** return to the catalog-only registry after leaving simulation. detached
- * modals can keep a kit lease and delay this release until they close. */
+// return to the catalog-only registry after leaving simulation; a detached modal's kit lease delays this release
+// until it closes
 export function releaseCalculationGameData(): void {
   gameDataSession.releaseCalculationData()
 }
@@ -666,7 +667,7 @@ export function retainResonatorData(ids: readonly string[]): void {
   gameDataSession.retain(ids)
 }
 
-/** validity metadata remains complete even when a detailed kit is not resident. */
+// validity metadata remains complete even when a detailed kit is not resident
 export function getKnownFeatureIds(): ReadonlySet<string> {
   const state = getGameDataG()
   return state.knownFeatureIds ??= new Set(Object.values(getGameData().featuresBySourceKey).flatMap((features) => features.map((feature) => feature.id)))

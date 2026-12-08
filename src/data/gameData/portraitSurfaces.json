@@ -70,6 +70,7 @@
   "/assets/game/resonators/profiles/1610.webp": "#353b47",
   "/assets/game/resonators/profiles/47.webp": "#4d3854",
   "/assets/game/resonators/profiles/49.webp": "#535351",
+  "/assets/game/resonators/profiles/rover.webp": "#2c2d34",
   "/assets/game/resonators/spine/setup/luckdraw/1105.webp": "#404347",
   "/assets/game/resonators/spine/setup/display/luckdraw/1105.webp": "#404347",
   "/assets/game/resonators/spine/setup/luckdraw/1107.webp": "#2d2524",
@@ -220,5 +221,6 @@
   "/assets/game/resonators/sprites/1606.webp": "#34354a",
   "/assets/game/resonators/sprites/1607.webp": "#40455b",
   "/assets/game/resonators/sprites/1608.webp": "#3d2e34",
-  "/assets/game/resonators/sprites/1610.webp": "#303b48"
+  "/assets/game/resonators/sprites/1610.webp": "#303b48",
+  "/assets/game/resonators/sprites/rover.webp": "#2c2d31"
 }

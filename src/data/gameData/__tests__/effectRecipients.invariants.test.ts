@@ -129,7 +129,7 @@ describe('effect recipient contracts', () => {
     }
   })
 
-  it.each(['beta', 'live'])('%s keeps Yinlin Judgment Strike classification across source and compiled surfaces', mode => {
+  it.each(['beta', 'live'])('%s preserves Yinlin Judgment Strike classification across source and compiled surfaces', mode => {
     const read = (file: string) => JSON.parse(readFileSync(new URL(`../../../../public/data/${mode}/resonators/${file}`, import.meta.url), 'utf8'))
     const sources = read('sources.json') as SrcPkg[]
     for (const source of [sources.find(source => source.source.id === '1302'),
@@ -153,14 +153,16 @@ describe('effect recipient contracts', () => {
     expect(on.map((stats, index) => stats.amplify! - off[index]!.amplify!)).toEqual([0, 38, 38])
   })
 
-  it.each(['beta', 'live'])('%s keeps Augusta Battlesong in the amplification channel on every surface', (mode) => {
+  it.each(['beta', 'live'])('%s preserves Augusta Battlesong in the amplification channel on every surface', (mode) => {
     const read = (file: string) => JSON.parse(readFileSync(new URL(`../../../../public/data/${mode}/resonators/${file}`, import.meta.url), 'utf8'))
     const sources = read('sources.json') as SrcPkg[]
     for (const source of [sources.find(source => source.source.id === '1306'),
       read('runtime-bundles/1306.json').source, read('worker-bundles/1306.json').source] as SrcPkg[]) {
       expect(source.effects?.find(effect => effect.id === '1306:battlesong')).toMatchObject({
-        targetScope: 'activeOther', operations: [{ type: 'add_attribute_mod', attribute: 'all',
-          mod: 'amplify', value: { type: 'const', value: 15 } }],
+        // "for all Attributes" is unqualified Amplify, so it sits in the top-stat lane
+        // (amplifyScope.invariants.test.ts)
+        targetScope: 'activeOther', operations: [{ type: 'add_top_stat', stat: 'amplify',
+          value: { type: 'const', value: 15 } }],
       })
     }
   })
@@ -186,7 +188,7 @@ describe('effect recipient contracts', () => {
     }
   })
 
-  it.each(['unison', 'electro_flare'])('keeps Hsin %s Outro on both other teammates across swaps', (mode) => {
+  it.each(['unison', 'electro_flare'])('applies Hsin %s Outro to both other teammates across swaps', (mode) => {
     const items = [active('1506'), hit('first', '1506'), hit('off-field-second', '1312'),
       active('1312'), hit('off-field-first', '1506'), hit('second', '1312'), active('1311'), hit('source', '1311')]
     const run = (enabled: boolean) => execute(['1311', '1506', '1312'], source => {

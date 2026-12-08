@@ -134,6 +134,19 @@ export function teammateEchoes(
   })
 }
 
+// a teammate's echoes with `excess` points of substat crit rate turned into twice as much crit damage, taken from
+// each echo in proportion to the crit rate it rolled (ScenariosFile teammateCrit). the assembler checks that the
+// substats contain that much; a partial build converts what it has
+export function convertCritRate(echoes: EchoInstance[], excess: number): EchoInstance[] {
+  const total = echoes.reduce((sum, echo) => sum + (echo.substats.critRate ?? 0), 0)
+  const share = total > 0 ? Math.min(1, excess / total) : 0
+  return echoes.map((echo) => {
+    const taken = (echo.substats.critRate ?? 0) * share
+    return taken > 0 ? { ...echo, substats: { ...echo.substats, critRate: echo.substats.critRate! - taken,
+      critDmg: (echo.substats.critDmg ?? 0) + taken * 2 } } : echo
+  })
+}
+
 // combine the scored card seat with fixed teammate builds and return all validation issues before constructing a
 // scenario
 export function buildScenarioInput(
@@ -154,8 +167,8 @@ export function buildScenarioInput(
 
   const members: ScenarioInputMember[] = []
   let scoredSlot = -1
-  // authored slot numbers determine team order; the scored seat uses card Echoes and sequence with the scenario
-  // weapon
+  // authored slot numbers determine team order; the scored seat uses card Echoes with the scenario weapon, at the
+  // scenario's sequence where it sets one and the card's otherwise
   for (const member of [...scenario.members].sort((a, b) => a.slot - b.slot)) {
     if (member.isContext) {
       scoredSlot = member.slot
@@ -164,7 +177,7 @@ export function buildScenarioInput(
         resonatorId: snapshot.resonator.id,
         role: 'scored',
         mode: member.mode,
-        sequence: snapshot.resonator.sequence,
+        sequence: scenario.contextSequence ?? snapshot.resonator.sequence,
         weapon: { id: scenario.weapon.id, rank: scenario.weapon.rank },
         echoes: snapshotEchoes(snapshot),
       })
@@ -189,6 +202,7 @@ export function buildScenarioInput(
     let echoes: EchoInstance[]
     try {
       echoes = teammateEchoes(teammate, member.teamSlot!, deps, options.allowPartial ? omissions : undefined)
+      if (member.critExcess) echoes = convertCritRate(echoes, member.critExcess)
     } catch (error) {
       issues.push('teammate_echo')
       detail.push(String((error as Error).message))

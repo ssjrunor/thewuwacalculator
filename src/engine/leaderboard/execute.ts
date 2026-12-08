@@ -17,10 +17,10 @@ import { hasScoringData } from './coverage'
 import { peaksOfRun } from './peakControls'
 import type { ExecutionGroup, ExecutionRequest, ExecutionResult, RotationExecutor } from './scoreScenario'
 import type { CombatScenario } from '@/domain/entities/combatScenario'
-import type { EchoInstance, ResRuntime } from '@/domain/entities/runtime'
+import type { ResRuntime } from '@/domain/entities/runtime'
 import type { ProgramResult } from '@/engine/rotation/runTypes'
 import type { ScenarioAnchorsFile } from '@/domain/leaderboard/ruleset'
-import { anchorErRequirement, anchorStateFor } from './offlineAnchors'
+import { anchorErRequirement, verifiedAnchorFor } from './offlineAnchors'
 import { buildScore } from './scoreFormula'
 import { teamLedger } from './teamLedger'
 
@@ -30,9 +30,6 @@ const clock = () => globalThis.performance?.now() ?? Date.now()
 // offline/reference searches without omissions use the normal unrestricted app search
 const FALLBACK_ANCHOR_SEARCH_CHECKS = 512
 class AnchorSearchWorkLimit extends Error {}
-const normalizationFailed = (omission: { code: string }) =>
-  omission.code === 'score-normalization-work-limit' || omission.code === 'score-normalization-unavailable'
-
 // teammates stay in the scoring objective; the card shows this resonator's own avg damage, its Tune Breaks included,
 // as the rotation editor splits it
 export function scoredContribution(entries: readonly FeatureResult[], resonatorId: string): ScoredContribution {
@@ -59,7 +56,7 @@ function withTeam(result: ProgramResult, subject: ResRuntime, runtimesById: Reco
 
 // scores the program with self-searched anchors; `echoes` replaces the scored build's echoes in the score (an
 // energy regen repair), and the contribution stays the submitted build's
-async function searchAnchors({ def, scenario, omissions }: ExecutionRequest, echoes?: Array<EchoInstance | null>,
+async function searchAnchors({ def, scenario, omissions }: ExecutionRequest,
   searchChecks = omissions?.length ? FALLBACK_ANCHOR_SEARCH_CHECKS : Infinity): Promise<ExecutionResult> {
   if (!hasScoringData(def)) return { status: 'unsupported', reason: 'insufficient_data' }
   const t0 = clock()
@@ -74,7 +71,7 @@ async function searchAnchors({ def, scenario, omissions }: ExecutionRequest, ech
   let evaluation: ReturnType<typeof evaluateProgramBuild>
   try { evaluation = evaluateProgramBuild({
     scenarioId: scenario.id, memberId: scenario.contextMemberId,
-    runtime: echoes ? { ...subject, build: { ...subject.build, echoes } } : subject,
+    runtime: subject,
     enemy: scenario.target, runtimesById: projection.runtimesById,
   }, { items: scenario.program.program, combatSetup: rotationCombatSetup(scenario) }, check,
   // a warm cache applies the same work limit to every build
@@ -94,6 +91,7 @@ async function searchAnchors({ def, scenario, omissions }: ExecutionRequest, ech
     peaks: peaksOfRun(scenario, result.inspection), timing: { run: t1 - t0, search: t2 - t1, team: clock() - t2 } }
 }
 
+// explicit search for offline reference tools. leaderboard scores use offlineAnchorExecutor
 export const executeScoringRotation: RotationExecutor = (request) => searchAnchors(request)
 
 // evaluation contexts cached per executor; a group's builds rarely need more than one or two
@@ -177,12 +175,9 @@ export function programMeasures(scenario: CombatScenario) {
     compile: (worn: Iterable<readonly [string, number]>, fallback: ProgramMeasure = replay) => compileProgramMeasure(evaluation, worn, fallback) }
 }
 
-// scores with offline anchors (scripts/anchorgen): the build's damage and energy regen on the program, then its
-// anchor state. scenarios without anchors, and states whose formula failed its engine checks, are scored by
-// executeScoringRotation, which searches its own anchors. builds under the case's energy regen requirement
-// (anchorErRequirement) are scored repaired up to it inside their own budget (evaluation/erRepair.ts), and builds no
-// repair reaches cannot sustain the rotation and score 0; in both cases the contribution (the shown DPR) is the
-// submitted build's
+// score the measured rotation against the ruleset's anchors, including when the
+// build has optional omissions. ER repair stays within the submitted budget and
+// the displayed DPR always describes the submitted build
 export function offlineAnchorExecutor(anchorsFor: (scenarioId: string) => Promise<ScenarioAnchorsFile | null>): RotationExecutor {
   // evaluation contexts by their inputs (programEvaluationKey): builds of a group sharing a program and a utility set
   // plan measure on one context without recapturing the program; a few, most recent last
@@ -202,74 +197,68 @@ export function offlineAnchorExecutor(anchorsFor: (scenarioId: string) => Promis
   }
   return async (request) => {
     if (!hasScoringData(request.def)) return { status: 'unsupported', reason: 'insufficient_data' }
-    const file = await anchorsFor(request.def.id)
-    if (!file) return searchAnchors(request)
-    if (!request.omissions?.length) return scoreOnAnchors(request, file)
-    // a partial model searches anchors on its own supported calculation first; when that search cannot finish, the
-    // case's anchors score it, pricing in what the model lacks, so the score is a lower bound and never 0
-    const searched = await searchAnchors(request)
-    if (searched.status !== 'ok' || !searched.omissions?.some(normalizationFailed)) return searched
-    const anchored = await scoreOnAnchors(request, file)
-    if (anchored.status !== 'ok') return searched
-    return { ...anchored, omissions: [...searched.omissions.filter(normalizationFailed), ...anchored.omissions ?? []],
-      timing: { ...anchored.timing, search: (anchored.timing?.search ?? 0) + (searched.timing?.search ?? 0) } }
+    return scoreOnAnchors(request, await anchorsFor(request.def.id))
   }
 
-  async function scoreOnAnchors(request: ExecutionRequest, file: ScenarioAnchorsFile): Promise<ExecutionResult> {
-    const { scenario, input } = request
+  function scoreOnAnchors(request: ExecutionRequest, file: ScenarioAnchorsFile | null): ExecutionResult {
+    const { def, scenario, input } = request
+    const sequence = input.members.find((member) => member.slot === input.scoredSlot)!.sequence
+    const missingAnchors = (energyRegen?: number): ExecutionResult => ({ status: 'error', reason: 'offline_anchors_unavailable',
+      detail: { scenarioId: def.id, sequence, ...(energyRegen != null ? { energyRegen } : {}) } })
+    if (!file?.sequences?.[String(sequence)]?.states?.length) return missingAnchors()
     const t0 = clock()
     const projection = projectScenarioEngineRuntimes(scenario)
-    const sequence = input.members.find((member) => member.slot === input.scoredSlot)!.sequence
     const evaluationInput = { scenarioId: scenario.id, memberId: scenario.contextMemberId, runtime: projection.subjectRuntime,
       enemy: scenario.target, runtimesById: projection.runtimesById }
     const context = contextFor(evaluationInput, { items: scenario.program.program, combatSetup: rotationCombatSetup(scenario) })
     const echoes = projection.subjectRuntime.build.echoes
     const measured = context.evaluation && measureFor(context, context.evaluation, echoes, request.group)
     const evaluated = measured && measureProgramDamage(context.evaluation!, echoes, anchorErRequirement(file, sequence), measured.measure)
-    if (!evaluated) return searchAnchors(request)
+    if (!evaluated) {
+      const result = executeCombatScenarioProgram(prepareCombatScenario(scenario))
+      if (result?.entries.some(entry => entry.aggregationType === 'damage' && entry.avg > 0)) {
+        return { status: 'error', reason: 'rotation_measurement_unavailable' }
+      }
+      // nothing that can deal damage landed. the lowest state supplies provenance for the zero score
+      const anchor = verifiedAnchorFor(file, sequence, -Infinity)
+      return anchor ? { status: 'ok', damage: 0, score: 0, ...anchor, contribution: { damage: 0, features: [] },
+        omissions: [{ code: 'no-supported-damage' }] } : missingAnchors()
+    }
+    const anchor = verifiedAnchorFor(file, sequence, evaluated.energyRegen)
+    if (!anchor) return missingAnchors(evaluated.energyRegen)
     const erRepair = evaluated.repair?.repair
+    const score = erRepair?.short ? 0 : buildScore(evaluated.damage, anchor.anchors)
+    if (score == null) return { status: 'error', reason: 'rotation_measurement_unavailable' }
     const t1 = clock()
-    // a lean build on a context whose compiled DPR a full run confirmed skips the run and uses the compiled measure
-    // for the submitted build's DPR (a repair measures other echoes, so its own measure is taken again)
+    // a lean build skips the run on a context whose compiled DPR a full run confirmed, with the compiled measure for
+    // the submitted build's DPR (a repair measures other echoes, so its own measure is taken again). the replay has
+    // no DPR, so there only a build asked for its score alone skips the run, and the breakdown's fill brings the DPR
     const ownDpr = measured.model === 'compiled' ? (erRepair ? measured.measure(echoes) : evaluated).dpr : undefined
-    const lean = request.detail === 'lean' && measured.model === 'compiled' && !measured.sampled && context.dpr === 'checked'
-      && ownDpr != null && Number.isFinite(ownDpr)
+    const lean = measured.model === 'replay' ? request.detail === 'score' && !measured.mismatch
+      : (request.detail ?? 'full') !== 'full' && !measured.sampled && context.dpr === 'checked' && ownDpr != null && Number.isFinite(ownDpr)
     let run: { contribution: ScoredContribution; peaks: ReturnType<typeof peaksOfRun> } | null = null
     let dprMismatch = false
     if (!lean) {
       const result = executeCombatScenarioProgram(prepareCombatScenario(scenario), scenario.program.program)
-      if (!result?.entries.length) return searchAnchors(request)
-      run = { contribution: withTeam(result, projection.subjectRuntime, projection.runtimesById), peaks: peaksOfRun(scenario, result.inspection) }
+      if (result) run = { contribution: withTeam(result, projection.subjectRuntime, projection.runtimesById),
+        peaks: peaksOfRun(scenario, result.inspection) }
       // the first full run on a compiled context, and each sampled one, checks its DPR
-      if (context.compiled && context.dpr !== 'failed' && (context.dpr === undefined || measured.sampled)) {
+      if (run && context.compiled && context.dpr !== 'failed' && (context.dpr === undefined || measured.sampled)) {
         const compiledDpr = ownDpr ?? context.compiled(echoes).dpr
         if (sameDpr(compiledDpr, run.contribution.damage)) context.dpr = 'checked'
         else { dprMismatch = context.dpr === 'checked'; context.dpr = 'failed' }
       }
     }
     const t2 = clock()
-    const hit = anchorStateFor(file, sequence, evaluated.energyRegen)
-    const anchors = hit?.state.exact
-      ? { baselineDamage: hit.state.baseline, benchDamage: hit.state.bench, perfectDamage: hit.state.perfect } : null
     // compiling and checking are separate stages excluded from the damage time; the run includes contribution.team
     const timing: Record<string, number> = { damage: t1 - t0 - (measured.compileMs ?? 0) - (measured.checkMs ?? 0),
       ...(run ? { run: t2 - t1 } : {}),
       ...(measured.compileMs != null ? { compile: measured.compileMs } : {}), ...(measured.checkMs != null ? { check: measured.checkMs } : {}) }
     const model = { damageModel: measured.model, ...(measured.mismatch ? { damageMismatch: true as const } : {}),
       ...(dprMismatch ? { dprMismatch: true as const } : {}) }
-    const shown = run ? { contribution: run.contribution, peaks: run.peaks } : { dpr: ownDpr!, lean: true as const }
-    if (erRepair?.short) {
-      return { status: 'ok', damage: evaluated.damage, score: 0, ...(anchors ? { anchors, anchorKey: hit!.key } : {}),
-        energyRegen: evaluated.energyRegen, ...shown, erRepair, timing, ...model }
-    }
-    const score = anchors ? buildScore(evaluated.damage, anchors) : null
-    if (!hit || !anchors || score == null) {
-      // the offline measure ran first, then the search ran its own program and anchors, and both are counted
-      const searched = await searchAnchors(request, evaluated.repair?.echoes)
-      const both = { ...timing, ...Object.fromEntries(Object.entries(searched.timing ?? {}).map(([stage, ms]) => [stage, ms + (timing[stage as keyof typeof timing] ?? 0)])) }
-      return { ...(searched.status === 'ok' && erRepair ? { ...searched, erRepair } : searched), timing: both }
-    }
-    return { status: 'ok', damage: evaluated.damage, score, anchors, anchorKey: hit.key, energyRegen: evaluated.energyRegen,
+    const shown = run ? { contribution: run.contribution, peaks: run.peaks }
+      : lean ? { ...(ownDpr != null ? { dpr: ownDpr } : {}), lean: true as const } : {}
+    return { status: 'ok', damage: evaluated.damage, score, ...anchor, energyRegen: evaluated.energyRegen,
       ...shown, ...(erRepair ? { erRepair } : {}), timing, ...model }
   }
 }

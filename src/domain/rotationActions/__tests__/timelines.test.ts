@@ -4,7 +4,7 @@
 */
 
 import { describe, expect, it } from 'vitest'
-import { deduplicateTimelines, packTimeline, readTimeline, unpackTimeline } from '../timelines'
+import { compactTimelines, deduplicateTimelines, expandPackedTimelines, packTimeline, readTimeline, unpackTimeline } from '../timelines'
 import type { ActionTimeline } from '../types'
 
 const timeline: ActionTimeline = { seconds: 12.5, events: [
@@ -115,8 +115,66 @@ describe('stored timelines', () => {
     expect(unpackTimeline(packTimeline(source, names, new Map()), names)).toEqual(source)
   })
 
+  it('shares ordered hit control blocks across casts and seat sequences without moving same-frame events', () => {
+    const names: string[] = [], index = new Map<string, number>()
+    const hits = (frame: number, cast: string): ActionTimeline['events'] => [
+      [frame, 'hitControl', 1, cast, 4, 0, 'enemy.combat.fusionBurst', '0'],
+      [frame, 'hitControl', 1, cast, 2, 0, 'enemy.combat.fusionBurst', '0'],
+      [frame, 'hitControl', 1, cast, 2, 1, 'runtime.state.controls.kit', 'false'],
+      [frame, 'hitControl', 1, cast, 4, 0, 'enemy.combat.fusionBurst', '3'],
+    ]
+    const opener: ActionTimeline = { seconds: 4, events: [
+      ...hits(5, 'Skill - Split'), [5, 'swap', 1], ...hits(5, 'Skill - Split'),
+      [5, 'cast', 1, 'Skill - Split', 2, null, [2, 4]],
+    ] }
+    const alternate: ActionTimeline = { seconds: 6, events: [
+      [0, 'section', 0], ...hits(88, 'Skill - Another'), [88, 'cast', 1, 'Skill - Another', 2],
+    ] }
+    const original = { owns: {}, names, runs: {
+      '0:1': packTimeline(opener, names, index), '0:2': '0:1', '1:1': packTimeline(alternate, names, index),
+    } }
+    const compact = compactTimelines(original)
+    expect(compact.hitControls?.blocks).toEqual([[0, 1, 2]])
+    expect(compact.hitControls?.rows).toHaveLength(3)
+    expect(compact.runs['0:1']).toMatchObject({ events: expect.arrayContaining([
+      [5, names.indexOf('hitControl'), 1, names.indexOf('Skill - Split'), 0],
+    ]) })
+    expect(readTimeline(compact, 0, 2)).toEqual(opener)
+    expect(readTimeline(compact, 1, 1)).toEqual(alternate)
+    expect(expandPackedTimelines(compact)).toEqual(original)
+    expect(compactTimelines(compact)).toEqual(compact)
+    expect(() => readTimeline({ ...compact, hitControls: undefined }, 0, 1)).toThrow('Missing hit control block')
+  })
+
   it('refuse a kind or string the table does not contain', () => {
     expect(() => unpackTimeline({ seconds: 1, events: [[0, 5, 0]] }, ['section'])).toThrow(/names no string/)
     expect(() => unpackTimeline({ seconds: 1, events: [[0, 0, 0]] }, ['dance'])).toThrow(/Unknown timeline event/)
+  })
+
+  it('restores cast fields and shares common blocks without referencing another sequence', () => {
+    const names: string[] = [], index = new Map<string, number>()
+    const shared: ActionTimeline['events'] = [
+      [0, 'section', 0],
+      [1, 'cast', 0, 'Press', 2, null, [0, 1], [4, 6]],
+      [2, 'cast', 1, 'Observed Count Differs', 3, null, [0, 1]],
+      [3, 'cast', 2, '#echo', 0, null, [], [], 100],
+      [4, 'cast', 0, 'Sparse', 2, 0.5, [0, 2]],
+      [5, 'cast', 1, 'Without Share', 2],
+      [6, 'cast', 2, 'With Null Share', 2, null],
+      [7, 'cast', 2, 'At Swap', 2, null, [0, 1], [2, 4], null, [1, 2]],
+    ]
+    const first: ActionTimeline = { seconds: 2, events: [...shared, [12, 'swap', 1]] }
+    const second: ActionTimeline = { seconds: 3, events: [...shared, [25, 'swap', 0]] }
+    const original = { owns: {}, names, runs: {
+      '0:1': packTimeline(first, names, index), '0:2': packTimeline(second, names, index),
+    } }
+    const compact = compactTimelines(original)
+    expect(compact.packedCasts).toBe(true)
+    expect(compact.chunks).toHaveLength(1)
+    expect(compact.runs['0:2']).toMatchObject({ events: [[0], [18, names.indexOf('swap'), 0]] })
+    expect(readTimeline(compact, 0, 1)).toEqual(first)
+    expect(readTimeline(compact, 0, 2)).toEqual(second)
+    expect(expandPackedTimelines(compact)).toEqual(original)
+    expect(compactTimelines(compact)).toEqual(compact)
   })
 })

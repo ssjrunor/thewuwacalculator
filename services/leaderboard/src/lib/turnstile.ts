@@ -11,14 +11,14 @@ const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
 export async function requireTurnstile(token: unknown, secret: string, ip: string,
   fetchImpl: typeof fetch = fetch): Promise<void> {
   if (typeof token !== 'string' || token.length === 0 || token.length > 2048) {
-    throw new HttpError('turnstile_failed', "hold on... let the bot check finish before sending this :P")
+    throw new HttpError('turnstile_failed', 'bot check still running')
   }
   const body = new FormData()
   body.set('secret', secret)
   body.set('response', token)
   if (ip !== 'unknown') body.set('remoteip', ip)
-  // an unsuccessful verification response rejects the request before submission, login, or report writes.
+  // an unsuccessful verification response rejects the request before submission, login, or report writes
   const response = await fetchImpl(SITEVERIFY, { method: 'POST', body })
   const outcome = response.ok ? await response.json() as { success?: boolean } : { success: false }
-  if (!outcome.success) throw new HttpError('turnstile_failed', "uh oh... the bot check did not go through. complete it and try again; refresh the page if it stays stuck :P")
+  if (!outcome.success) throw new HttpError('turnstile_failed', "the bot check didn't pass")
 }

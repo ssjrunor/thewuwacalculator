@@ -7,7 +7,7 @@
 */
 
 import { describe, expect, it } from 'vitest'
-import { A, accountOf, APP, B, boardIds, call, claimSession, cookieOf, env, PNG, pngOf, seedPlayer, signIn, setUpAccountHarness, buildOf } from './accountHarness.ts'
+import { A, accountOf, APP, B, boardIds, call, claimSession, cookieOf, env, GIF, PNG, pngOf, seedPlayer, signIn, setUpAccountHarness, buildOf } from './accountHarness.ts'
 
 setUpAccountHarness()
 
@@ -35,7 +35,7 @@ describe('accounts', () => {
     const { cookie, landed } = await signIn('ana')
     expect(landed).toBe(`${APP}/leaderboard/me?signin=ok`)
     const me = await call('GET', '/me', { cookie: cookie! })
-    expect(me.body).toMatchObject({ uids: [], account: { role: 'user', logins: [{ provider: 'discord' }] } })
+    expect(me.body).toMatchObject({ uids: [], account: { roles: [], logins: [{ provider: 'discord' }] } })
     // an account session lasts the account lifetime
     expect(me.body.expiresAt).toBeGreaterThan(Date.now() + 100 * 86_400_000)
     // the same person signing in again reaches the same account
@@ -47,7 +47,7 @@ describe('accounts', () => {
     const card = await claimSession(A)
     const { cookie } = await signIn('ana', card)
     expect(cookie).toBe(card)
-    const uid = { uid: A, name: 'Alpha', linked: true, hideUid: false, anonymous: false, optedOut: false }
+    const uid = { uid: A, name: 'Alpha', linked: true, hideUid: false, anonymous: false }
     expect((await call('GET', '/me', { cookie: card })).body.uids).toEqual([uid])
     // the account has the uid, and the session has no holds
     expect(env.LB.sqlite.prepare('SELECT COUNT(*) AS n FROM uid_holds').get()).toEqual({ n: 0 })
@@ -118,16 +118,51 @@ describe('accounts', () => {
 })
 
 describe('staff', () => {
-  it('grants permissions by role, with cloudflare access as admin', async () => {
+  it('grants permissions by role, with cloudflare access as the owner', async () => {
     const cookie = (await signIn('mod')).cookie!
     expect((await call('GET', '/admin/reports', { cookie })).status).toBe(403)
     const id = await accountOf(cookie)
-    expect((await call('POST', `/admin/accounts/${id}/role`, { admin: true, body: { role: 'moderator' } })).body).toEqual({ id, role: 'moderator' })
+    expect((await call('POST', `/admin/accounts/${id}/roles`, { admin: true, body: { role: 'exec', granted: true } })).body)
+      .toEqual({ id, roles: ['exec'], changed: true })
     expect((await call('GET', '/admin/reports', { cookie })).status).toBe(200)
-    expect((await call('POST', `/admin/accounts/${id}/role`, { cookie, body: { role: 'admin' } })).status).toBe(403)
+    expect((await call('POST', `/admin/accounts/${id}/roles`, { cookie, body: { role: 'curator', granted: true } })).status).toBe(403)
     expect((await call('POST', '/admin/rulesets/ruleset/activate', { cookie, body: {} })).status).toBe(403)
     const history = await call('GET', `/admin/history/account/${id}`, { cookie })
-    expect(history.body.events.map((event: { action: string }) => event.action)).toEqual(expect.arrayContaining(['account.create', 'account.role']))
+    expect(history.body.events.map((event: { action: string }) => event.action)).toEqual(expect.arrayContaining(['account.create', 'account.role_grant']))
+  })
+
+  it('gives one account several roles, and staff manage only roles ranked below their own', async () => {
+    const grant = (id: string, role: string, by: { cookie?: string; admin?: boolean }, granted = true) =>
+      call('POST', `/admin/accounts/${id}/roles`, { ...by, body: { role, granted } })
+    const ada = (await signIn('ada')).cookie!
+    const adaId = await accountOf(ada)
+    const bea = (await signIn('bea')).cookie!
+    const beaId = await accountOf(bea)
+    const cal = (await signIn('cal')).cookie!
+    const calId = await accountOf(cal)
+    await grant(adaId, 'curator', { admin: true })
+    await grant(calId, 'curator', { admin: true })
+
+    // a curator gives the roles below theirs, and an account has them together, highest first
+    expect((await grant(beaId, 'angel', { cookie: ada })).body).toEqual({ id: beaId, roles: ['angel'], changed: true })
+    expect((await grant(beaId, 'exec', { cookie: ada })).body).toEqual({ id: beaId, roles: ['exec', 'angel'], changed: true })
+    expect((await grant(beaId, 'angel', { cookie: ada })).body.changed).toBe(false)
+    expect((await call('GET', '/me', { cookie: bea })).body.account.roles).toEqual(['exec', 'angel'])
+    expect((await call('GET', '/admin/reports', { cookie: bea })).status).toBe(200)
+
+    // nothing at or above their own rank: not curator, not a peer curator, not themselves
+    expect((await grant(beaId, 'curator', { cookie: ada })).status).toBe(403)
+    expect((await grant(calId, 'angel', { cookie: ada })).status).toBe(403)
+    expect((await grant(adaId, 'angel', { cookie: ada })).status).toBe(400)
+    // an exec has no roles.assign, and cannot sanction a curator
+    expect((await grant(beaId, 'angel', { cookie: bea }, false)).status).toBe(403)
+    expect((await call('POST', '/admin/sanctions', { cookie: bea, body: { subjectKind: 'account', subjectId: adaId, kind: 'warn', reason: 'no' } })).status).toBe(403)
+
+    // taking a role leaves the rest; the owner lists every role's holders
+    expect((await grant(beaId, 'exec', { cookie: ada }, false)).body.roles).toEqual(['angel'])
+    expect((await call('GET', '/admin/reports', { cookie: bea })).status).toBe(403)
+    const roles = (await call('GET', '/admin/roles', { admin: true })).body.roles as Array<{ role: string; holders: Array<{ id: string }> }>
+    expect(roles.map((r) => [r.role, r.holders.map((h) => h.id)])).toEqual([['curator', [adaId, calId]], ['exec', []], ['angel', [beaId]]])
   })
 
   it('takes, notes and reads a report', async () => {
@@ -216,10 +251,14 @@ describe('documents and media', () => {
     expect(bad.status).toBe(400)
     expect(bad.body.error.message).toContain('https://')
     expect(bad.body.error.message).not.toContain('Invalid URL')
-    const longName = await call('PUT', '/players/me/documents/profile', { cookie, body: { displayName: 'x'.repeat(25) } })
+    const longName = await call('PUT', '/players/me/documents/profile', { cookie, body: { displayName: 'x'.repeat(33) } })
     expect(longName.status).toBe(400)
     expect(longName.body.error.message).toContain('display name')
-    expect(longName.body.error.message).toContain('24 characters')
+    expect(longName.body.error.message).toContain('32 characters')
+    // a styled letter is one character, though it is two places in a string
+    expect((await call('PUT', '/players/me/documents/profile', { cookie, body: { displayName: '𝓼'.repeat(33) } })).status).toBe(400)
+    const styled = await call('PUT', '/players/me/documents/profile', { cookie, body: { displayName: '𝓼'.repeat(32) } })
+    expect(styled.body.body.displayName).toBe('𝓼'.repeat(32))
     expect((await call('PUT', '/players/me/documents/profile', { cookie, body: { featured: [buildOf(B)] } })).body.error.code).toBe('bad_request')
     const put = await call('PUT', '/players/me/documents/profile', { cookie, body: { displayName: '  Ana  ', bio: 'hi', featured: [build], extra: 1 } })
     const privacy = { followers: true }
@@ -239,6 +278,12 @@ describe('documents and media', () => {
     expect(wide.status).toBe(201)
     expect((await call('DELETE', `/media/${wide.body.id}`, { cookie })).status).toBe(200)
     expect((await call('POST', '/media?purpose=banner', { cookie, raw: pngOf(0, 400) })).body.error.code).toBe('bad_image')
+    // a profile's images may be gifs; a card's, which is one still image, may not
+    const moving = await call('POST', '/media?purpose=avatar', { cookie, raw: GIF })
+    expect(moving.body.contentType).toBe('image/gif')
+    expect((await call('GET', `/media/${moving.body.id}`, { cookie })).headers.get('content-type')).toBe('image/gif')
+    expect((await call('DELETE', `/media/${moving.body.id}`, { cookie })).status).toBe(200)
+    expect((await call('POST', '/media?purpose=card', { cookie, raw: GIF })).body.error.code).toBe('bad_image')
     const upload = await call('POST', '/media?purpose=card', { cookie, raw: PNG })
     expect(upload.body).toMatchObject({ purpose: 'card', contentType: 'image/png', status: 'pending' })
     const id = upload.body.id as string
@@ -271,6 +316,12 @@ describe('documents and media', () => {
       .toEqual([{ kind: 'card', owner_id: `${account}:1108` }, { kind: 'profile', owner_id: account }])
   })
 
+  it('copies an animated discord image as a gif, and as a still one when there is no gif to store', async () => {
+    const { cookie } = await signIn('moving')
+    const { media } = (await call('GET', '/media', { cookie: cookie! })).body as { media: Array<{ purpose: string; contentType: string }> }
+    expect(Object.fromEntries(media.map((item) => [item.purpose, item.contentType]))).toEqual({ avatar: 'image/gif', banner: 'image/png' })
+  })
+
   it('fills the account\'s empty profile from discord once, approved, and shows it on every uid of theirs', async () => {
     const a = await seedPlayer(A, 'Alpha', 120)
     const b = await seedPlayer(B, 'Beta', 110)
@@ -298,20 +349,20 @@ describe('documents and media', () => {
     expect((await call('GET', '/players/me/profile', { cookie })).body.builds).toHaveLength(2)
   })
 
-  it('skips the staff queue for an admin and queues a moderator\'s work', async () => {
+  it('skips the staff queue for a curator and queues an exec\'s work', async () => {
     await seedPlayer(A, 'Alpha', 120)
     await seedPlayer(B, 'Beta', 110)
     const queued = async () => ({
       media: ((await call('GET', '/admin/media', { admin: true })).body.media as Array<{ id: string }>).map((item) => item.id),
       documents: ((await call('GET', '/admin/documents', { admin: true })).body.documents as Array<{ ownerId: string }>).map((doc) => doc.ownerId),
     })
-    const staffMember = async (person: string, uid: string, role: 'moderator' | 'admin') => {
+    const staffMember = async (person: string, uid: string, role: 'exec' | 'curator') => {
       const cookie = (await signIn(person, await claimSession(uid))).cookie!
-      await call('POST', `/admin/accounts/${await accountOf(cookie)}/role`, { admin: true, body: { role } })
+      await call('POST', `/admin/accounts/${await accountOf(cookie)}/roles`, { admin: true, body: { role, granted: true } })
       return cookie
     }
 
-    const admin = await staffMember('ada', A, 'admin')
+    const admin = await staffMember('ada', A, 'curator')
     const upload = await call('POST', '/media?purpose=avatar', { cookie: admin, raw: PNG })
     expect(upload.body.status).toBe('approved')
     expect((await call('GET', `/media/${upload.body.id}`)).status).toBe(200)
@@ -319,7 +370,7 @@ describe('documents and media', () => {
     expect((await call('GET', `/players/${A}`)).body.profile.avatar).toBe(upload.body.id)
     expect(await queued()).toEqual({ media: [], documents: [] })
 
-    const moderator = await staffMember('mo', B, 'moderator')
+    const moderator = await staffMember('mo', B, 'exec')
     const held = await call('POST', '/media?purpose=avatar', { cookie: moderator, raw: PNG })
     expect(held.body.status).toBe('pending')
     expect((await call('PUT', '/players/me/documents/profile', { cookie: moderator, body: { bio: 'hey' } })).status).toBe(200)

@@ -5,11 +5,15 @@
                about 120 bytes; its image is in CARDS (cards/<card id>.<ext>), and
                each read's evidence (snapshot and confidence) is also in CARDS
                (reads/<card id>/<parser ver>.json). cards are deduped here by link
-               hash, before the resonator is known.
+               hash, before the resonator is known; an uploaded image's hash is of
+               its bytes (lib/hash.ts uploadHash).
 */
 
 import { formatCardId } from '../lib/ids.ts'
 import type { SqlLike } from '../board/sql.ts'
+
+// where the card's image is from: kuro served it, or someone uploaded it
+export type CardSource = 'kuro' | 'upload'
 
 export type CardStatusCode = 'pending' | 'read' | 'rejected' | 'blocked'
 
@@ -22,6 +26,8 @@ export interface CardRecord {
   content_type: 'image/jpeg' | 'image/png'
   byte_size: number
   image_sha256: string
+  source: CardSource
+  // when kuro first drew the card, or when an uploaded image was received
   kuro_last_modified: number
   fetched_at: number
   status: CardStatusCode
@@ -40,6 +46,7 @@ export interface NewCard {
   contentType: 'image/jpeg' | 'image/png'
   byteSize: number
   imageSha256: string
+  source: CardSource
   lastModified: number
 }
 
@@ -53,7 +60,7 @@ export interface RefusedCard {
   uid: number | null
   // the R2 key of its newest read's evidence; null when no read finished (read_failed)
   evidence: string | null
-  // whether its image is still kept (retention erases it)
+  // whether its image is stored (retention erases it)
   imageKept: boolean
 }
 
@@ -69,7 +76,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS cards (no INTEGER PRIMARY KEY, link_hash TEXT NOT NULL UNIQUE, ext TEXT NOT NULL,
     content_type TEXT NOT NULL, byte_size INTEGER NOT NULL, image_sha256 TEXT NOT NULL, kuro_last_modified INTEGER NOT NULL,
     fetched_at INTEGER NOT NULL, status TEXT NOT NULL, reject_reason TEXT, image_erased_at INTEGER, uid INTEGER, resonator INTEGER,
-    build TEXT, read_ver TEXT)`,
+    build TEXT, read_ver TEXT, source TEXT NOT NULL DEFAULT 'kuro')`,
   `CREATE INDEX IF NOT EXISTS cards_uid ON cards (uid) WHERE uid IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS cards_status ON cards (status, fetched_at)`,
   `CREATE TABLE IF NOT EXISTS reads (card INTEGER NOT NULL, parser_ver TEXT NOT NULL, outcome TEXT NOT NULL, uid INTEGER,
@@ -80,7 +87,23 @@ const SCHEMA = [
 
 type Row = Omit<CardRecord, 'id'>
 
+const SCHEMA_VERSION = 4
+// a stored shard's steps to each version; a new shard is created at the latest
+const MIGRATIONS: Record<number, string> = {
+  2: `ALTER TABLE cards ADD COLUMN source TEXT NOT NULL DEFAULT 'kuro'`,
+  // a card blocked only by its player deleting the build returns to its earlier state; the board retains the deletion
+  3: `UPDATE cards SET status = CASE WHEN image_erased_at IS NULL THEN 'read' ELSE 'rejected' END,
+      reject_reason = CASE WHEN image_erased_at IS NULL THEN NULL ELSE 'deleted' END
+    WHERE status = 'blocked' AND build IS NOT NULL
+      AND EXISTS (SELECT 1 FROM events e WHERE e.card = cards.no AND e.kind = 'card.blocked' AND e.actor LIKE 'uid:%')
+      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.card = cards.no AND e.kind = 'card.blocked' AND e.actor NOT LIKE 'uid:%')`,
+  // a card whose player left the boards had its build deleted and its image erased
+  4: `UPDATE cards SET reject_reason = 'deleted' WHERE reject_reason = 'opted_out'`,
+}
+
 export const cardImageKey = (card: Pick<CardRecord, 'id' | 'ext'>) => `cards/${card.id}.${card.ext}`
+// the date of the player name a card shows. an uploaded image has no drawn date, so any kuro card's name replaces its
+export const cardNameAt = (card: Pick<CardRecord, 'source' | 'kuro_last_modified'>) => card.source === 'kuro' ? card.kuro_last_modified : 0
 export const cardReadKey = (cardId: string, parserVer: string) => `reads/${cardId}/${parserVer}.json`
 
 export class RegistryStore {
@@ -95,6 +118,9 @@ export class RegistryStore {
       const stored = sql.first<{ v: number }>(`SELECT v FROM meta WHERE k = 'shard'`)
       if (!stored) sql.run(`INSERT INTO meta (k, v) VALUES ('shard', ?)`, shard)
       else if (stored.v !== shard) throw new Error(`registry: this storage is shard ${stored.v}'s, not ${shard}'s`)
+      const from = stored ? sql.first<{ v: number }>(`SELECT v FROM meta WHERE k = 'schema'`)?.v ?? 1 : SCHEMA_VERSION
+      for (let version = from + 1; version <= SCHEMA_VERSION; version += 1) sql.run(MIGRATIONS[version])
+      if (!stored || from < SCHEMA_VERSION) sql.run(`INSERT OR REPLACE INTO meta (k, v) VALUES ('schema', ?)`, SCHEMA_VERSION)
     })
   }
 
@@ -120,11 +146,11 @@ export class RegistryStore {
     return this.sql.transaction(() => {
       const known = this.byLink(card.linkHash)
       if (known) return { card: known, inserted: false }
-      this.sql.run(`INSERT INTO cards (link_hash, ext, content_type, byte_size, image_sha256, kuro_last_modified, fetched_at, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`, card.linkHash, card.contentType === 'image/png' ? 'png' : 'jpg', card.contentType,
-      card.byteSize, card.imageSha256, card.lastModified, now)
+      this.sql.run(`INSERT INTO cards (link_hash, ext, content_type, byte_size, image_sha256, source, kuro_last_modified, fetched_at,
+        status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`, card.linkHash, card.contentType === 'image/png' ? 'png' : 'jpg', card.contentType,
+      card.byteSize, card.imageSha256, card.source, card.lastModified, now)
       const stored = this.byLink(card.linkHash)!
-      this.event(stored.no, 'card.fetch', null, null, now)
+      this.event(stored.no, card.source === 'kuro' ? 'card.fetch' : 'card.upload', null, null, now)
       return { card: stored, inserted: true }
     })
   }
@@ -181,14 +207,6 @@ export class RegistryStore {
     return this.sql.first<{ uid: number | null }>(`SELECT uid FROM reads WHERE card = ? AND uid IS NOT NULL ORDER BY at DESC LIMIT 1`, no)?.uid ?? null
   }
 
-  // every card read as this uid (an opt-out erases them)
-  cardsOfUid(uid: number): CardRecord[] {
-    const nos = new Set([
-      ...this.sql.all<{ no: number }>(`SELECT no FROM cards WHERE uid = ?`, uid).map((row) => row.no),
-      ...this.sql.all<{ card: number }>(`SELECT card FROM reads WHERE uid = ?`, uid).map((row) => row.card),
-    ])
-    return [...nos].flatMap((no) => this.get(no) ?? [])
-  }
 
   // cards refused for one of `reasons` whose images are kept past `before`: retention erases them
   refusedImages(before: number, limit: number, reasons: readonly string[]): CardRecord[] {

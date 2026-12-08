@@ -8,7 +8,8 @@
 
 import { TRUST_LIMITS, trustLevel, type TrustLevel, type TrustLimits } from '@lb/contract/trust'
 import { HttpError } from '../../lib/http.ts'
-import { getAccount, linksOf } from '../../db/accounts.ts'
+import { isStaff } from '@lb/contract/permissions'
+import { getAccount, linksOf, rolesOf } from '../../db/accounts.ts'
 import { lastSanctionAt, mutedBy } from '../../db/sanctions.ts'
 
 // a muted writer is refused, with until when
@@ -20,9 +21,10 @@ export async function assertNotMuted(db: D1Database, writer: { uid?: string | nu
 }
 
 export async function trustOf(db: D1Database, accountId: string, now: number): Promise<TrustLevel> {
-  const [account, links, sanctionedAt] = await Promise.all([getAccount(db, accountId), linksOf(db, accountId), lastSanctionAt(db, accountId)])
+  const [account, roles, links, sanctionedAt] = await Promise.all([getAccount(db, accountId), rolesOf(db, accountId), linksOf(db, accountId),
+    lastSanctionAt(db, accountId)])
   if (!account) return 'new'
-  return trustLevel({ createdAt: account.created_at, linkedUids: links.length, lastSanctionAt: sanctionedAt, staff: account.role !== 'user' }, now)
+  return trustLevel({ createdAt: account.created_at, linkedUids: links.length, lastSanctionAt: sanctionedAt, staff: isStaff(roles) }, now)
 }
 
 export const limitsOf = async (db: D1Database, accountId: string, now: number): Promise<TrustLimits> => TRUST_LIMITS[await trustOf(db, accountId, now)]

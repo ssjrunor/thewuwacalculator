@@ -43,6 +43,33 @@
   animation-timing-function: linear;
 }
 
+::view-transition-group(lb-band) { animation: none; z-index: 1; }
+
+::view-transition-old(lb-band),
+::view-transition-new(lb-band) {
+  height: 100%;
+  animation-duration: var(--nav-in);
+  animation-timing-function: linear;
+}
+
+::view-transition-old(lb-band):only-child { animation: ax-ink-out var(--nav-out) ease-in both; }
+::view-transition-new(lb-band):only-child { animation: ax-ink-in var(--nav-in) var(--nav-ease) var(--nav-out) both; }
+
+.lbd-comp, .lfq-btn, .ckb, .tst-stack { view-transition-class: ax-fixed; }
+.lbd-comp { view-transition-name: lb-dock; }
+.lfq-btn { view-transition-name: lb-ask; }
+.ckb { view-transition-name: ax-cookies; }
+.tst-stack--top-left { view-transition-name: ax-toasts-tl; }
+.tst-stack--top-center { view-transition-name: ax-toasts-tc; }
+.tst-stack--top-right { view-transition-name: ax-toasts-tr; }
+.tst-stack--bottom-left { view-transition-name: ax-toasts-bl; }
+.tst-stack--bottom-center { view-transition-name: ax-toasts-bc; }
+.tst-stack--bottom-right { view-transition-name: ax-toasts-br; }
+
+::view-transition-group(*.ax-fixed) { animation: none; z-index: 2; }
+::view-transition-old(*.ax-fixed):not(:only-child) { display: none; }
+::view-transition-new(*.ax-fixed) { animation: none; }
+
 @keyframes ax-ink-out {
   from { opacity: 1; }
   to { opacity: 0; }

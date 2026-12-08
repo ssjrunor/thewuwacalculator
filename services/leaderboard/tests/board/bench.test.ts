@@ -47,7 +47,7 @@ describe.skipIf(!N)('board bench', () => {
     store.installRuleset(rulesetDef(1, { teams: TEAMS, weapons: WEAPONS }), 1, { live: true })
     const cells = [...store.ruleset(1)!.cells.values()]
     const rand = random(42)
-    // scores cluster like a real board: most builds in a band, ties on round values.
+    // scores cluster like a real board: most builds in a band, ties on round values
     const scoreOf = () => Math.round((80 + (rand.next() + rand.next() + rand.next() - 1.5) * 40) * 10_000) / 10_000
     const resultsFor = (local: number, gen: number): CellResult[] => cells.map((cell) => ({ rs: 1, local, gen, cell: cell.cell, status: 'ok',
       score: scoreOf(), damage: 1e6 * rand.next(), dpr: 1e5, flags: 0, reason: null, weapon: cell.weaponId, stats: new Uint8Array(104), detail: null }))
@@ -58,7 +58,7 @@ describe.skipIf(!N)('board bench', () => {
         for (let index = start; index < Math.min(N, start + 1000); index += 1) {
           const uid = 100_000_000 + index
           const placed = store.place({ uid, player: facts(uid), card: `c${index}`, snap: snapOf(uid, index % 7, index % 50), snapHash: `h${index}`,
-            seq: index % 7, drawnAt: now, owner: true, now: now++ })
+            seq: index % 7, drawnAt: now, owner: true, verified: true, now: now++ })
           store.recordScores(resultsFor(placed.placement.local, placed.jobs[0].gen), now)
           for (const pending of store.pendingDetail()) store.detailWritten(pending.rs, pending.local, pending.gen, now)
         }
@@ -70,7 +70,7 @@ describe.skipIf(!N)('board bench', () => {
     const bytes = statSync(path).size
     console.log(`\n${N} builds in ${(loadMs / 1000).toFixed(1)} s (${(N / (loadMs / 1000)).toFixed(0)}/s), ` +
       `${(bytes / 1e6).toFixed(1)} MB, ${(bytes / N).toFixed(0)} B per build\n`)
-    // where the bytes are: each table with its indexes, pages included (dbstat counts whole pages, free space too).
+    // where the bytes are: each table with its indexes, pages included (dbstat counts whole pages, free space too)
     const tables = db.prepare(`SELECT tbl_name AS name, SUM(pgsize) AS size FROM dbstat JOIN sqlite_schema USING (name) GROUP BY tbl_name
       ORDER BY size DESC`).all() as Array<{ name: string; size: number }>
     for (const table of tables.filter((row) => row.size / N >= 1)) console.log(`${table.name.padEnd(12)} ${(table.size / N).toFixed(0).padStart(6)} B per build`)
@@ -92,7 +92,7 @@ describe.skipIf(!N)('board bench', () => {
     time('field', 50, () => field(store, 1))
     time('place (new build)', 200, (index) => {
       const uid = 900_000_000 + index
-      store.place({ uid, player: facts(uid), card: `n${index}`, snap: snapOf(uid, 2, index), snapHash: `n${index}`, seq: 2, drawnAt: now, owner: true, now: now++ })
+      store.place({ uid, player: facts(uid), card: `n${index}`, snap: snapOf(uid, 2, index), snapHash: `n${index}`, seq: 2, drawnAt: now, owner: true, verified: true, now: now++ })
     })
     const fresh200 = Array.from({ length: 200 }, (_, index) => {
       const local = store.sql.first<{ id: number }>(`SELECT id FROM builds WHERE uid = ?`, 900_000_000 + index)!.id

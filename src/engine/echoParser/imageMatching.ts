@@ -5,19 +5,13 @@
                pixel comparison.
 */
 
-// compare echo icons using colour histograms and shape, and set icons using disc pixels.
+// compare echo icons using colour histograms and shape, and set icons using disc pixels
 
 export interface ImageRegion {
   x: number
   y: number
   width: number
   height: number
-}
-
-interface ClrHstg {
-  r: number[]
-  g: number[]
-  b: number[]
 }
 
 // canvas utilities
@@ -39,36 +33,25 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-// extract a region from the source canvas and mask dark background pixels
-function xtrcMgRgn(
-    srcCanvas: HTMLCanvasElement,
-    region: ImageRegion,
-): CanvasRenderingContext2D {
-  const ctx = makeCanvas(region.width, region.height)
-  ctx.drawImage(srcCanvas, region.x, region.y, region.width, region.height, 0, 0, region.width, region.height)
-
-  const imgData = ctx.getImageData(0, 0, region.width, region.height)
-  const d = imgData.data
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i] < 40 && d[i + 1] < 40 && d[i + 2] < 40) d[i + 3] = 0
-  }
-  ctx.putImageData(imgData, 0, 0)
-  return ctx
-}
-
 // preprocessing
 
-function normBrgh(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-  const imgData = ctx.getImageData(0, 0, width, height)
-  const d = imgData.data
+// contrast raised 2.5 times around the middle
+const STRETCHED = Uint8ClampedArray.from({ length: 256 }, (_, value) => (value - 128) * 2.5 + 128)
+
+// mask near-black pixels, centre the brightness and stretch the contrast, so panel art and references compare on one
+// scale. every step rounds to bytes, which a canvas round trip does too
+function normalizeArt(d: Uint8ClampedArray): void {
+  // a masked pixel has no colour, as on a canvas
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] < 40 && d[i + 1] < 40 && d[i + 2] < 40) d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0
+  }
+
   let sum = 0
   let count = 0
-
   for (let i = 0; i < d.length; i += 4) {
     sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
     count += 1
   }
-
   const adjustment = 128 - sum / count
   for (let i = 0; i < d.length; i += 4) {
     const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
@@ -80,108 +63,93 @@ function normBrgh(ctx: CanvasRenderingContext2D, width: number, height: number):
     }
   }
 
-  ctx.putImageData(imgData, 0, 0)
-}
-
-function ncrsCntr(ctx: CanvasRenderingContext2D, width: number, height: number, factor = 2.5): void {
-  const imgData = ctx.getImageData(0, 0, width, height)
-  const d = imgData.data
-
   for (let i = 0; i < d.length; i += 4) {
-    d[i] = Math.max(0, Math.min(255, (d[i] - 128) * factor + 128))
-    d[i + 1] = Math.max(0, Math.min(255, (d[i + 1] - 128) * factor + 128))
-    d[i + 2] = Math.max(0, Math.min(255, (d[i + 2] - 128) * factor + 128))
+    d[i] = STRETCHED[d[i]]
+    d[i + 1] = STRETCHED[d[i + 1]]
+    d[i + 2] = STRETCHED[d[i + 2]]
   }
-
-  ctx.putImageData(imgData, 0, 0)
 }
 
 // echo comparison
 
-function compareShape(
-    ctxA: CanvasRenderingContext2D,
-    ctxB: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-): number {
-  const dA = ctxA.getImageData(0, 0, width, height).data
-  const dB = ctxB.getImageData(0, 0, width, height).data
+const ECHO_W = 192
+const ECHO_H = 182
+const ECHO_PIXELS = ECHO_W * ECHO_H
 
-  let minXA = width
-  let maxXA = 0
-  let minYA = height
-  let maxYA = 0
-  let minXB = width
-  let maxXB = 0
-  let minYB = height
-  let maxYB = 0
-  let countA = 0
-  let countB = 0
-  let sumXA = 0
-  let sumYA = 0
-  let sumXB = 0
-  let sumYB = 0
+// one normalized echo drawing with everything a comparison needs from it alone, so ranking a panel against the whole
+// catalog measures each reference once
+export interface EchoArt {
+  pixels: Uint8ClampedArray
+  // per pixel: 0 background, 1 art, 2 bright art
+  ink: Uint8Array
+  // the red, green and blue histograms over art pixels, interleaved
+  histogram: Float64Array
+  shape: { count: number; aspect: number; x: number; y: number; spread: number } | null
+  // hue histogram, measured on the first agreement check
+  hues?: number[]
+}
 
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const idx = (y * width + x) * 4
-
-      const bgA = dA[idx + 3] < 10 || (dA[idx] < 30 && dA[idx + 1] < 30 && dA[idx + 2] < 30)
-      if (!bgA) {
-        countA += 1
-        if (x < minXA) minXA = x
-        if (x > maxXA) maxXA = x
-        if (y < minYA) minYA = y
-        if (y > maxYA) maxYA = y
-        sumXA += x
-        sumYA += y
-      }
-
-      const bgB = dB[idx + 3] < 10 || (dB[idx] < 30 && dB[idx + 1] < 30 && dB[idx + 2] < 30)
-      if (!bgB) {
-        countB += 1
-        if (x < minXB) minXB = x
-        if (x > maxXB) maxXB = x
-        if (y < minYB) minYB = y
-        if (y > maxYB) maxYB = y
-        sumXB += x
-        sumYB += y
-      }
+function measureArt(pixels: Uint8ClampedArray): EchoArt {
+  const ink = new Uint8Array(ECHO_PIXELS)
+  const histogram = new Float64Array(256 * 3)
+  let minX = ECHO_W
+  let maxX = 0
+  let minY = ECHO_H
+  let maxY = 0
+  let count = 0
+  let sumX = 0
+  let sumY = 0
+  for (let y = 0, k = 0; y < ECHO_H; y += 1) {
+    for (let x = 0; x < ECHO_W; x += 1, k += 1) {
+      const i = k * 4
+      if (!isArtPixel(pixels, i)) continue
+      ink[k] = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3 > 150 ? 2 : 1
+      count += 1
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+      sumX += x
+      sumY += y
+      histogram[pixels[i] * 3] += 1
+      histogram[pixels[i + 1] * 3 + 1] += 1
+      histogram[pixels[i + 2] * 3 + 2] += 1
     }
   }
+  if (count === 0) return { pixels, ink, histogram, shape: null }
+  for (let i = 0; i < histogram.length; i += 1) histogram[i] /= count
 
-  if (countA === 0 || countB === 0) return 1.0
-
-  const aspectA = (maxXA - minXA + 1) / (maxYA - minYA + 1)
-  const aspectB = (maxXB - minXB + 1) / (maxYB - minYB + 1)
-  const centXA = sumXA / countA
-  const centYA = sumYA / countA
-  const centXB = sumXB / countB
-  const centYB = sumYB / countB
-
-  let compA = 0
-  let compB = 0
-  const maxDist = Math.sqrt(width * width + height * height)
-
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const idx = (y * width + x) * 4
-
-      if (!(dA[idx + 3] < 10 || (dA[idx] < 30 && dA[idx + 1] < 30 && dA[idx + 2] < 30))) {
-        compA += Math.sqrt((x - centXA) ** 2 + (y - centYA) ** 2)
-      }
-
-      if (!(dB[idx + 3] < 10 || (dB[idx] < 30 && dB[idx + 1] < 30 && dB[idx + 2] < 30))) {
-        compB += Math.sqrt((x - centXB) ** 2 + (y - centYB) ** 2)
-      }
+  const centreX = sumX / count
+  const centreY = sumY / count
+  let spread = 0
+  for (let y = 0, k = 0; y < ECHO_H; y += 1) {
+    for (let x = 0; x < ECHO_W; x += 1, k += 1) {
+      if (ink[k]) spread += Math.sqrt((x - centreX) ** 2 + (y - centreY) ** 2)
     }
   }
+  return {
+    pixels,
+    ink,
+    histogram,
+    shape: { count, aspect: (maxX - minX + 1) / (maxY - minY + 1), x: centreX, y: centreY, spread: spread / count },
+  }
+}
 
-  const aspectDiff = Math.abs(aspectA - aspectB) / Math.max(aspectA, aspectB, 0.1)
-  const compDiff = Math.abs(compA / countA - compB / countB) / maxDist
-  const sizeDiff = Math.abs(countA - countB) / Math.max(countA, countB)
-  const cxDiff = Math.abs(centXA - centXB) / width
-  const cyDiff = Math.abs(centYA - centYB) / height
+// the card's own echo drawing, prepared as the references are
+export function readEchoArt(srcCanvas: HTMLCanvasElement, region: ImageRegion): EchoArt {
+  const pixels = srcCanvas.getContext('2d', { willReadFrequently: true })!
+      .getImageData(region.x, region.y, ECHO_W, ECHO_H).data
+  normalizeArt(pixels)
+  return measureArt(pixels)
+}
+
+function compareShape({ shape: a }: EchoArt, { shape: b }: EchoArt): number {
+  if (!a || !b) return 1.0
+  const aspectDiff = Math.abs(a.aspect - b.aspect) / Math.max(a.aspect, b.aspect, 0.1)
+  const compDiff = Math.abs(a.spread - b.spread) / Math.sqrt(ECHO_W * ECHO_W + ECHO_H * ECHO_H)
+  const sizeDiff = Math.abs(a.count - b.count) / Math.max(a.count, b.count)
+  const cxDiff = Math.abs(a.x - b.x) / ECHO_W
+  const cyDiff = Math.abs(a.y - b.y) / ECHO_H
 
   const shape =
       aspectDiff * 0.25 +
@@ -193,114 +161,63 @@ function compareShape(
   return shape * shape
 }
 
-function cmprPxls(
-    ctxA: CanvasRenderingContext2D,
-    ctxB: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-): number {
-  const dA = ctxA.getImageData(0, 0, width, height).data
-  const dB = ctxB.getImageData(0, 0, width, height).data
+// a pixel near the centre weighs up to twice one in a corner
+const CENTRE_WEIGHT = Float64Array.from({ length: ECHO_PIXELS }, (_, k) => {
+  const cX = ECHO_W / 2
+  const cY = ECHO_H / 2
+  const dist = Math.sqrt((k % ECHO_W - cX) ** 2 + (Math.floor(k / ECHO_W) - cY) ** 2)
+  return 1.0 + (1.0 - dist / Math.sqrt(cX * cX + cY * cY))
+})
+
+function comparePixels(a: EchoArt, b: EchoArt): number {
+  const dA = a.pixels
+  const dB = b.pixels
+  const inkA = a.ink
+  const inkB = b.ink
   let diff = 0
   let validPixels = 0
-  const cX = width / 2
-  const cY = height / 2
-  const maxDist = Math.sqrt(cX * cX + cY * cY)
 
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const idx = (y * width + x) * 4
-      const bgA = dA[idx + 3] < 10 || (dA[idx] < 30 && dA[idx + 1] < 30 && dA[idx + 2] < 30)
-      const bgB = dB[idx + 3] < 10 || (dB[idx] < 30 && dB[idx + 1] < 30 && dB[idx + 2] < 30)
-
-      if (bgA && bgB) continue
-
-      if (bgA !== bgB) {
-        diff += 5000
-        validPixels += 1
-        continue
-      }
-
-      validPixels += 1
-      const dist = Math.sqrt((x - cX) ** 2 + (y - cY) ** 2)
-      const weight = 1.0 + (1.0 - dist / maxDist)
-      const rD = dA[idx] - dB[idx]
-      const gD = dA[idx + 1] - dB[idx + 1]
-      const bD = dA[idx + 2] - dB[idx + 2]
-      const px = rD * rD + gD * gD + bD * bD
-      const bright =
-          (dA[idx] + dA[idx + 1] + dA[idx + 2]) / 3 > 150 ||
-          (dB[idx] + dB[idx + 1] + dB[idx + 2]) / 3 > 150
-
-      diff += px * weight * (bright ? 1.3 : 1.0)
+  for (let k = 0; k < ECHO_PIXELS; k += 1) {
+    const kindA = inkA[k]
+    const kindB = inkB[k]
+    if (kindA === 0 && kindB === 0) continue
+    validPixels += 1
+    if (kindA === 0 || kindB === 0) {
+      diff += 5000
+      continue
     }
+    const i = k * 4
+    const rD = dA[i] - dB[i]
+    const gD = dA[i + 1] - dB[i + 1]
+    const bD = dA[i + 2] - dB[i + 2]
+    diff += (rD * rD + gD * gD + bD * bD) * CENTRE_WEIGHT[k] * (kindA === 2 || kindB === 2 ? 1.3 : 1.0)
   }
 
   return validPixels === 0 ? Infinity : diff / validPixels
 }
 
 // combine structural comparison using shape and pixel differences
-function cmprMgs(
-    ctxA: CanvasRenderingContext2D,
-    ctxB: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-): number {
-  const pixelDiff = cmprPxls(ctxA, ctxB, width, height) / 10000
-  const shapeDiff = compareShape(ctxA, ctxB, width, height)
-
+function compareStructure(a: EchoArt, b: EchoArt): number {
+  const shapeDiff = compareShape(a, b)
   if (shapeDiff > 0.3) return 50000 + shapeDiff * 100000
-
-  return pixelDiff * 10000 * 0.3 + shapeDiff * 20000 * 0.7
+  return comparePixels(a, b) * 0.3 + shapeDiff * 20000 * 0.7
 }
 
-function clclClrHstg(ctx: CanvasRenderingContext2D, width: number, height: number): ClrHstg {
-  const d = ctx.getImageData(0, 0, width, height).data
-  const r = new Array(256).fill(0)
-  const g = new Array(256).fill(0)
-  const b = new Array(256).fill(0)
-  let valid = 0
-
-  for (let i = 0; i < d.length; i += 4) {
-    const bg = d[i + 3] < 10 || (d[i] < 30 && d[i + 1] < 30 && d[i + 2] < 30)
-    if (bg) continue
-    valid += 1
-    r[d[i]] += 1
-    g[d[i + 1]] += 1
-    b[d[i + 2]] += 1
-  }
-
-  if (valid === 0) return { r, g, b }
-
-  return {
-    r: r.map((v) => v / valid),
-    g: g.map((v) => v / valid),
-    b: b.map((v) => v / valid),
-  }
-}
-
-function cmprClrHstg(histA: ClrHstg, histB: ClrHstg): number {
+function compareHistogram(a: Float64Array, b: Float64Array): number {
   let diff = 0
-
-  for (let i = 0; i < 256; i += 1) {
-    for (const ch of ['r', 'g', 'b'] as const) {
-      const sum = histA[ch][i] + histB[ch][i]
-      if (sum > 0) {
-        const d = histA[ch][i] - histB[ch][i]
-        diff += (d * d) / sum
-      }
+  for (let i = 0; i < a.length; i += 1) {
+    const sum = a[i] + b[i]
+    if (sum > 0) {
+      const d = a[i] - b[i]
+      diff += (d * d) / sum
     }
   }
-
   return diff
 }
 
 // preloading
 
-const ECHO_W = 192
-const ECHO_H = 182
-
-// run a small batch of tasks to overlap decoding with network work.
+// run a small batch of tasks to overlap decoding with network work
 async function runPooled<T>(items: T[], task: (item: T) => Promise<void>): Promise<void> {
   const limit = Math.min(8, items.length)
   let cursor = 0
@@ -314,10 +231,10 @@ async function runPooled<T>(items: T[], task: (item: T) => Promise<void>): Promi
   }))
 }
 
-// preload echo images into processed canvas contexts
+// load and measure echo references
 export async function prldEchoMgs(
     echoMap: Record<string, string>,
-    echoCache: Record<string, CanvasRenderingContext2D>,
+    echoCache: Record<string, EchoArt>,
     onEach?: (done: number, total: number) => void,
 ): Promise<void> {
   const entries = Object.entries(echoMap).filter(([name]) => !echoCache[name])
@@ -330,19 +247,10 @@ export async function prldEchoMgs(
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(img, 0, 0, ECHO_W, ECHO_H)
-
-      // mask black background
-      const imgData = ctx.getImageData(0, 0, ECHO_W, ECHO_H)
-      const d = imgData.data
-      for (let i = 0; i < d.length; i += 4) {
-        if (d[i] < 40 && d[i + 1] < 40 && d[i + 2] < 40) d[i + 3] = 0
-      }
-      ctx.putImageData(imgData, 0, 0)
-
-      // preprocess the same way as source regions during matching
-      normBrgh(ctx, ECHO_W, ECHO_H)
-      ncrsCntr(ctx, ECHO_W, ECHO_H, 2.5)
-      echoCache[name] = ctx
+      const pixels = ctx.getImageData(0, 0, ECHO_W, ECHO_H).data
+      ctx.canvas.width = 0
+      normalizeArt(pixels)
+      echoCache[name] = measureArt(pixels)
     } catch {
       // skip failed image loads
     }
@@ -352,10 +260,10 @@ export async function prldEchoMgs(
   })
 }
 
-// crop the card and reference to the set icon's disc before comparing pixels.
+// crop the card and reference to the set icon's disc before comparing pixels
 const GLYPH = 32
 
-// include rows and columns above the disc brightness threshold.
+// include rows and columns above the disc brightness threshold
 function discBounds(data: Uint8ClampedArray, width: number, height: number, byAlpha: boolean): ImageRegion | null {
   const lit = (index: number) => byAlpha
     ? data[index + 3] > 128
@@ -398,7 +306,7 @@ function glyphOf(source: CanvasImageSource & { width: number; height: number }, 
   return glyph
 }
 
-// use the minimum mean squared colour distance across one-pixel offsets.
+// use the minimum mean squared colour distance across one-pixel offsets
 function cmprGlyphs(a: Float32Array, b: Float32Array): number {
   const r = GLYPH / 2 - 1
   let best = Infinity
@@ -424,7 +332,7 @@ function cmprGlyphs(a: Float32Array, b: Float32Array): number {
   return best
 }
 
-// cache each sonata icon before matching panels.
+// cache each sonata icon before matching panels
 export async function prldSetMgs(
     setMap: Record<string, string>,
     setCache: Record<string, Float32Array>,
@@ -451,7 +359,7 @@ export interface SetMatch {
   score: number
 }
 
-// rank all sonata icons by distance from the panel icon.
+// rank all sonata icons by distance from the panel icon
 export function rnkSets(
     srcCanvas: HTMLCanvasElement,
     setRegion: ImageRegion,
@@ -469,7 +377,6 @@ export function rnkSets(
 
 // echo matching
 
-// match an echo icon against a filtered set of candidate names
 export interface EchoMatch {
   key: string
   score: number
@@ -477,23 +384,16 @@ export interface EchoMatch {
 
 // every candidate scored against the panel art, closest first
 export function rnkEchoFrom(
-    srcCanvas: HTMLCanvasElement,
-    echoRegion: ImageRegion,
-    fltrEchoNms: string[],
-    echoCache: Record<string, CanvasRenderingContext2D>,
+    art: EchoArt,
+    candidates: string[],
+    echoCache: Record<string, EchoArt>,
 ): EchoMatch[] {
-  const srcCtx = xtrcMgRgn(srcCanvas, echoRegion)
-  normBrgh(srcCtx, ECHO_W, ECHO_H)
-  ncrsCntr(srcCtx, ECHO_W, ECHO_H, 2.5)
-  const srcHist = clclClrHstg(srcCtx, ECHO_W, ECHO_H)
-
   const scored: EchoMatch[] = []
-  for (const key of fltrEchoNms) {
-    const refCtx = echoCache[key]
-    if (!refCtx) continue
-    const refHist = clclClrHstg(refCtx, ECHO_W, ECHO_H)
-    const structural = cmprMgs(srcCtx, refCtx, ECHO_W, ECHO_H)
-    const hist = cmprClrHstg(srcHist, refHist)
+  for (const key of candidates) {
+    const reference = echoCache[key]
+    if (!reference) continue
+    const structural = compareStructure(art, reference)
+    const hist = compareHistogram(art.histogram, reference.histogram)
     scored.push({ key, score: structural * 0.5 + hist * 1000 * 0.5 })
   }
 
@@ -507,7 +407,7 @@ export interface WeaponMatch {
   score: number
 }
 
-// compare opaque weapon-icon pixels at the reference card position.
+// compare opaque weapon-icon pixels at the reference card position
 export async function rnkWeapons(
     srcCanvas: HTMLCanvasElement,
     place: { x: number; y: number; size: number },
@@ -557,10 +457,10 @@ export async function rnkWeapons(
   return scored.sort((left, right) => left.score - right.score)
 }
 
-// how closely the panel art agrees with one reference, on scales that hold across cards
-// (the ranking above is relative, so it always names a winner, even for an echo it has never seen).
-// lum and edge are masked correlations of brightness and of edges; hue correlates hue histograms,
-// which separates same-silhouette recolours that brightness and edges cannot
+// how closely the panel art agrees with one reference, on scales comparable across cards (the ranking above is
+// relative, so it always names a winner, even for an echo not in the catalog). lum and edge are masked correlations
+// of brightness and of edges; hue correlates hue histograms, which separates same-silhouette recolours that
+// brightness and edges cannot
 export interface ArtAgreement {
   lum: number
   edge: number
@@ -577,8 +477,7 @@ function luma(d: Uint8ClampedArray, i: number): number {
 }
 
 // pearson correlation; too few shared pixels reads as no agreement
-function correlate(a: ArrayLike<number>, b: ArrayLike<number>, minCount = 50): number {
-  const n = a.length
+function correlate(a: ArrayLike<number>, b: ArrayLike<number>, n: number, minCount = 50): number {
   if (n < minCount) return 0
   let sa = 0
   let sb = 0
@@ -599,9 +498,11 @@ function correlate(a: ArrayLike<number>, b: ArrayLike<number>, minCount = 50): n
   return aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : 0
 }
 
-// 36 hue bins over saturated, lit pixels
+const HUE_BINS = 36
+
+// hue bins over saturated, lit pixels
 function hueBins(d: Uint8ClampedArray): number[] {
-  const bins = new Array(36).fill(0)
+  const bins = new Array<number>(HUE_BINS).fill(0)
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 10) continue
     const r = d[i] / 255
@@ -612,46 +513,48 @@ function hueBins(d: Uint8ClampedArray): number[] {
     if (max < 0.235 || chroma / max < 0.31) continue
     let h = max === r ? ((g - b) / chroma) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4
     if (h < 0) h += 6
-    bins[Math.min(35, Math.floor(h * 6))] += 1
+    bins[Math.min(HUE_BINS - 1, Math.floor(h * 6))] += 1
   }
   return bins
 }
 
-export function cmprEchoArt(
-    srcCanvas: HTMLCanvasElement,
-    echoRegion: ImageRegion,
-    refCtx: CanvasRenderingContext2D,
-): ArtAgreement {
-  const srcCtx = xtrcMgRgn(srcCanvas, echoRegion)
-  normBrgh(srcCtx, ECHO_W, ECHO_H)
-  ncrsCntr(srcCtx, ECHO_W, ECHO_H, 2.5)
-  const a = srcCtx.getImageData(0, 0, ECHO_W, ECHO_H).data
-  const b = refCtx.getImageData(0, 0, ECHO_W, ECHO_H).data
-  srcCtx.canvas.width = 0
+// reused between comparisons, which never overlap
+const agreementScratch = Array.from({ length: 4 }, () => new Float64Array(ECHO_PIXELS))
+
+function edgeAt(d: Uint8ClampedArray, i: number, row: number): number {
+  const dx = luma(d, i + 4) - luma(d, i - 4)
+  const dy = luma(d, i + row) - luma(d, i - row)
+  return Math.sqrt(dx * dx + dy * dy)
+}
+
+export function cmprEchoArt(art: EchoArt, reference: EchoArt): ArtAgreement {
+  const a = art.pixels
+  const b = reference.pixels
 
   const row = ECHO_W * 4
-  const lumA: number[] = []
-  const lumB: number[] = []
-  const edgeA: number[] = []
-  const edgeB: number[] = []
+  const [lumA, lumB, edgeA, edgeB] = agreementScratch
+  let shared = 0
+  let either = 0
   for (let y = 1; y < ECHO_H - 1; y += 1) {
     for (let x = 1; x < ECHO_W - 1; x += 1) {
-      const i = (y * ECHO_W + x) * 4
-      const inA = isArtPixel(a, i)
-      const inB = isArtPixel(b, i)
+      const k = y * ECHO_W + x
+      const inA = art.ink[k] !== 0
+      const inB = reference.ink[k] !== 0
+      if (!inA && !inB) continue
+      const i = k * 4
       if (inA && inB) {
-        lumA.push(luma(a, i))
-        lumB.push(luma(b, i))
+        lumA[shared] = luma(a, i)
+        lumB[shared] = luma(b, i)
+        shared += 1
       }
-      if (inA || inB) {
-        edgeA.push(Math.hypot(luma(a, i + 4) - luma(a, i - 4), luma(a, i + row) - luma(a, i - row)))
-        edgeB.push(Math.hypot(luma(b, i + 4) - luma(b, i - 4), luma(b, i + row) - luma(b, i - row)))
-      }
+      edgeA[either] = edgeAt(a, i, row)
+      edgeB[either] = edgeAt(b, i, row)
+      either += 1
     }
   }
   return {
-    lum: correlate(lumA, lumB),
-    edge: correlate(edgeA, edgeB),
-    hue: correlate(hueBins(a), hueBins(b), 2),
+    lum: correlate(lumA, lumB, shared),
+    edge: correlate(edgeA, edgeB, either),
+    hue: correlate(art.hues ??= hueBins(a), reference.hues ??= hueBins(b), HUE_BINS, 2),
   }
 }

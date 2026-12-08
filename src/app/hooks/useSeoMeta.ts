@@ -8,8 +8,9 @@ import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { buildStructuredData, resolveSeoRoute, SEO_CONFIG } from '@/shared/lib/seoMetadata'
 
-function upsertMetaByName(name: string, content: string): void {
+function upsertMetaByName(name: string, content: string | null): void {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)
+  if (content === null) { el?.remove(); return }
   if (!el) {
     el = document.createElement('meta')
     el.setAttribute('name', name)
@@ -18,8 +19,9 @@ function upsertMetaByName(name: string, content: string): void {
   el.setAttribute('content', content)
 }
 
-function upsertMetaByProperty(property: string, content: string): void {
+function upsertMetaByProperty(property: string, content: string | null): void {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[property="${property}"]`)
+  if (content === null) { el?.remove(); return }
   if (!el) {
     el = document.createElement('meta')
     el.setAttribute('property', property)
@@ -56,28 +58,27 @@ export function useSeoMeta() {
     if (typeof document === 'undefined') return
 
     const route = resolveSeoRoute(location.pathname)
-    const robots = route.indexable ? 'index,follow' : 'noindex,follow'
+    const robots = route.indexable ? 'index,follow,max-image-preview:large,max-snippet:-1' : 'noindex,follow'
+    const width = route.imageWidth === null ? null : String(route.imageWidth)
+    const height = route.imageHeight === null ? null : String(route.imageHeight)
 
     document.title = route.fullTitle
     upsertMetaByName('description', route.description)
     upsertMetaByName('robots', robots)
     upsertMetaByName('theme-color', SEO_CONFIG.themeColor)
-    upsertMetaByName('category', SEO_CONFIG.siteCategory)
-    upsertMetaByName('classification', SEO_CONFIG.siteClassification)
-    upsertMetaByName('keywords', SEO_CONFIG.siteKeywords.join(', '))
 
     upsertLink('canonical', route.canonicalUrl)
 
-    upsertMetaByProperty('og:type', 'website')
+    upsertMetaByProperty('og:type', route.docTopic ? 'article' : 'website')
     upsertMetaByProperty('og:site_name', SEO_CONFIG.siteName)
     upsertMetaByProperty('og:title', route.fullTitle)
     upsertMetaByProperty('og:description', route.description)
     upsertMetaByProperty('og:url', route.canonicalUrl)
     upsertMetaByProperty('og:image', route.imageUrl)
     upsertMetaByProperty('og:image:alt', route.imageAlt)
-    upsertMetaByProperty('og:image:width', '1200')
-    upsertMetaByProperty('og:image:height', '630')
-    upsertMetaByProperty('og:locale', 'en_US')
+    upsertMetaByProperty('og:image:width', width)
+    upsertMetaByProperty('og:image:height', height)
+    upsertMetaByProperty('og:locale', SEO_CONFIG.locale)
 
     upsertMetaByName('twitter:card', 'summary_large_image')
     upsertMetaByName('twitter:title', route.fullTitle)

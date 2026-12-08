@@ -29,7 +29,7 @@ import { DEF_SET_COND, withSntSet } from '@/domain/entities/sonataSetConditional
 const enemy = makeEnemy()
 
 // a spread of inventory echoes (varied costs, sets, and primary values) so the
-// search has real choices and returns several distinct builds to check.
+// search has real choices and returns several distinct builds to check
 function makeInventory(): EchoInstance[] {
   const pick = (cost: number, take: number) => listChsByCos(cost).slice(0, take)
   const echoes: EchoInstance[] = []
@@ -284,7 +284,7 @@ function makeSuiSuiFeatherRuntime(): { seed: ReturnType<typeof listResSds>[numbe
   }
 }
 
-// resonators that expose a directly targetable damage skill in a bare runtime.
+// resonators that expose a directly targetable damage skill in a bare runtime
 function targetableSeeds(limit: number): Array<{ id: string; skillId: string }> {
   const found: Array<{ id: string; skillId: string }> = []
   for (const seed of listResSds()) {
@@ -443,12 +443,12 @@ describe('optimizer parity invariants', () => {
         expect(ordered).toHaveLength(result.uids.length)
 
         const truth = canonicalDamage(seedId, skillId, ordered)
-        // the optimizer packs stats into Float32Array, so allow float32-scale
-        // slack, but anything beyond that means the fast path drifted.
+        // the optimizer packs stats into Float32Array, so the comparison allows float32-scale slack; anything beyond
+        // that is a fast-path mismatch
         expect(Math.abs(result.damage - truth)).toBeLessThanOrEqual(Math.max(1, truth * 1e-4))
       }
 
-      // results are returned best-first; the reported damages must be sorted.
+      // results are returned best-first, with the reported damages sorted
       const damages = results.map((result) => result.damage)
       for (let index = 1; index < damages.length; index += 1) {
         expect(damages[index - 1]).toBeGreaterThanOrEqual(damages[index])
@@ -483,6 +483,35 @@ describe('optimizer parity invariants', () => {
 
     const truth = canonicalDamageForRuntime(seed, runtime, settings.targetSkillId, invChs)
     expect(Math.abs(packed.damage - truth)).toBeLessThanOrEqual(Math.max(1, truth * 1e-4))
+  })
+
+  it.each([0, 3])('recalculates Jingran’s whole HP steps for candidate Echo stats at S%i', (sequence) => {
+    const seed = listResSds().find((entry) => entry.id === '1212')!
+    const runtime = mkMaxResRt(seed, sequence)
+    Object.assign(runtime.state.controls, {
+      'resonator:1212:yinghuo:active': true,
+      'resonator:1212:fire_of_life:active': true,
+      'resonator:1212:fortune_in_disguise:stacks': 13,
+      'sequence:1212:s3:active': sequence >= 3,
+    })
+    const invChs = makeHighErInventory()
+    invChs[1].mainStats.primary = { key: 'hpPercent', value: 30 }
+    for (const echo of invChs) echo.substats.hpFlat = 550
+    const settings = { ...makeOptSets(), enableGpu: false, targetSkillId: '1212026', resultsLimit: 1 }
+    const payload = compOptPay({
+      scenarioId: combatScenarioId('optimizer:jingran-hp'),
+      memberId: teamMemberId(seed.id),
+      resonatorId: seed.id,
+      resSeed: seed,
+      runtime,
+      settings,
+      invChs,
+      enemyProfile: enemy,
+    })
+    const packed = evalPrepOptB(payload, 0)
+    const truth = canonicalDamageForRuntime(seed, runtime, settings.targetSkillId, invChs)
+    expect(truth).toBeGreaterThan(0)
+    expect(packed?.damage).toBeCloseTo(truth, 1)
   })
 
   it.each([
@@ -570,7 +599,7 @@ describe('optimizer parity invariants', () => {
   })
 })
 
-// search controls never enter the equipped baseline's numeric result.
+// search controls never enter the equipped baseline's numeric result
 it.each([false, true])('dedicated baseline preserves packed results (rotation %s)', (rotationMode) => {
   const { seed, runtime } = makeShorekeeperRuntime()
   const settings = { ...makeOptSets(), rotationMode, searchMode: 'inventory' as const, targetSkillId: '1505021' }

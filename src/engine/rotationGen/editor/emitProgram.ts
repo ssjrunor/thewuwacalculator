@@ -27,7 +27,7 @@ export class UnauthorablePath extends Error {
 const freshId = (type?: RuntimeValue, index?: RuntimeValue): RuntimeValue => `kit:team:${type}:${index}`
 // control namespaces identify the source resonator; equipment paths resolve through the member's actual loadout
 function resolvePathOwner(path?: RuntimeValue, members?: RuntimeValue): RuntimeValue {
-  const match: RuntimeValue = path.match(/(?:resonator|sequence|inherent|team):(\d+):/)
+  const match: RuntimeValue = path.match(/^runtime\.state\.controls\.(?:resonator|sequence|inherent|team|introSkill|outroSkill):(\d+):/)
   if (match && members.some((member?: RuntimeValue): RuntimeValue => String(member.resonatorId) === match[1])) return match[1]
   for (const member of members) {
     if (path.includes(`weapon:${member.weapon.id}:`) ||
@@ -272,6 +272,10 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     const key: RuntimeValue = valueKey(path, owner)
     if (path.startsWith('enemy.combat.') && editor.fixedStatuses?.has(path.slice('enemy.combat.'.length))) return
     if (!authorablePaths.has(key)) {
+      // a different sequence's observations cannot enable a locked sequence control
+      const sequence = /^runtime\.state\.controls\.sequence:(\d+):s([1-6])(?:[:_])/.exec(path)
+      const member = sequence && combat.members.find((entry: RuntimeValue) => String(entry.resonatorId) === owner)
+      if (!section && sequence && sequence[1] === owner && member?.build?.sequence < Number(sequence[2])) return
       if (omit(editor, 'unavailable-condition', { path, resonatorId: owner })) return
       throw new UnauthorablePath(path)
     }
@@ -326,8 +330,11 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     // source stances can enable team effects such as Denia's Entropy Shift; reviewed recipient markers determine
     // which members receive those effects
     for (const condition of rules.recipientConditions ?? []) recipientControls.push({ owner,
-      path: condition.path, effects: [condition.effect], whenControl: condition.whenControl,
+      path: condition.path, effects: condition.effects ?? [condition.effect], whenControl: condition.whenControl,
       includeOwner: condition.includeOwner,
+      observedHitPayout: condition.observedHitPayout,
+      routeRecipient: condition.routeRecipient,
+      minimumStacks: condition.minimumStacks,
       appEffects: (source?.effects ?? []).filter((effect: RuntimeValue) =>
         readsPath(effect.condition, condition.path.replace(/^runtime\./, ''))) })
     // earned equipment bonuses can have several simultaneous recipients, so every generated feature, gear-triggered
@@ -347,8 +354,12 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
   const effectValue = (path?: RuntimeValue, owner?: RuntimeValue, holders = activeEffects, recipient: RuntimeValue = null,
     activeOwner = values.get('runtime.rotation.activeResonatorId')): RuntimeValue => {
     let result = null
-    for (const active of holders.values()) {
-      if (owner != null && String(active.owner) !== String(owner)) continue
+    // a holder adds only to a path its controls name, and never to a consumed stack's: both are checked first, since
+    // every other check below only skips a holder (most holders control none of the path)
+    if (!isConsumedStackControl(path)) for (const active of holders.values()) {
+      if (owner != null && active.owner !== owner && String(active.owner) !== String(owner)) continue
+      const specs = specsFor(active)
+      if (!specs?.some(([candidate]: RuntimeValue) => candidate === path)) continue
       const definition = definitionFor(active)
       if (definition?.exclusiveGroup) {
         const winner = [...holders.values()].filter((holder: RuntimeValue) => holder.stacks > 0 &&
@@ -360,14 +371,13 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       }
       const onField = definition?.ownerOnField
       if (typeof onField === 'boolean' && (String(active.owner) === String(activeOwner)) !== onField) continue
-      if (recipient != null && definitionFor(active)?.recipient === 'actorMember' &&
+      if (recipient != null && ['actorMember', 'incomingMember'].includes(definition?.recipient) &&
         String(active.target) !== String(recipient)) continue
       if (definitionFor(active)?.requiresOwnerEffects?.some((id: RuntimeValue) =>
         ![...holders.values()].some((holder: RuntimeValue) => String(holder.owner) === String(active.owner) &&
           String(holder.effectId) === String(id) && holder.stacks > 0))) continue
-      for (const [candidate, kind] of specsFor(active) ?? []) {
+      for (const [candidate, kind] of specs) {
         if (candidate !== path) continue
-        if (isConsumedStackControl(candidate)) continue
         const value = kind === 'conditionalSourceValue' ? active.conditionalSourceValue : projectControlStacks(kind, active.stacks)
         result = mergeControlValues(result, value)
       }
@@ -381,6 +391,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
   // without importing reference gear stats
   const resolvedHitControls = new Map<string, RuntimeValue[]>()
   const resolvedHitRecipientRestrictions = new Map<string, Set<RuntimeValue>>()
+  const resolvedHitRecipientRoutes = new Map<string, Map<string, RuntimeValue>>()
   const observedRecipientEffects = new Set<string>()
   const replayEffects = new Set<string>(), replayPaths = new Map<string, RuntimeValue>()
   for (const control of recipientControls) for (const effect of control.effects) replayEffects.add(`${control.owner}|${effect}`)
@@ -399,18 +410,18 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       // handoff toggles select a recipient when activated; later hits stay on the existing handoff path, which
       // preserves that recipient
       const recipientOnly = effects[effectId].recipient === 'actorMember'
-      const handoffClearOnly = effects[effectId].recipient === 'incomingMember' &&
+      const handoff = effects[effectId].recipient === 'incomingMember' &&
         (effects[effectId].replayLifecycle === true || Boolean(gearEffects[effectId]))
-      if (!['self', 'team', 'enemy'].includes(effects[effectId].recipient ?? 'self') && !recipientOnly && !handoffClearOnly) continue
+      if (!['self', 'team', 'enemy'].includes(effects[effectId].recipient ?? 'self') && !recipientOnly && !handoff) continue
       replayEffects.add(`${owner}|${effectId}`)
       for (const [path] of specsFor({ owner, effectId }) ?? []) if (!isConsumedStackControl(path) &&
-        (!handoffPaths.has(valueKey(path, owner)) || handoffClearOnly) && authorablePaths.has(valueKey(path, owner))) {
+        (!handoffPaths.has(valueKey(path, owner)) || handoff) && authorablePaths.has(valueKey(path, owner))) {
         const previous = replayPaths.get(valueKey(path, owner))
         replayPaths.set(valueKey(path, owner), { owner, path,
           fieldState: previous?.fieldState || typeof effects[effectId].ownerOnField === 'boolean',
           equipment: previous?.equipment || Boolean(gearEffects[effectId]),
           recipientOnly: previous?.recipientOnly || recipientOnly,
-          handoffClearOnly: previous?.handoffClearOnly || handoffClearOnly,
+          handoff: previous?.handoff || handoff,
           clearOnly: (previous?.clearOnly ?? true) && !gearEffects[effectId] && !effects[effectId].replayLifecycle,
           selfOnly: (previous?.selfOnly ?? true) && effects[effectId].recipient === 'self' })
       }
@@ -436,20 +447,38 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     }
     if (entry.type === 'cast' || entry.type === 'hit' && entry.actionId != null) {
       const key = castKey(entry), held = castHandoffPaths.get(key) ?? new Set<string>()
-      for (const { owner, path, handoffClearOnly } of replayPaths.values()) {
-        if (handoffClearOnly && effectValue(path, owner, replayHolders, entry.owner, replayActiveOwner)) {
+      for (const { owner, path, handoff } of replayPaths.values()) {
+        if (handoff && effectValue(path, owner, replayHolders, entry.owner, replayActiveOwner)) {
           held.add(valueKey(path, owner))
         }
       }
       castHandoffPaths.set(key, held)
     }
     if (entry.type === 'hit' && entry.actionId != null) {
-      resolvedHitRecipientRestrictions.set(`${castKey(entry)}|${entry.eventId}`, new Set(recipientControls.filter(control =>
+      const hitKey = `${castKey(entry)}|${entry.eventId}`
+      const holdsForHit = (control: RuntimeValue): boolean =>
+        [...replayHolders.values()].some((holder: RuntimeValue) => holder.owner === control.owner &&
+          control.effects.includes(holder.effectId) && String(holder.target) === String(entry.owner) &&
+          holder.stacks >= (control.minimumStacks ?? 1))
+      resolvedHitRecipientRestrictions.set(hitKey, new Set(recipientControls.filter(control =>
         control.effects.some((effect: RuntimeValue) => observedRecipientEffects.has(`${control.owner}|${effect}`)) &&
-        ![...replayHolders.values()].some((holder: RuntimeValue) => holder.owner === control.owner &&
-          control.effects.includes(holder.effectId) && String(holder.target) === String(entry.owner) && holder.stacks > 0))))
-      // a cast's own earlier hits can enable its later hits without borrowing a future cast's activation, even when
-      // the attack has a short tail
+        !holdsForHit(control))))
+      // a delayed hit can observe a different recipient from the one pinned when its cast was emitted; route the hit
+      // using the actual holder
+      const offField = String(entry.owner) !== String(replayActiveOwner)
+      const routes = new Map<string, RuntimeValue>()
+      for (const control of recipientControls) {
+        if (!control.routeRecipient || !holdsForHit(control)) continue
+        for (const effect of control.appEffects) {
+          if (!effect.ownerKey || !(effect.targetScope === 'activeOther' || effect.targetScope === 'active' && offField)) continue
+          const path = `routing.selectedTargetsByOwnerKey.${effect.ownerKey}`
+          routes.set(`${control.owner}|${path}`, { type: 'set', path, value: String(entry.owner),
+            resonatorId: String(control.owner) })
+        }
+      }
+      if (routes.size) resolvedHitRecipientRoutes.set(hitKey, routes)
+      // a cast's own earlier hits can enable its later hits without using a future cast's activation, even when the
+      // attack has a short tail
       const activatedByCast = new Set([...replayHolders.values()].filter((holder: RuntimeValue) =>
         (holder.sourceOwner ?? holder.owner) === entry.owner && holder.sourceActionId === entry.actionId &&
         holder.sourceInstance === entry.instance && (holder.sourceSupport || findAction(rulesets, combat, entry.owner, entry.actionId)
@@ -471,10 +500,11 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
         !findAction(rulesets, combat, entry.owner, entry.actionId)?.events.some((event: RuntimeValue) =>
           String(event.id) === String(holder.sourceEventId)))
         .flatMap((holder: RuntimeValue) => (specsFor(holder) ?? []).map(([path]: RuntimeValue) => valueKey(path, holder.owner))))
-      resolvedHitControls.set(`${castKey(entry)}|${entry.eventId}`,
-        [...[...replayPaths.values()].filter(({ owner, path, handoffClearOnly }) =>
-          !handoffClearOnly || castHandoffPaths.get(castKey(entry))?.has(valueKey(path, owner)))
-          .map(({ owner, path, selfOnly, clearOnly, recipientOnly, handoffClearOnly, equipment, fieldState }) => ({ owner, path, selfOnly, clearOnly, recipientOnly, handoffClearOnly, equipment, fieldState,
+      resolvedHitControls.set(hitKey,
+        [...[...replayPaths.values()].filter(({ owner, path, handoff }) =>
+          !handoff || castHandoffPaths.get(castKey(entry))?.has(valueKey(path, owner)))
+          .map(({ owner, path, selfOnly, clearOnly, recipientOnly, handoff, equipment, fieldState }) => ({ owner, path, selfOnly, clearOnly, recipientOnly, handoff, equipment, fieldState,
+          handoffToActive: handoff && String(entry.owner) === String(replayActiveOwner),
           unprovenCast: unprovenCastPaths.has(valueKey(path, owner)),
           fromCast: activatedByCast.has(valueKey(path, owner)),
           fromOtherCast: activatedByOtherCast.has(valueKey(path, owner)), value: effectValue(path, owner, replayHolders, entry.owner, replayActiveOwner) })),
@@ -555,7 +585,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     const feature = source?.features.find((feature: RuntimeValue) => feature.id === id)
     const skill = source?.skills.find((skill: RuntimeValue) => skill.id === feature?.skillId)
     for (const control of recipientControls) {
-      if (String(control.owner) === String(owner) && !control.includeOwner || values.get(valueKey(control.path, control.owner)) !== true) continue
+      const activeControl = values.get(valueKey(control.path, control.owner)) === true
+      if (String(control.owner) === String(owner) && !control.includeOwner || !activeControl && !control.routeRecipient) continue
       if (control.whenControl && values.get(valueKey(`runtime.state.controls.${control.whenControl[0]}`, control.owner)) !== control.whenControl[1]) continue
       if (['healing', 'shield'].includes(skill?.archetype)) continue
       if (!control.appEffects.some((effect: RuntimeValue) => effect.operations.some((operation: RuntimeValue) =>
@@ -569,8 +600,25 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
           (skill?.tab === 'negativeEffect' || ['tuneRupture', 'hack'].includes(skill?.archetype)))))) continue
       const eligible = [...activeEffects.values()].some((effect: RuntimeValue) =>
         effect.owner === control.owner && control.effects.includes(effect.effectId) &&
-        String(effect.target) === String(owner) && effect.stacks > 0 && effect.until > frame)
-      if (eligible) continue
+        String(effect.target) === String(owner) && effect.stacks >= (control.minimumStacks ?? 1) && effect.until > frame)
+      if (eligible) {
+        // route a recipient's observed bonus if a different member is active or the effect pins a teammate
+        if (control.routeRecipient) {
+          const offField = String(values.get('runtime.rotation.activeResonatorId')) !== String(owner)
+          const routes = [...new Set<string>(control.appEffects.filter((effect: RuntimeValue) =>
+            (effect.targetScope === 'activeOther' || effect.targetScope === 'active' && offField) && effect.ownerKey)
+            .map((effect: RuntimeValue) => effect.ownerKey))]
+          if (routes.length) {
+            node.attached ??= { conditions: [], features: [] }
+            node.attached.conditions.push({ id: `${node.id}:recipient-route:${node.attached.conditions.length}`,
+              type: 'condition', enabled: true, resonatorId: String(control.owner),
+              changes: routes.map(ownerKey => ({ type: 'set', path: `routing.selectedTargetsByOwnerKey.${ownerKey}`,
+                value: String(owner), resonatorId: String(control.owner) })) })
+          }
+        }
+        continue
+      }
+      if (!activeControl) continue
       node.attached ??= { conditions: [], features: [] }
       if (node.attached.conditions.some((condition: RuntimeValue) => condition.changes.some((change: RuntimeValue) =>
         change.path === control.path && String(change.resonatorId) === String(control.owner)))) continue
@@ -610,6 +658,12 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
 
     const key: RuntimeValue = castKey(entry)
     const featureNodeIds: RuntimeValue = []
+    const capturedByHit = new Map<number, RuntimeValue[]>()
+    for (const change of entry.hitControls ?? []) {
+      const changes = capturedByHit.get(change.hit) ?? []
+      changes.push(change)
+      capturedByHit.set(change.hit, changes)
+    }
     const hitControlsFor = (eventId: RuntimeValue): RuntimeValue[] => {
       const hitIndex = damageEvents.findIndex((event: RuntimeValue) => String(event.id) === String(eventId))
       const resolvedFrame = resolvedHitFrames.get(`${key}|${eventId}`)
@@ -622,18 +676,22 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
         (resolvedFrame ?? entry.frame) <= entry.frame
       const replayControls = handoffHit ? [] :
         resolvedHitControls.get(`${key}|${eventId}`) ?? []
+      const capturedControls = capturedByHit.get(hitIndex) ?? []
+      const canApplyHandoff = (change: RuntimeValue): boolean => change.handoffToActive &&
+        String(values.get('runtime.rotation.activeResonatorId')) === String(owner)
       const changes = [...replayControls.filter((change: RuntimeValue) =>
-        change.fieldState || change.equipment && !change.unprovenCast || change.recipientOnly || change.fromCast || change.fromOtherCast || longFollowup && !change.clearOnly || change.value === false || change.value === 0 || change.value === '0'),
-        ...(entry.hitControls ?? []).filter((change: RuntimeValue) => change.hit === hitIndex).map((change: RuntimeValue) => ({
+        change.fieldState || change.equipment && !change.unprovenCast || change.recipientOnly || change.fromCast || change.fromOtherCast ||
+        canApplyHandoff(change) || longFollowup && !change.clearOnly || change.value === false || change.value === 0 || change.value === '0'),
+        ...capturedControls.map((change: RuntimeValue) => ({
           ...change, exactPayout: replayControls.some((prior: RuntimeValue) => prior.exactPayout && prior.path === change.path &&
             String(prior.owner) === String(change.owner)),
         }))]
-        // Outros execute after the handoff, so the trace's pre-swap hit marker leaves the departing member's
+        // outros execute after the handoff, so the trace's pre-swap hit marker leaves the departing member's
         // active-only bonuses off
         .filter((change: RuntimeValue) => action.cast !== rulesets[owner].codes.cast.outro ||
           change.path !== 'runtime.rotation.activeResonatorId')
         .filter((change: RuntimeValue) => (!change.selfOnly || String(change.owner) === String(owner)) &&
-          (!change.handoffClearOnly || change.value === false || change.value === 0 || change.value === '0') &&
+          (!change.handoff || canApplyHandoff(change) || change.value === false || change.value === 0 || change.value === '0') &&
           !isConsumedStackControl(change.path) && authorablePaths.has(valueKey(change.path, change.owner)))
       // exact authored hit observations override the replay's coarse same-frame ordering; keep one write per
       // source-qualified control, with the last value
@@ -648,6 +706,10 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
         if (String(control.owner) === String(owner)) continue
         const controlKey = valueKey(control.path, control.owner)
         if (byPath.get(controlKey)?.value !== true) continue
+        // these captures record an actual payout for this exact recipient's hit; a later press's folded roster can
+        // clear the marker while these hits are pending
+        if (control.observedHitPayout && capturedControls.some((change: RuntimeValue) =>
+          valueKey(change.path, change.owner) === controlKey && change.value === true)) continue
         if (control.whenControl) {
           const modeKey = valueKey(`runtime.state.controls.${control.whenControl[0]}`, control.owner)
           if ((byPath.get(modeKey)?.value ?? values.get(modeKey)) !== control.whenControl[1]) continue
@@ -711,7 +773,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
         const spentModifier = spent.observedSpend === true && modifierReads.has(path)
         const spentGate = gates.has(path) && (availabilityGates.has(path) || spent.consumed > 0 || spent.observedSpend === true)
         if ((!spentGate && !spentModifier && !consumedInput) || !authorablePaths.has(valueKey(path, spent.owner))) continue
-        const value = consumedInput ? spent.consumed : projectControlStacks(kind, spent.stacks)
+        const value = consumedInput || (spentModifier && kind?.useObservedSpend)
+          ? spent.consumed : projectControlStacks(kind, spent.stacks)
         node.attached ??= { conditions: [], features: [] }
         node.attached.conditions.push({ id: `${node.id}:availability:${node.attached.conditions.length}`,
           type: 'condition', enabled: true, resonatorId: String(spent.owner),
@@ -756,6 +819,13 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
         node.attached.conditions.push({ id: `${node.id}:hit-state:${node.attached.conditions.length}`,
           type: 'condition', enabled: true, resonatorId: String(change.owner),
           changes: [{ type: 'set', path: change.path, value, resonatorId: String(change.owner) }] })
+      }
+      for (const route of resolvedHitRecipientRoutes.get(`${key}|${eventId}`)?.values() ?? []) {
+        node.attached ??= { conditions: [], features: [] }
+        if (node.attached.conditions.some((condition: RuntimeValue) => condition.changes?.some((change: RuntimeValue) =>
+          change.path === route.path && String(change.resonatorId ?? condition.resonatorId) === route.resonatorId))) continue
+        node.attached.conditions.push({ id: `${node.id}:hit-recipient:${node.attached.conditions.length}`,
+          type: 'condition', enabled: true, resonatorId: route.resonatorId, changes: [route] })
       }
       return node
     }
@@ -827,8 +897,13 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     // an Outro is the visit's last press: what its owner pressed before it comes first
     if (findAction(rulesets, combat, cast.owner, cast.actionId)?.cast === rulesets[cast.owner].codes.cast.outro) flushOutgoing(cast.owner, frame, cast)
     addCastFeatures(cast, null, frame)
-    const sourceNode = items.find((node: RuntimeValue) => node.id === castFeatureNodes.get(key)?.[0])
-    for (const response of tuneBreakResponses.get(key) ?? []) addCastFeatures(response, sourceNode, frame)
+    // the cast's first feature node anchors its Tune Break responses, found only for a cast that has some
+    const responses = tuneBreakResponses.get(key)
+    if (responses?.length) {
+      const first = castFeatureNodes.get(key)?.[0]
+      const sourceNode = items.find((node: RuntimeValue) => node.id === first)
+      for (const response of responses) addCastFeatures(response, sourceNode, frame)
+    }
     tuneBreakResponses.delete(key)
   }
   // a short outgoing tail is written ahead of the Outro, after the handoff's active-member change, and a long

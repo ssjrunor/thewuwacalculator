@@ -23,7 +23,7 @@ export function bindActionPlanIdentities(plan: ActionPlan, resolve: ResonatorIdR
 export function bindTimelineIdentities(timeline: ActionTimeline, resolve: ResonatorIdResolver): ActionTimeline {
   return { ...timeline, events: timeline.events.map(event => {
     if (event[1] === 'control') return [event[0], event[1], mapResonatorNamespaces(event[2], resolve),
-      event[2] === 'runtime.rotation.activeResonatorId' ? mapResonatorIdentityValue(event[3], resolve) : event[3]]
+      event[2] === 'runtime.rotation.activeResonatorId' ? mapResonatorIdentityValue(event[3] as number, resolve) : event[3]]
     if (event[1] === 'hitControl') {
       const path = mapResonatorNamespaces(event[6], resolve)
       const value = path === 'runtime.rotation.activeResonatorId' ? JSON.stringify(mapResonatorIdentityValue(JSON.parse(event[7]), resolve)) : event[7]

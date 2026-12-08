@@ -12,7 +12,7 @@ const HOLD_MS = 10000
 const CLOSE_MS = 800
 const CARD_LINGER_MS = 180
 const PHOEBE = '/assets/app/phoebe-angy.gif'
-const DOCS_HREF = '/docs?topic=build-evaluation'
+const DOCS_HREF = '/docs/build-evaluation'
 
 const HEAD = "DO NOT BE AN IDIOT!"
 const POINTS: Array<[string, string]> = [
@@ -59,7 +59,7 @@ function WarningBand({ held, closing, onDismiss }: { held: boolean; closing: boo
   const [secondsLeft, setSecondsLeft] = useState(held ? HOLD_MS / 1000 : 0)
   const ready = secondsLeft === 0
 
-  // clamping each frame delta prevents hidden-tab suspension from satisfying the hold.
+  // each frame delta is clamped, so a suspended hidden tab does not count toward the hold
   useEffect(() => {
     if (!held) return
     let spent = 0
@@ -86,7 +86,7 @@ function WarningBand({ held, closing, onDismiss }: { held: boolean; closing: boo
     if (ready) capRef.current?.focus({ preventScroll: true })
   }, [ready])
 
-  // only explicit acknowledgement may dismiss the warning; focus remains contained.
+  // only explicit acknowledgement may dismiss the warning; focus remains contained
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -154,7 +154,7 @@ function WarningBand({ held, closing, onDismiss }: { held: boolean; closing: boo
                 <span className="scw-cap-ink" />
                 <span>{ready ? 'Understood, hide warning' : `Understood (${secondsLeft})`}</span>
               </button>
-              {/* documentation navigation must not persist acknowledgement. */}
+              {/* documentation navigation does not persist acknowledgement */}
               <a className="scw-lnk" href={DOCS_HREF} target="_blank" rel="noopener">How the score works</a>
             </div>
           </div>

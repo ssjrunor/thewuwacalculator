@@ -1,0 +1,117 @@
+
+.lbs .agm { flex: none; width: 1.3rem; height: 1rem; overflow: visible; align-self: center; filter: drop-shadow(0 0 2px color-mix(in srgb, var(--t1) 45%, transparent)) }
+.lbs .agm-sh { mix-blend-mode: overlay }
+.lbs .agg .agm-sh { animation: agm-glint 1.98s ease-in-out }
+@keyframes agm-glint { from { transform: translateX(0) } to { transform: translateX(860px) } }
+.lbs .agm-edge { fill: none; stroke: #fff; stroke-width: 9; stroke-linejoin: round; opacity: .75 }
+
+.lbs :is(.pfb.ang h1, .pix-row.ang .pix-nm, .pvc-card.ang h3, .k-nc.ang .agn) {
+  background:
+    linear-gradient(100deg, transparent, rgba(255, 255, 255, .85) 50%, transparent) -2.4em 0 / 2.4em 100% no-repeat,
+    linear-gradient(90deg, var(--t1), var(--t2) 33%, color-mix(in srgb, var(--t1) 55%, #fff) 50%, var(--t2) 67%, var(--t1)) 0 0 / 300% 100%;
+  background-blend-mode: overlay, normal;
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; text-shadow: none;
+  -webkit-text-stroke: .35px rgba(255, 255, 255, .7);
+  padding-block: .18em; margin-block: -.18em }
+.lbs :is(.pfb.ang.agg h1, .pix-row.ang.agg .pix-nm, .pvc-card.ang.agg h3, .k-nc.ang.agg .agn) { animation: agn-glint 1.98s ease-in-out }
+.lbs .pfb.ang h1 { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--t1) 45%, transparent)) }
+@keyframes agn-glint { from { background-position: -2.4em 0, 0 0 } to { background-position: calc(100% + 2.4em) 0, 0 0 } }
+
+.lbs .agl, .lbs .agl-g { position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: inherit }
+.lbs .agl-g { z-index: 0; filter: blur(6px); opacity: .95 }
+.lbs .agl.agz .agl-r > b { animation-play-state: paused }
+.lbs .agl-r { position: absolute; inset: 0; border-radius: inherit; padding: 2px; overflow: hidden;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0) }
+.lbs .agl-g .agl-r { padding: 3px }
+.lbs .agl-r > b { position: absolute; left: 50%; top: 50%; width: max(160%, 30rem); aspect-ratio: 1; translate: -50% -50%;
+  background: conic-gradient(from 0deg, transparent 0 34%, color-mix(in srgb, var(--t1) 55%, transparent) 52%, var(--t1) 62%, color-mix(in srgb, var(--t1) 40%, #fff) 68%, var(--t2) 78%, color-mix(in srgb, var(--t2) 45%, transparent) 90%, transparent 100%);
+  animation: pvc-spin 4.2s linear infinite; animation-delay: var(--dl, 0s) }
+
+.lbs :is(.pfb-pho, .pix-pho) { position: relative; isolation: isolate; display: inline-grid; flex: none; border-radius: 50%;
+  box-shadow: 0 0 0 5px rgba(12, 10, 13, .82), 0 14px 34px -12px color-mix(in srgb, var(--t2) 65%, transparent) }
+.lbs :is(.pfb-pho, .pix-pho) > :is(.pfb-av, .pix-av) { border-radius: 50%; box-shadow: none }
+.lbs :is(.pfb-pho, .pix-pho) .agl { z-index: 2 }
+.lbs .pfb-pho .agl-r { padding: 2.5px }
+.lbs .pfb-pho .agl-r > b { animation-duration: 6s }
+.lbs .pix-pho { box-shadow: 0 0 0 3.5px rgba(12, 10, 13, .82), 0 8px 20px -8px color-mix(in srgb, var(--t2) 65%, transparent) }
+.lbs .pix-pho .agl-r { padding: 2px }
+.lbs .pix-pho .agl-r > b { animation-duration: 6s }
+
+.lbs .pfb.ang .pfb-nmw { display: inline-flex; align-items: center; gap: .6rem; min-width: 0 }
+.lbs .pfb.ang .pfb-nmw .agm { width: 1.9rem; height: 1.45rem }
+
+.lbs .pix-row.ang, .lbs .pix-row.ang:hover { background: linear-gradient(110deg, color-mix(in srgb, var(--t1) 22%, #141214), color-mix(in srgb, var(--t2) 18%, #141214)); color: #fff }
+.lbs .pix-row.ang .pix-bn { opacity: 1; -webkit-mask-image: none; mask-image: none; transition: filter .3s }
+.lbs .pix-row.ang:hover .pix-bn { filter: brightness(1.12) }
+.lbs .pix-scrim { position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, rgba(12, 10, 13, .9) 18%, rgba(12, 10, 13, .6) 50%, rgba(12, 10, 13, .35) 80%, rgba(12, 10, 13, .55)) }
+.lbs .pix-row.ang .pix-hit { grid-template-columns: auto minmax(0, 1fr); column-gap: calc(2.2rem + 1px) }
+.lbs .pix-row.ang .pix-l1 .agm { width: .95rem; height: .72rem; margin-left: -.35rem; filter: none }
+.lbs .pix-row.ang :is(.pix-bc, .pix-at, .pix-bio) { color: rgba(255, 255, 255, .78) }
+.lbs .pix-row.ang .pix-tag { color: rgba(255, 255, 255, .82) }
+.lbs .pix-row.ang .act.ib.pix-pin { color: #fff; background: rgba(12, 11, 12, .5) }
+
+.lbs .brow .nm.k-nc.ang { overflow: hidden; box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--t2) 80%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--t1) 22%, #151115), color-mix(in srgb, var(--t2) 24%, #151115)) }
+.lbs .k-nc.ang .k-nc-bg { border-radius: inherit; overflow: hidden; background-color: transparent; opacity: .3; filter: brightness(.6) }
+.lbs .row:hover .k-nc.ang .k-nc-bg { filter: brightness(.8) }
+.lbs .k-nc.ang .k-nc-av { box-shadow: 0 0 0 1.5px var(--t1) }
+.lbs .k-nc.ang .agm { width: .85rem; height: .65rem; margin-left: -.1rem; filter: none }
+.lbs .k-nc.ang a.ref { font-weight: 800 }
+.lbs .k-nc.ang .agl-r { padding: 1px }
+.lbs .k-nc.ang .agl-r > b { animation-duration: 5.5s; opacity: .7 }
+.lbs .k-nc.ang .agl-g { filter: blur(3px); opacity: .35 }
+.lbs .k-nc.ang .agl-g .agl-r { padding: 1.5px }
+
+.lbs .pvc-card.ang { overflow: visible; background: linear-gradient(160deg, color-mix(in srgb, var(--t1) 16%, var(--raise)), color-mix(in srgb, var(--t2) 14%, var(--raise)) 80%);
+  box-shadow: 0 18px 44px rgba(var(--shade), .5), 0 10px 40px -12px color-mix(in srgb, var(--t2) 45%, transparent) }
+.lbs .pvc-card.ang .pvc-top { overflow: hidden; border-radius: .75rem .75rem 0 0 }
+.lbs .pvc-card.ang .pvc-hl { display: flex; align-items: center; gap: .35rem; min-width: 0 }
+.lbs .pvc-card.ang .pvc-hl h3 { min-width: 0 }
+.lbs .pvc-card.ang .agm { width: .95rem; height: .72rem; filter: none }
+.lbs .pvc-card.ang .pvc-av { box-shadow: 0 0 0 2px var(--raise), 0 0 0 3.5px var(--t1), 0 0 16px -2px var(--t2) }
+.lbs .pvc-card.ang .pvc-feat > div { background: color-mix(in srgb, var(--t1) 7%, var(--item)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t1) 18%, var(--line-soft)) }
+
+.lbs .frm:has(> .agx) { position: relative }
+.lbs .agx { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .3s }
+.lbs .agx.on { opacity: 1 }
+
+.lbs :is(.brow .nm.k-nc.ang, .bps-c.k-nc.ang).agb { transform: perspective(520px) rotateX(calc(var(--my, 0) * -12deg)) rotateY(calc(var(--mx, 0) * 12deg));
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .55),
+    calc(var(--mx, 0) * -2px) calc(3px + var(--my, 0) * -2px) 4px -1px rgba(0, 0, 0, .6),
+    calc(var(--mx, 0) * -6px) calc(9px + var(--my, 0) * -5px) 16px -6px rgba(0, 0, 0, .5),
+    0 8px 22px -12px color-mix(in srgb, var(--t2) 70%, transparent) }
+.lbs .pvc-card.ang.agb { box-shadow: 0 1.5px 0 rgba(0, 0, 0, .5), calc(var(--mx, 0) * -3px) calc(5px + var(--my, 0) * -3px) 8px -2px rgba(0, 0, 0, .55),
+    0 22px 44px rgba(var(--shade), .55), 0 12px 40px -12px color-mix(in srgb, var(--t2) 45%, transparent) }
+.lbs :is(.brow .nm.k-nc.ang, .bps-c.k-nc.ang).agb { background: linear-gradient(90deg, color-mix(in srgb, var(--t1) 30%, #1c151a), color-mix(in srgb, var(--t2) 32%, #1c151a)) }
+.lbs .k-nc.ang.agb .k-nc-bg { opacity: .34; filter: brightness(.9) }
+.lbs .pvc-card.ang.agb { background: linear-gradient(160deg, color-mix(in srgb, var(--t1) 22%, var(--raise)), color-mix(in srgb, var(--t2) 19%, var(--raise)) 80%) }
+.lbs .agb-f { --bv: 2px; position: absolute; inset: 0; z-index: 5; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14),
+    inset calc(2px - var(--mx, 0) * 1.5px) calc(2.5px - var(--my, 0) * 1.5px) 3px -1px rgba(255, 255, 255, .42),
+    inset calc(-2px - var(--mx, 0) * 1.5px) calc(-2.5px - var(--my, 0) * 1.5px) 4px -1px rgba(0, 0, 0, .38);
+  background: linear-gradient(calc(112deg + var(--mx, 0) * 8deg), transparent calc(26% - var(--mx, 0) * 14%), rgba(255, 255, 255, .1) calc(26.4% - var(--mx, 0) * 14%),
+    rgba(255, 255, 255, .05) calc(46% - var(--mx, 0) * 14%), transparent calc(46.4% - var(--mx, 0) * 14%)) }
+.lbs .pvc-card .agb-f { --bv: 3px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14),
+    inset calc(3px - var(--mx, 0) * 2px) calc(4px - var(--my, 0) * 2px) 5px -1px rgba(255, 255, 255, .34),
+    inset calc(-3px - var(--mx, 0) * 2px) calc(-4px - var(--my, 0) * 2px) 7px -1px rgba(0, 0, 0, .34) }
+.lbs .agb-f::before { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: .09; mix-blend-mode: overlay;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 120px }
+.lbs .agb-f::after { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: var(--bv);
+  background:
+    radial-gradient(circle 16px at calc(7% + var(--mx, 0) * 10%) calc(0% + var(--my, 0) * 30%), rgba(255, 255, 255, .95), rgba(255, 255, 255, .5) 30%, transparent 75%),
+    radial-gradient(circle 11px at calc(93% + var(--mx, 0) * 6%) calc(100% + var(--my, 0) * 30%), rgba(255, 255, 255, .6), transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0) }
+.lbs .pvc-card .agb-f::after {
+  background:
+    radial-gradient(circle 34px at calc(3% + var(--mx, 0) * 8%) calc(0% + var(--my, 0) * 16%), rgba(255, 255, 255, .9), rgba(255, 255, 255, .45) 30%, transparent 75%),
+    radial-gradient(circle 24px at calc(97% + var(--mx, 0) * 5%) calc(100% + var(--my, 0) * 16%), rgba(255, 255, 255, .5), transparent 70%) }
+.lbs .agb > .agl { z-index: 6 }
+.lbs .agb > .agl > .agl-r { mix-blend-mode: screen; padding: 2px }
+.lbs .agb > .agl > .agl-r > b { opacity: 1 }
+.lbs .k-nc.ang.agb > .agl > .agl-r { padding: 1.2px }
+
+:is(.reduce-animation) .lbs :is(.agl-r > b, .agm-sh, .pfb.ang h1, .pix-row.ang .pix-nm, .pvc-card.ang h3, .k-nc.ang .agn) { animation: none }
+:is(.reduce-animation) .lbs .agx { transition: none }

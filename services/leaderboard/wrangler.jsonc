@@ -1,5 +1,6 @@
 // api worker: /api/lb, card intake, the read queue consumer and admin routes
-// ACCESS_*: the access application on thewuwacalculator.com/api/lb/admin (empty disables admin routes)
+// APP_ORIGIN and READER_URL: the host serving the boards (the beta app until the main app has them)
+// ACCESS_*: the access application on beta.thewuwacalculator.com/api/lb/admin (empty disables admin routes)
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "twc-leaderboard-api",
@@ -12,16 +13,17 @@
   // @lb/* and @/ resolve through tsconfig paths into ../../src for the bundled app source
   "tsconfig": "./tsconfig.json",
   "vars": {
-    "APP_ORIGIN": "https://thewuwacalculator.com",
+    "APP_ORIGIN": "https://beta.thewuwacalculator.com",
     "KURO_CARD_HOST": "wutheringwaves-dc.kurogames-global.com",
     "KURO_CARD_PATH_PREFIX": "/back/",
     "CARD_MAX_BYTES": "4194304",
     "FRESH_CARD_MAX_AGE_S": "900",
     "SESSION_TTL_S": "2592000",
     "ACCOUNT_SESSION_TTL_S": "15552000",
-    "READER_URL": "https://thewuwacalculator.com/reader",
+    "READER_URL": "https://beta.thewuwacalculator.com/reader",
     "READ_MODE": "beta",
     "REFUSED_IMAGE_KEEP_DAYS": "30",
+    "VERSION_CACHE_S": "5",
     "ACCESS_TEAM_DOMAIN": "bitter-darkness-c755.cloudflareaccess.com",
     "ACCESS_AUD": "a3024aa3dbc145c6b7e8685db838baf5d3b57eca5131efc8faae1ec844ae63e9"
   },

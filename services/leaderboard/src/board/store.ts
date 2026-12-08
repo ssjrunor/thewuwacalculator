@@ -4,11 +4,12 @@
                them, and the counts ranks are read from. every write is one SQLite transaction, and the ops D1 needs
                (a player's standing, an upload, the board's top, a notice) are written to the outbox in that
                transaction and sent after it. every stored build is scored; the best on the live ruleset is the
-               active, listed one; owner-hidden builds do not compete; a job's best cell is chosen once (score, then
-               damage, then scenario id). entries exist only for listed builds (active, not hidden, player listed, job
-               scored with a best cell) on every ruleset they are scored on, and depend only on the build's scores and
-               the seq+region key stored on its job, so a build is unlisted before either changes and relisted after
-               (relist).
+               active, listed one; owner-hidden builds do not compete; a job's best cell is its ranked cell, chosen
+               once (rankedCell: the best cell on the card's weapon, a matching board weapon or any weapon, by score,
+               then damage, then scenario id) and again only when the rule or the ruleset's weapon match changes.
+               entries exist only for listed builds (active, not hidden, player listed, job scored with a best cell)
+               on every ruleset they are scored on, and depend only on the build's scores and the seq+region key
+               stored on its job, so a build is unlisted before either changes and relisted after (relist).
 */
 
 import { BUCKET_SHIFT, BUCKETS, bucketOf, fromQ, Q_OFFSET, toQ } from '../lib/score.ts'
@@ -20,6 +21,7 @@ import { page } from './reads.ts'
 import { toBase64 } from '../scorer/messages.ts'
 import { emptyScores, readScore, readScores, scoredCells, writeScore, type PackedScore } from './scorePack.ts'
 import { unpackSnapshot } from '../lib/snapshotPack.ts'
+import { pickRanked, rankedWeapons, type WeaponMatch } from './weaponMatch.ts'
 import { canonicalJson } from '@lb/contract/canonical'
 import type { BuildSnapshot } from '@lb/contract/snapshot'
 import { snapshotProgramKey } from '@lb/contract/programKey'
@@ -34,6 +36,9 @@ export const JOB = { scoring: 0, scored: 1, failed: 2 } as const
 export const CELL_STATUS = { ok: 0, unsupported: 1, error: 2 } as const
 const PLAYER_FLAG = { hideUid: 1, masked: 2, unlisted: 4 } as const
 const RULESET = { rolling: 0, live: 1, archived: 2, cancelled: 3 } as const
+// the rule a build's ranked cell is picked by (rankedCell); a board on an older rule ranks its builds again
+// 1: the card's weapon, else matching board weapons (weaponMatch.ts), else every weapon
+const RANK_RULE = 1
 
 export interface CellInfo extends CellDef {
   teamFacet: number
@@ -52,6 +57,9 @@ export interface RulesetInfo {
   teams: Map<string, number>
   weapons: Map<number, number>
   pairs: Map<string, CellInfo>
+  // off-board card weapons to the board weapons they rank on (weaponMatch.ts); null until the board has read the
+  // ruleset's weapon catalog, and then off-board weapons rank on every weapon
+  weaponMatch: WeaponMatch | null
 }
 
 export interface BuildRow {
@@ -70,6 +78,7 @@ export interface BuildRow {
   ended_at: number | null
   scored_at: number | null
   upload_sent: number | null
+  verified: number
 }
 
 export interface JobRow {
@@ -193,6 +202,28 @@ function better(a: { q: number; damage: number; key: string }, b: { q: number; d
   return a.q > b.q || (a.q === b.q && (a.damage > b.damage || (a.damage === b.damage && a.key < b.key)))
 }
 
+const weaponMatchKey = (rs: number) => `weapon_match_${rs}`
+
+const sameMatch = (a: WeaponMatch | null, b: WeaponMatch | null) => canonicalJson(a) === canonicalJson(b)
+
+// the weapon id a build's card shows, or null when the card drew none (or the snapshot cannot be read)
+function cardWeapon(snap: Uint8Array | null): string | null {
+  if (!snap) return null
+  try {
+    return unpackSnapshot(snap).weapon.id
+  } catch {
+    return null
+  }
+}
+
+// a build's board cell from its score rows: its best scored cell on the weapons its card ranks on (weaponMatch.ts)
+function rankedCell(info: RulesetInfo, rows: Iterable<{ cell: number; status: number; q: number | null; damage: number | null }>,
+  weapon: string | null): { cell: number; q: number; damage: number; key: string } | null {
+  const scored = [...rows].flatMap((row) => row.status === CELL_STATUS.ok && row.q != null && row.damage != null
+    ? [{ cell: row.cell, q: row.q, damage: row.damage, key: info.cells.get(row.cell)!.key }] : [])
+  return pickRanked(scored, (cell) => info.cells.get(cell)!.weaponId, rankedWeapons(info.weapons, info.weaponMatch, weapon), better)
+}
+
 // a 53-bit hash of a text (cyrb53), stored per sent op to detect whether the next one differs
 export function hash53(text: string): number {
   let h1 = 0xdeadbeef
@@ -214,9 +245,10 @@ export function regionKey(player: Pick<PlayerRow, 'region' | 'flags'> | null): n
   return player.region != null && player.region >= 5 && player.region <= 9 ? player.region - 4 : 0
 }
 
-// whether a build shows on the boards and in the activity feed: kept, not hidden by its owner, its player listed
-export const shownBuild = (state: number, ownerHiddenAt: number | null, playerFlags: number) =>
-  state === STATE.active && ownerHiddenAt == null && !(playerFlags & PLAYER_FLAG.unlisted)
+// whether a build shows on the boards and in the activity feed: kept, verified, not hidden by its owner, its player
+// listed
+export const shownBuild = (build: Pick<BuildRow, 'state' | 'verified' | 'owner_hidden_at'>, playerFlags: number) =>
+  build.state === STATE.active && build.verified === 1 && build.owner_hidden_at == null && !(playerFlags & PLAYER_FLAG.unlisted)
 
 const flagsOf = (facts: PlayerFacts) =>
   (facts.hideUid ? PLAYER_FLAG.hideUid : 0) | (facts.masked ? PLAYER_FLAG.masked : 0) | (facts.unlisted ? PLAYER_FLAG.unlisted : 0)
@@ -225,12 +257,17 @@ const flagsOf = (facts: PlayerFacts) =>
 interface WriteScope {
   uids: Set<number>
   uploads: Set<number>
+  // builds whose wait for staff verification may have changed
+  reviews: Set<number>
 }
 
 // what scoring reads of a build: scenarios max the resonator's level, its skills and the weapon's level, so those are
-// left out
-const scoredKey = (snapshot: BuildSnapshot): string => canonicalJson({ resonator: snapshot.resonator.id,
-  sequence: snapshot.resonator.sequence, weapon: snapshot.weapon.id, echoes: [...snapshot.echoes].sort((a, b) => a.slot - b.slot) })
+// left out. the first echo is the main echo and the order of the others has no effect
+const scoredKey = (snapshot: BuildSnapshot): string => {
+  const [first, ...others] = [...snapshot.echoes].sort((a, b) => a.slot - b.slot).map((echo) => canonicalJson({ ...echo, slot: 0 }))
+  return canonicalJson({ resonator: snapshot.resonator.id, sequence: snapshot.resonator.sequence, weapon: snapshot.weapon.id,
+    first: first ?? null, others: others.sort() })
+}
 
 export class BoardStore {
   readonly sql: SqlLike
@@ -248,6 +285,20 @@ export class BoardStore {
     this.resonator = resonator
     ensureSchema(sql)
     this.load()
+    this.checkRankRule()
+  }
+
+  // a board ranked under an older rule (RANK_RULE) picks every scored build's ranked cell again (rankSlice)
+  private checkRankRule(): void {
+    if (this.meta<number>('rank_rule') === RANK_RULE) return
+    this.atomic(() => {
+      const walks = this.rankWalks()
+      for (const rs of this.rulesets.keys()) {
+        if (this.sql.first(`SELECT 1 FROM j${rs} WHERE status = ${JOB.scored} LIMIT 1`)) walks[rs] = 0
+      }
+      this.setMeta('rank_walk', Object.keys(walks).length ? JSON.stringify(walks) : null)
+      this.setMeta('rank_rule', RANK_RULE)
+    })
   }
 
   // memory
@@ -269,7 +320,8 @@ export class BoardStore {
         weaponId: cell.weapon_id, weaponRank: cell.weapon_rank, weaponRole: cell.weapon_role, members: JSON.parse(cell.members),
         reuse: cell.reuse === 2 ? 'program' : cell.reuse !== 0, teamFacet: cell.team_facet, weaponFacet: cell.weapon_facet, cellFacet: cell.cell_facet,
       }))
-      this.rulesets.set(row.rs, infoOf(row.rs, row.id, row.state, row.reuse_from, cells))
+      const match = this.meta<string>(weaponMatchKey(row.rs))
+      this.rulesets.set(row.rs, infoOf(row.rs, row.id, row.state, row.reuse_from, cells, match == null ? null : JSON.parse(match) as WeaponMatch))
       this.ranks.set(row.rs, new RankIndex(this.sql, row.rs))
       if (row.state === RULESET.live) this.live = row.rs
     }
@@ -326,7 +378,7 @@ export class BoardStore {
     if (this.scope) return work()
     try {
       return this.sql.transaction(() => {
-        this.scope = { uids: new Set(), uploads: new Set() }
+        this.scope = { uids: new Set(), uploads: new Set(), reviews: new Set() }
         const result = work()
         this.settle()
         this.setMeta('ver', this.ver + 1)
@@ -430,45 +482,60 @@ export class BoardStore {
   }
 
   // a fill landed: the cell's breakdown replaces its staged body (`body`), or is already in its R2 object (no body);
-  // the score is marked not lean, and cached build pages read again (the write bumps the version)
-  filled(rs: number, local: number, gen: number, cell: number, body?: string): boolean {
+  // the score is marked not lean and takes the fill's DPR when it had none, and cached build pages read again (the
+  // write bumps the version)
+  filled(rs: number, local: number, gen: number, cell: number, body?: string, dpr?: number | null): boolean {
     return this.write(() => {
       if (this.fillTarget(rs, local, gen, cell) == null) return false
       if (body != null) this.sql.run(`UPDATE d${rs} SET body = ? WHERE build = ? AND cell = ?`, body, local, cell)
       const cells = this.scoreBlob(rs, local)!
       const score = readScore(cells, cell)!
+      // a cell scored lean on the replay has no DPR until its fill brings one
       this.sql.run(`INSERT INTO s${rs} (build, cells) VALUES (?, ?) ON CONFLICT (build) DO UPDATE SET cells = excluded.cells`,
-        local, writeScore(cells, { ...score, flags: score.flags & ~LEAN }))
+        local, writeScore(cells, { ...score, dpr: score.dpr ?? dpr ?? null, flags: score.flags & ~LEAN }))
       return true
     })
   }
 
-  // up to `per` random ok scores per named cell from active builds with finished jobs (a sample check's draw), each
-  // with its build's packed snapshot; `eligible` counts the source builds. builds are found by probing random ids
-  // without walking the board, and each build gives one cell that still needs samples
-  sampleScores(rs: number, cells: number[], per: number): { eligible: number; rows: Array<{ local: number; key: string; snap: string }> } {
+  // a check's draw (moderation/checks.ts): per cell, ok scores of active builds with a finished job here, picked so
+  // that between them they wear every sequence, main echo and set count found among up to SAMPLE_POOL of the board's
+  // builds (sampleTokens), at least `per` where there are that many and at most `max`. `cover` says what wears it
+  // all: the board's cells together (spreadPick), or each cell on its own (coverPick). a build wearing an echo or set
+  // in `avoid` is left out: its data moved, so it would differ for its data, which is not what a check measures
+  sampleScores(rs: number, cells: number[], { per, max, cover, avoid }: SampleDraw): { eligible: number; rows: Array<{ local: number; key: string; snap: string }> } {
     const info = this.rulesets.get(rs)!
     const eligible = this.sql.first<{ n: number }>(`SELECT COUNT(*) AS n FROM j${rs} WHERE status = ?`, JOB.scored)!.n
-    const span = this.sql.first<{ lo: number | null; hi: number | null }>(`SELECT MIN(build) AS lo, MAX(build) AS hi FROM j${rs}`)!
     const rows: Array<{ local: number; key: string; snap: string }> = []
-    if (span.lo == null || span.hi == null || !eligible || per <= 0 || !cells.length) return { eligible, rows }
-    const wanted = new Map(cells.map((cell) => [cell, per]))
-    const seen = new Set<number>()
-    for (let probe = 0; probe < cells.length * per * 8 && wanted.size; probe += 1) {
-      const from = span.lo + Math.floor(Math.random() * (span.hi - span.lo + 1))
-      const hit = this.sql.first<{ build: number; snap: Uint8Array }>(`SELECT j.build, b.snap FROM j${rs} j JOIN builds b ON b.id = j.build
-        WHERE j.build >= ? AND +j.status = ? AND b.state = ? ORDER BY j.build LIMIT 1`, from, JOB.scored, STATE.active)
-      if (!hit || seen.has(hit.build)) continue
-      seen.add(hit.build)
-      const scores = this.scoreBlob(rs, hit.build)
-      const ok = scores ? [...wanted.keys()].filter((cell) => readScore(scores, cell)?.status === CELL_STATUS.ok) : []
-      if (!ok.length) continue
-      const cell = ok[Math.floor(Math.random() * ok.length)]
-      rows.push({ local: hit.build, key: info.cells.get(cell)!.key, snap: toBase64(hit.snap) })
-      const left = wanted.get(cell)! - 1
-      if (left) wanted.set(cell, left)
-      else wanted.delete(cell)
+    if (!eligible || per <= 0 || !cells.length) return { eligible, rows }
+    const pool = new Map(cells.map((cell) => [cell, [] as SampleCandidate[]]))
+    const consider = (build: number, snap: Uint8Array) => {
+      const snapshot = unpackSnapshot(snap)
+      if (snapshot.echoes.some((echo) => avoid.echoes.has(String(echo.id)) || (echo.set != null && avoid.sets.has(Number(echo.set))))) return
+      const scores = this.scoreBlob(rs, build)
+      if (!scores) return
+      const tokens = sampleTokens(snapshot)
+      for (const cell of cells) if (readScore(scores, cell)?.status === CELL_STATUS.ok) pool.get(cell)!.push({ local: build, tokens, snap })
     }
+    if (eligible <= SAMPLE_POOL) {
+      for (const hit of this.sql.all<{ build: number; snap: Uint8Array }>(`SELECT j.build, b.snap FROM j${rs} j JOIN builds b ON b.id = j.build
+        WHERE +j.status = ? AND b.state = ? ORDER BY j.build`, JOB.scored, STATE.active)) consider(hit.build, hit.snap)
+    } else {
+      const span = this.sql.first<{ lo: number; hi: number }>(`SELECT MIN(build) AS lo, MAX(build) AS hi FROM j${rs}`)!
+      const seen = new Set<number>()
+      for (let probe = 0; probe < SAMPLE_POOL * 3 && seen.size < SAMPLE_POOL; probe += 1) {
+        const from = span.lo + Math.floor(Math.random() * (span.hi - span.lo + 1))
+        const hit = this.sql.first<{ build: number; snap: Uint8Array }>(`SELECT j.build, b.snap FROM j${rs} j JOIN builds b ON b.id = j.build
+          WHERE j.build >= ? AND +j.status = ? AND b.state = ? ORDER BY j.build LIMIT 1`, from, JOB.scored, STATE.active)
+        if (!hit || seen.has(hit.build)) continue
+        seen.add(hit.build)
+        consider(hit.build, hit.snap)
+      }
+    }
+    const spread = cover === 'board' ? spreadPick(cells.map((cell) => pool.get(cell)!), per, max) : null
+    cells.forEach((cell, index) => {
+      const key = info.cells.get(cell)!.key
+      for (const pick of spread?.[index] ?? coverPick(pool.get(cell)!, per, max)) rows.push({ local: pick.local, key, snap: toBase64(pick.snap) })
+    })
     return { eligible, rows }
   }
 
@@ -500,7 +567,8 @@ export class BoardStore {
       const reuseFrom = state === RULESET.rolling ? def.reuseFrom ?? null : null
       this.sql.run(`INSERT INTO rulesets (rs, id, state, installed_at, live_at, reuse_from) VALUES (?, ?, ?, ?, ?, ?)`, def.rs, def.id, state, now,
         state === RULESET.live ? now : null, reuseFrom)
-      const info = infoOf(def.rs, def.id, state, reuseFrom, cells)
+      const info = infoOf(def.rs, def.id, state, reuseFrom, cells, def.weaponMatch ?? null)
+      if (def.weaponMatch) this.setMeta(weaponMatchKey(def.rs), JSON.stringify(def.weaponMatch))
       this.rulesets.set(def.rs, info)
       this.ranks.set(def.rs, new RankIndex(this.sql, def.rs))
       if (state === RULESET.live) this.live = def.rs
@@ -587,8 +655,17 @@ export class BoardStore {
         delete walks[from]
         this.setMeta(`${kind}_walk`, JSON.stringify(walks))
       }
-      const cells = [...this.rulesets.get(from)!.cells.values()]
-      const info = infoOf(def.rs, def.id, RULESET.live, null, cells)
+      const old = this.rulesets.get(from)!
+      const cells = [...old.cells.values()]
+      // the new ruleset's catalog may match weapons differently: its builds are ranked again (rankSlice)
+      const match = def.weaponMatch ?? old.weaponMatch
+      const info = infoOf(def.rs, def.id, RULESET.live, null, cells, match)
+      this.setMeta(weaponMatchKey(from), null)
+      if (match) this.setMeta(weaponMatchKey(def.rs), JSON.stringify(match))
+      const ranking = this.rankWalks()
+      if (ranking[from] != null) { ranking[def.rs] = ranking[from]; delete ranking[from] }
+      if (!sameMatch(match, old.weaponMatch)) ranking[def.rs] = 0
+      this.setMeta('rank_walk', Object.keys(ranking).length ? JSON.stringify(ranking) : null)
       this.rulesets.delete(from)
       this.ranks.delete(from)
       this.rulesets.set(def.rs, info)
@@ -615,6 +692,12 @@ export class BoardStore {
     // its detail objects in R2 are deleted too, a slice per alarm (BoardDO.purgeDetail), except those a later job
     // still reads
     this.queueDetailPurge(this.rulesets.get(rs)!.id)
+    this.setMeta(weaponMatchKey(rs), null)
+    const ranking = this.rankWalks()
+    if (ranking[rs] != null) {
+      delete ranking[rs]
+      this.setMeta('rank_walk', Object.keys(ranking).length ? JSON.stringify(ranking) : null)
+    }
     for (const origin of origins) if (!this.rulesets.has(origin.rs)) this.queueDetailPurge(this.rulesetIdOf(origin.rs))
     this.rulesets.delete(rs)
     this.ranks.delete(rs)
@@ -645,16 +728,13 @@ export class BoardStore {
 
   // builds
 
-  // the player's kept build that scores as this snapshot would, or null. a staff-hidden one does not match and is
-  // stored as a new build
-  private sameBuild(uid: number, snapHash: string, snapshot: BuildSnapshot): BuildRow | null {
-    const exact = this.sql.first<BuildRow>(`SELECT * FROM builds WHERE uid = ? AND snap_h = ? AND state = ${STATE.active}
-      ORDER BY id DESC LIMIT 1`, uid, snapHash)
-    if (exact) return exact
-    // a card that differs only in what scoring maxes (levels, skills) is the same build. a player keeps few builds
-    // per board, so theirs are compared one by one
+  // the player's kept build that scores as this snapshot would, or null: the card's own build first, then a verified
+  // one, then the newest. a staff-hidden one does not match and is stored as a new build
+  private sameBuild(uid: number, card: string, snapshot: BuildSnapshot): BuildRow | null {
+    // a player keeps few builds per board, so theirs are compared one by one
     const key = scoredKey(snapshot)
-    for (const build of this.sql.all<BuildRow>(`SELECT * FROM builds WHERE uid = ? AND +state = ${STATE.active} ORDER BY id DESC`, uid)) {
+    for (const build of this.sql.all<BuildRow>(`SELECT * FROM builds WHERE uid = ? AND +state = ${STATE.active}
+      ORDER BY card = ? DESC, verified DESC, id DESC`, uid, card)) {
       if (scoredKey(unpackSnapshot(build.snap)) === key) return build
     }
     return null
@@ -667,46 +747,36 @@ export class BoardStore {
       this.upsertPlayer(input.player)
       this.scope!.uids.add(input.uid)
       const actor = input.owner ? `uid:${input.uid}` : null
-      const same = this.sameBuild(input.uid, input.snapHash, unpackSnapshot(input.snap))
+      const same = this.sameBuild(input.uid, input.card, unpackSnapshot(input.snap))
       if (same) {
-        // a re-read of the build's own card replaces what that card was read as (what scoring maxes, and the name)
-        if (same.card === input.card && same.snap_h !== input.snapHash) {
+        if (input.verified && !same.verified) {
+          // a verified card replaces an unverified build's card, read and date; the build's id and scores stay the
+          // same, and it is listed by them
+          this.sql.run(`UPDATE builds SET card = ?, snap = ?, snap_h = ?, drawn_at = ?, verified = 1 WHERE id = ?`, input.card,
+            input.snap, input.snapHash, input.drawnAt, same.id)
+          this.event(same.id, 'build.verify', actor, { card: input.card, from: same.card }, now)
+          this.relist(same.id)
+          this.scope!.reviews.add(same.id)
+        } else if (same.card === input.card && same.snap_h !== input.snapHash) {
+          // a re-read of the build's own card replaces what that card was read as (what scoring maxes, and the name)
           this.sql.run(`UPDATE builds SET snap = ?, snap_h = ? WHERE id = ?`, input.snap, input.snapHash, same.id)
           this.event(same.id, 'build.reread', null, { card: input.card }, now)
         }
-        if (input.claimSetup) this.claimSetupBuild(same.id, actor, input.card, now)
-        else this.sql.run(`UPDATE builds SET last_seen_at = ? WHERE id = ?`, now, same.id)
-        const placement: Placement = input.claimSetup ? { local: same.id, active: true, repeated: false, claimed: true }
-          : { local: same.id, active: true, repeated: true }
+        this.sql.run(`UPDATE builds SET last_seen_at = ? WHERE id = ?`, now, same.id)
+        const placement: Placement = { local: same.id, active: true, repeated: true }
         return { placement, jobs: this.ensureJobs(same.id, 'interactive', now) }
       }
-      // every build is ranked as itself and listed once its live job scores it
+      // every build is ranked as itself and listed once its live job scores it; an unverified one is scored and not
+      // listed
       const local = this.nextLocal()
-      this.sql.run(`INSERT INTO builds (id, uid, seq, state, card, snap_h, snap, drawn_at, created_at, last_seen_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, local, input.uid, input.seq, STATE.active, input.card, input.snapHash, input.snap,
-      input.drawnAt, now, now)
+      this.sql.run(`INSERT INTO builds (id, uid, seq, state, card, snap_h, snap, drawn_at, created_at, last_seen_at, verified)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, local, input.uid, input.seq, STATE.active, input.card, input.snapHash, input.snap,
+      input.drawnAt, now, now, input.verified ? 1 : 0)
       this.event(local, 'build.submit', actor, { card: input.card }, now)
       this.scope!.uploads.add(local)
+      if (!input.verified) this.scope!.reviews.add(local)
       return { placement: { local, active: true, repeated: false }, jobs: this.ensureJobs(local, 'interactive', now) }
     })
-  }
-
-  // makes the card's sender the first uploader of a setup uid's build at this time, keeping its scores; false when
-  // the build is not the uid's or was removed
-  claimSetup(local: number, uid: number, card: string, now: number): boolean {
-    return this.write(() => {
-      const build = this.build(local)
-      if (!build || build.uid !== uid || build.state !== STATE.active) return false
-      this.scope!.uids.add(uid)
-      this.claimSetupBuild(local, `uid:${uid}`, card, now)
-      return true
-    })
-  }
-
-  private claimSetupBuild(local: number, actor: string | null, card: string, now: number): void {
-    this.sql.run(`UPDATE builds SET created_at = ?, last_seen_at = ? WHERE id = ?`, now, now, local)
-    this.event(local, 'build.submit', actor, { card, setup: true }, now)
-    this.scope!.uploads.add(local)
   }
 
   // a job generation unused on this board, so results for earlier jobs (restarted, or ended with their build) never
@@ -741,8 +811,8 @@ export class BoardStore {
   private orderOf(info: RulesetInfo, job: JobRow): JobOrder {
     const done = new Set(scoredCells(this.scoreBlob(info.rs, job.build)))
     let cells = [...info.cells.values()].filter((cell) => !done.has(cell.cell)).map((cell) => ({ cell: cell.cell, key: cell.key }))
-    // bulk work sends its slowest scenarios first, so the longest cell is never last; new uploads keep team order, so
-    // the best team scores first
+    // bulk work sends its slowest scenarios first, so the longest cell is never last; new uploads are sent in team
+    // order, so the best team scores first
     if (job.lane === LANE_CODE.bulk && cells.length > 1) {
       const costs = this.cellCosts()
       cells = cells.map((cell, index) => ({ cell, index, ms: costs.get(cell.key) ?? 0 }))
@@ -855,6 +925,16 @@ export class BoardStore {
     this.sql.run(`DELETE FROM n${rs} WHERE build = ?`, local)
   }
 
+  // the cells of a ruleset a build does not rank on: those off the weapons its card ranks on (weaponMatch.ts), which
+  // the interactive lane scores lean, their breakdown and DPR left to a fill. none when its card ranks on every
+  // weapon
+  offWeaponCells(rs: number, snap: Uint8Array): Set<number> {
+    const info = this.rulesets.get(rs)
+    const ranked = info ? rankedWeapons(info.weapons, info.weaponMatch, cardWeapon(snap)) : null
+    if (!info || !ranked) return new Set()
+    return new Set([...info.cells.values()].filter((cell) => !ranked.has(cell.weaponId)).map((cell) => cell.cell))
+  }
+
   // grouped bulk work
 
   // a build's program key hash (domain/leaderboard/programKey.ts): builds with equal ones are sent together
@@ -885,7 +965,7 @@ export class BoardStore {
     })
   }
 
-  // stages the cells a reuse message did not keep with the rest of the bulk work
+  // stages the cells a reuse message did not reuse with the rest of the bulk work
   private stageRescore(rescore: RescoreRequest[], now: number): void {
     const keys = new Map<number, number>()
     for (const request of rescore) {
@@ -976,7 +1056,7 @@ export class BoardStore {
       const acks: RecordAck[] = []
       const touched = new Map<string, Recording>()
       for (const result of results) acks.push(this.recordOne(result, now, touched))
-      // stage the cells a reuse message did not keep, and record the kept ones in the same write
+      // stage the cells a reuse message did not reuse, and record the reused ones in the same write
       if (rescore.length) this.stageRescore(rescore, now)
       // each touched build's scores and job progress, written once however many of its cells came in
       for (const entry of touched.values()) {
@@ -1014,14 +1094,14 @@ export class BoardStore {
     else return 'kept'
     const score: PackedScore = { cell: result.cell, status, q, damage: result.damage, dpr: result.dpr, flags: result.flags,
       reason: this.reasonCode(result.reason) }
-    // a kept result references the object with its detail; other results include their own
+    // a reused result references the object with its detail; other results include their own
     const detailFrom = result.detailFrom != null && result.detail == null ? this.rsOfId(result.detailFrom) ?? null
       : result.detail != null ? null : held?.detailFrom
     touched.set(key, { rs: result.rs, local: result.local, cells: writeScore(cells, score), counted: (held?.counted ?? 0) + (ack === 'counted' ? 1 : 0),
       detailFrom })
     this.noteDefects(result.rs, result.local, existing, score)
     if (result.stats) {
-      // a weapon's stats are written when they differ, because a build's cells share a few weapons and a kept score
+      // a weapon's stats are written when they differ, because a build's cells share a few weapons and a reused score
       // repeats them
       this.sql.run(`INSERT INTO w${result.rs} (build, weapon, stats) VALUES (?, ?, ?)
         ON CONFLICT (build, weapon) DO UPDATE SET stats = excluded.stats WHERE stats IS NOT excluded.stats`, result.local, result.weapon, result.stats)
@@ -1069,12 +1149,7 @@ export class BoardStore {
   private finalize(rs: number, local: number, now: number): void {
     const info = this.rulesets.get(rs)!
     const build = this.build(local)!
-    let best: { cell: number; q: number; damage: number; key: string } | null = null
-    for (const row of this.scores(rs, local)) {
-      if (row.status !== CELL_STATUS.ok || row.q == null || row.damage == null) continue
-      const candidate = { cell: row.cell, q: row.q, damage: row.damage, key: info.cells.get(row.cell)!.key }
-      if (!best || better(candidate, best)) best = candidate
-    }
+    const best = rankedCell(info, this.scores(rs, local), cardWeapon(build.snap))
     const isLive = rs === this.live
     // read who held #1 (another player) before this build can take it
     const top = isLive && best ? this.topOther(rs, build.uid) : null
@@ -1126,7 +1201,7 @@ export class BoardStore {
   // whether a build is listed on a ruleset now
   private listable(build: BuildRow, job: JobRow | null): boolean {
     if (!job || job.status !== JOB.scored || job.best_cell == null || job.best_q == null) return false
-    return shownBuild(build.state, build.owner_hidden_at, this.player(build.uid)?.flags ?? 0)
+    return shownBuild(build, this.player(build.uid)?.flags ?? 0)
   }
 
   private unlist(rs: number, local: number): void {
@@ -1181,6 +1256,7 @@ export class BoardStore {
       this.sql.run(`UPDATE builds SET owner_hidden_at = ? WHERE id = ?`, hidden ? now : null, local)
       this.event(local, hidden ? 'build.hide_own' : 'build.show_own', `uid:${uid}`, null, now)
       this.relist(local)
+      if (!build.verified) this.scope!.reviews.add(local)
       return true
     })
   }
@@ -1200,9 +1276,24 @@ export class BoardStore {
       this.sql.run(`UPDATE builds SET state = ?, ended_at = ? WHERE id = ?`, STATE[state], now, local)
       this.event(local, state === 'deleted' ? 'build.delete' : 'build.hide', actor, null, now)
       if (state === 'deleted') this.push({ op: 'build_gone', gbid: this.gbid(local) })
+      else if (!build.verified) this.scope!.reviews.add(local)
       this.scope!.uploads.add(local)
       this.scope!.uids.add(build.uid)
       return build
+    })
+  }
+
+  // staff confirm an uploaded card's build, or take that back; it is listed or unlisted by the scores it has
+  setVerified(local: number, verified: boolean, actor: string, now: number): boolean {
+    return this.write(() => {
+      const build = this.build(local)
+      if (!build || build.state === STATE.deleted) return false
+      if ((build.verified === 1) === verified) return true
+      this.sql.run(`UPDATE builds SET verified = ? WHERE id = ?`, verified ? 1 : 0, local)
+      this.event(local, verified ? 'build.verify' : 'build.unverify', actor, null, now)
+      this.relist(local)
+      this.scope!.reviews.add(local)
+      return true
     })
   }
 
@@ -1225,35 +1316,28 @@ export class BoardStore {
       if (!build || build.state !== STATE.hidden) return null
       this.sql.run(`UPDATE builds SET state = ?, ended_at = NULL WHERE id = ?`, STATE.active, local)
       this.event(local, 'build.restore', actor, null, now)
+      if (!build.verified) this.scope!.reviews.add(local)
       this.scope!.uids.add(build.uid)
       this.scope!.uploads.add(local)
       return this.ensureJobs(local, 'interactive', now)
     })
   }
 
-  // a player opted out: every build of theirs here is deleted
-  deletePlayerBuilds(uid: number, now: number): number[] {
-    return this.write(() => {
-      const ids = this.sql.all<{ id: number }>(`SELECT id FROM builds WHERE uid = ? AND state <> 2`, uid).map((row) => row.id)
-      for (const id of ids) this.endBuild(id, 'deleted', 'system', now)
-      return ids
-    })
-  }
-
   // after each write
 
-  // a player's D1 row for this board (player_boards): their kept build count, their best build (highest live score,
-  // then newest) and their best listed build, used by profile and social links and profile highlights
+  // a player's D1 row for this board (player_boards): their verified build count, their best verified build (highest
+  // live score, then newest) and their best listed build, used by profile and social links and profile highlights
   standingOf(uid: number): Omit<Extract<OutboxOp, { op: 'player_board' }>, 'op'> {
     const live = this.live
-    const builds = this.sql.all<{ id: number; seq: number; created_at: number; best_q: number | null; listed_sr: number | null }>(
-      `SELECT b.id, b.seq, b.created_at, ${live == null ? 'NULL AS best_q, NULL AS listed_sr' : 'j.best_q, j.listed_sr'} FROM builds b
+    const builds = this.sql.all<{ id: number; seq: number; created_at: number; verified: number; best_q: number | null; listed_sr: number | null }>(
+      `SELECT b.id, b.seq, b.created_at, b.verified, ${live == null ? 'NULL AS best_q, NULL AS listed_sr' : 'j.best_q, j.listed_sr'} FROM builds b
       ${live == null ? '' : `LEFT JOIN j${live} j ON j.build = b.id`} WHERE b.uid = ? AND +b.state = 0`, uid)
     const order = (a: typeof builds[number], b: typeof builds[number]) =>
       (b.best_q ?? -Infinity) - (a.best_q ?? -Infinity) || b.created_at - a.created_at || b.id - a.id
-    const best = [...builds].sort(order)[0] ?? null
+    const verified = builds.filter((build) => build.verified === 1)
+    const best = [...verified].sort(order)[0] ?? null
     const listed = builds.filter((build) => build.listed_sr != null).sort(order)[0] ?? null
-    return { uid, standing: builds.length, active: best ? this.gbid(best.id) : null, listed: listed ? this.gbid(listed.id) : null,
+    return { uid, standing: verified.length, ...(builds.length > verified.length ? { kept: builds.length } : {}), active: best ? this.gbid(best.id) : null, listed: listed ? this.gbid(listed.id) : null,
       listedAt: listed ? listed.created_at : null, seq: best?.seq ?? null }
   }
 
@@ -1273,14 +1357,27 @@ export class BoardStore {
       const build = this.build(local)
       // a deleted build's upload is removed with it (build_gone)
       if (!build || build.state === STATE.deleted) continue
-      // the activity feed shows every build, scored or not, while its player is listed and it is not hidden
-      const shown = shownBuild(build.state, build.owner_hidden_at, this.player(build.uid)?.flags ?? 0)
+      // the activity feed shows every verified build, scored or not, while its player is listed and it is not hidden
+      const shown = shownBuild(build, this.player(build.uid)?.flags ?? 0)
       // its row in D1 changes only with whether it is shown
       if (build.upload_sent === (shown ? 1 : 0)) continue
       this.sql.run(`UPDATE builds SET upload_sent = ? WHERE id = ?`, shown ? 1 : 0, local)
-      this.push({ op: 'upload', gbid: this.gbid(local), uid: build.uid, at: build.created_at, shown })
+      this.push({ op: 'upload', gbid: this.gbid(local), uid: build.uid, at: this.feedAt(build), shown })
+    }
+    for (const local of scope.reviews) {
+      const build = this.build(local)
+      if (!build || build.state === STATE.deleted) continue
+      this.push({ op: 'unverified', gbid: this.gbid(local), uid: build.uid, at: build.created_at,
+        waiting: !build.verified && build.state === STATE.active && build.owner_hidden_at == null })
     }
     this.summarize()
+  }
+
+  // when a build joined the activity feed: its upload, or its latest verification for one read from an uploaded image
+  private feedAt(build: BuildRow): number {
+    if (!build.verified) return build.created_at
+    return this.sql.first<{ at: number | null }>(`SELECT MAX(at) AS at FROM events WHERE build = ? AND kind = 'build.verify'`,
+      build.id)?.at ?? build.created_at
   }
 
   // the board's summary for D1 (total, the builds tied at #1, the first row), queued when it changed
@@ -1400,7 +1497,7 @@ export class BoardStore {
     const byKey = new Map([...info.cells.values()].map((cell) => [cell.key, cell]))
     let cells = emptyScores(slotsOf(info))
     let count = 0
-    let best: { cell: number; q: number; damage: number; key: string } | null = null
+    const moved: Array<{ cell: number; status: number; q: number | null; damage: number | null }> = []
     for (const row of this.scores(from.rs, local)) {
       const cell = byKey.get(from.cells.get(row.cell)?.key ?? '')
       if (!cell || row.status === CELL_STATUS.error) continue
@@ -1408,11 +1505,9 @@ export class BoardStore {
       cells = writeScore(cells, score)
       this.noteDefects(rs, local, null, score)
       count += 1
-      if (row.status === CELL_STATUS.ok && row.q != null && row.damage != null) {
-        const candidate = { cell: cell.cell, q: row.q, damage: row.damage, key: cell.key }
-        if (!best || better(candidate, best)) best = candidate
-      }
+      moved.push({ cell: cell.cell, status: row.status, q: row.q, damage: row.damage })
     }
+    const best = rankedCell(info, moved, cardWeapon(this.build(local)?.snap ?? null))
     if (count) this.sql.run(`INSERT INTO s${rs} (build, cells) VALUES (?, ?)`, local, cells)
     this.sql.run(`INSERT INTO w${rs} (build, weapon, stats) SELECT build, weapon, stats FROM w${from.rs} WHERE build = ?`, local)
     // detail_at 0: finished with no object of its own (seeds read the board's template); listed with the rollout's
@@ -1579,6 +1674,16 @@ export class BoardStore {
     return { scoring: count(JOB.scoring), scored: count(JOB.scored), failed: count(JOB.failed) }
   }
 
+  // the builds with a cell that ended in an error on a ruleset (x<rs>), first the lowest
+  erroredBuilds(rs: number, limit: number): number[] {
+    return this.sql.all<{ build: number }>(`SELECT DISTINCT build FROM x${rs} WHERE kind = ? ORDER BY build LIMIT ?`, DEFECT.error, limit)
+      .map((row) => row.build)
+  }
+
+  erroredCount(rs: number): number {
+    return this.sql.first<{ n: number }>(`SELECT COUNT(DISTINCT build) AS n FROM x${rs} WHERE kind = ?`, DEFECT.error)!.n
+  }
+
   // a ruleset's cells that could not score, and how many scores passed the perfect build with the highest few (x<rs>)
   scoreDefects(rs: number, top = 5): { errorRows: number; over: number; overTop: Array<{ build: number; cell: number; q: number }> } {
     const count = (kind: number) => this.sql.first<{ n: number }>(`SELECT COUNT(*) AS n FROM x${rs} WHERE kind = ?`, kind)!.n
@@ -1622,7 +1727,7 @@ export class BoardStore {
     if (!queued.includes(id)) this.setMeta('detail_purge', JSON.stringify([...queued, id]))
   }
 
-  // of the builds named, those whose job on a ruleset still held reads ruleset `id`'s detail object
+  // of the builds named, those whose job on a ruleset still reads ruleset `id`'s detail object
   detailReaders(id: string, locals: number[]): Set<number> {
     const origin = this.rsOfId(id)
     const out = new Set<number>()
@@ -1634,7 +1739,7 @@ export class BoardStore {
     return out
   }
 
-  // the ruleset id of the object with a job's detail: its own, or the earlier one a rollout kept it from
+  // the ruleset id of the object with a job's detail: its own, or the earlier one a rollout reused it from
   detailIdOf(rs: number, local: number): string | null {
     const info = this.rulesets.get(rs)
     if (!info) return null
@@ -1710,7 +1815,8 @@ export class BoardStore {
               const cell = byKey.get(row.key)
               return cell ? [{ cell: cell.cell, status: CELL_STATUS.ok, q: toQ(row.score), damage: row.damage, dpr: row.dpr, key: cell.key }] : []
             })
-            const best = rows.reduce<typeof rows[number] | null>((top, row) => (!top || better(row, top) ? row : top), null)
+            const best = pickRanked(rows, (cell) => info.cells.get(cell)!.weaponId, rankedWeapons(info.weapons, info.weaponMatch,
+              cardWeapon(build.snap)), better)
             return { build, rows, best }
           })
           const player = players.get(uid) ?? null
@@ -1746,9 +1852,9 @@ export class BoardStore {
       // what D1 shows of each player and upload here
       for (const uid of byUid.keys()) {
         placed.players.push(this.standingOf(uid))
-        const flags = players.get(uid)?.flags ?? 0
+        const shown = shownBuild({ state: STATE.active, verified: 1, owner_hidden_at: null }, players.get(uid)?.flags ?? 0)
         for (const build of byUid.get(uid)!) {
-          placed.uploads.push({ gbid: this.gbid(build.local), uid, at: build.at, shown: shownBuild(STATE.active, null, flags) })
+          placed.uploads.push({ gbid: this.gbid(build.local), uid, at: build.at, shown })
         }
       }
       return placed
@@ -1895,6 +2001,57 @@ export class BoardStore {
       for (const { uid } of uids) this.scope!.uids.add(uid)
       this.setMeta('standings_from', uids.length === limit ? uids.at(-1)!.uid : null)
       return uids.length === limit
+    })
+  }
+
+  // ranked weapons
+
+  // sets which board weapons off-board card weapons rank on (weaponMatch.ts), read from the ruleset's catalog. a
+  // changed match ranks the ruleset's scored builds again (rankSlice)
+  setWeaponMatch(rs: number, match: WeaponMatch): void {
+    const info = this.rulesets.get(rs)
+    if (!info || (info.weaponMatch && sameMatch(info.weaponMatch, match))) return
+    this.write(() => {
+      this.setMeta(weaponMatchKey(rs), JSON.stringify(match))
+      info.weaponMatch = match
+      if (this.sql.first(`SELECT 1 FROM j${rs} WHERE status = ${JOB.scored} LIMIT 1`)) {
+        this.setMeta('rank_walk', JSON.stringify({ ...this.rankWalks(), [rs]: 0 }))
+      }
+    })
+  }
+
+  // rulesets whose scored builds are being ranked again, each with the last build done
+  private rankWalks(): Record<number, number> {
+    return JSON.parse(this.meta<string>('rank_walk') ?? '{}') as Record<number, number>
+  }
+
+  rankPending(): boolean {
+    return Object.keys(this.rankWalks()).length > 0
+  }
+
+  // picks the ranked cell again for a slice of scored builds, after the rule or the weapon match changed: a build
+  // whose cell moves is unlisted and listed again, and its player's standing is resent. returns whether builds remain
+  rankSlice(limit: number): boolean {
+    const walks = this.rankWalks()
+    const rs = Number(Object.keys(walks)[0])
+    if (!Number.isFinite(rs)) return false
+    return this.write(() => {
+      const info = this.rulesets.get(rs)
+      const jobs = info ? this.sql.all<{ build: number; best_cell: number | null; best_q: number | null; uid: number; snap: Uint8Array }>(
+        `SELECT j.build, j.best_cell, j.best_q, b.uid, b.snap FROM j${rs} j JOIN builds b ON b.id = j.build
+        WHERE j.build > ? AND j.status = ${JOB.scored} ORDER BY j.build LIMIT ?`, walks[rs], limit) : []
+      for (const job of jobs) {
+        const best = rankedCell(info!, this.scores(rs, job.build), cardWeapon(job.snap))
+        if (!best || (best.cell === job.best_cell && best.q === job.best_q)) continue
+        this.unlist(rs, job.build)
+        this.sql.run(`UPDATE j${rs} SET best_cell = ?, best_q = ? WHERE build = ?`, best.cell, best.q, job.build)
+        this.list(rs, job.build)
+        if (rs === this.live) this.scope!.uids.add(job.uid)
+      }
+      if (jobs.length === limit) walks[rs] = jobs[jobs.length - 1].build
+      else delete walks[rs]
+      this.setMeta('rank_walk', Object.keys(walks).length ? JSON.stringify(walks) : null)
+      return Object.keys(walks).length > 0
     })
   }
 
@@ -2049,13 +2206,13 @@ export class BoardStore {
     const info = this.rulesets.get(rs)!
     // compute each scored build's listing the way list() does, rewriting listed_sr where it differs
     const scored = this.sql.all<{ build: number; best_cell: number; best_q: number; listed_sr: number | null; state: number; seq: number
-      hidden: number | null; region: number | null; flags: number | null; cells: Uint8Array | null }>(`SELECT j.build, j.best_cell, j.best_q,
-        j.listed_sr, b.state, b.seq, b.owner_hidden_at AS hidden, p.region, p.flags, s.cells FROM j${rs} j JOIN builds b ON b.id = j.build
+      verified: number; owner_hidden_at: number | null; region: number | null; flags: number | null; cells: Uint8Array | null }>(`SELECT j.build, j.best_cell, j.best_q,
+        j.listed_sr, b.state, b.seq, b.verified, b.owner_hidden_at, p.region, p.flags, s.cells FROM j${rs} j JOIN builds b ON b.id = j.build
         LEFT JOIN players p ON p.uid = b.uid LEFT JOIN s${rs} s ON s.build = j.build
       WHERE j.build BETWEEN ? AND ? AND j.status = ${JOB.scored} AND j.best_cell IS NOT NULL`, from, to)
     const rows: Array<[number, number, number, number, number]> = []
     for (const row of scored) {
-      const sr = shownBuild(row.state, row.hidden, row.flags ?? 0) ? srOf(row.seq, regionKey({ region: row.region, flags: row.flags ?? 0 })) : null
+      const sr = shownBuild(row, row.flags ?? 0) ? srOf(row.seq, regionKey({ region: row.region, flags: row.flags ?? 0 })) : null
       if (sr !== row.listed_sr) this.sql.run(`UPDATE j${rs} SET listed_sr = ? WHERE build = ?`, sr, row.build)
       if (sr == null) continue
       for (const entry of entriesOf(info, readScores(row.cells), row.best_cell, row.best_q)) rows.push([entry.facet, row.build, nsOf(entry.q), sr, entry.cell])
@@ -2192,12 +2349,105 @@ function entriesOf(info: RulesetInfo, rows: Iterable<{ cell: number; status: num
   return entries
 }
 
-function infoOf(rs: number, id: string, state: number, reuseFrom: number | null, cells: CellInfo[]): RulesetInfo {
+function infoOf(rs: number, id: string, state: number, reuseFrom: number | null, cells: CellInfo[],
+  weaponMatch: WeaponMatch | null): RulesetInfo {
   return {
-    rs, id, state, reuseFrom,
+    rs, id, state, reuseFrom, weaponMatch,
     cells: new Map(cells.map((cell) => [cell.cell, cell])),
     teams: new Map(cells.map((cell) => [cell.teamKey, cell.teamFacet])),
     weapons: new Map(cells.map((cell) => [cell.weaponId, cell.weaponFacet])),
     pairs: new Map(cells.map((cell) => [`${cell.teamKey}|${cell.weaponId}`, cell])),
   }
+}
+
+// builds a check draw considers per board: enough to meet every gear combination a board commonly has
+const SAMPLE_POOL = 400
+
+export type SampleCover = 'board' | 'scenario'
+
+export interface SampleDraw {
+  // samples per cell where the board has that many
+  per: number
+  // samples per cell at most, however many tokens are left uncovered
+  max: number
+  // what the samples cover the board's gear over: all its cells together, or each cell
+  cover: SampleCover
+  // gear whose data the rollout changed: builds wearing any of it are not drawn
+  avoid: { echoes: ReadonlySet<string>; sets: ReadonlySet<number> }
+}
+
+interface SampleCandidate { local: number; tokens: string[]; snap: Uint8Array }
+
+// what a build wears that scoring code can single out: its sequence, its main echo and each set's piece count
+export function sampleTokens(snapshot: Pick<BuildSnapshot, 'resonator' | 'echoes'>): string[] {
+  const pieces = new Map<number, number>()
+  for (const echo of snapshot.echoes) if (echo.set != null) pieces.set(Number(echo.set), (pieces.get(Number(echo.set)) ?? 0) + 1)
+  const main = snapshot.echoes.find((echo) => echo.mainEcho)
+  return [`seq:${snapshot.resonator.sequence}`, `main:${main?.id ?? 'none'}`, ...[...pieces].map(([set, count]) => `set:${set}:${count}`)]
+}
+
+// the fewest candidates, greedily, that between them cover every token, then more in order up to `per`; never more
+// than `max`. ties go to the earlier candidate
+export function coverPick<T extends { tokens: readonly string[] }>(candidates: readonly T[], per: number, max: number): T[] {
+  const left = new Set(candidates.flatMap((candidate) => candidate.tokens))
+  const picked = new Set<number>()
+  while (left.size && picked.size < max) {
+    let best = -1, gain = 0
+    candidates.forEach((candidate, index) => {
+      if (picked.has(index)) return
+      let covers = 0
+      for (const token of candidate.tokens) if (left.has(token)) covers += 1
+      if (covers > gain) { best = index; gain = covers }
+    })
+    if (best < 0) break
+    picked.add(best)
+    for (const token of candidates[best]!.tokens) left.delete(token)
+  }
+  for (let index = 0; index < candidates.length && picked.size < Math.min(per, max); index += 1) picked.add(index)
+  return [...picked].sort((a, b) => a - b).map((index) => candidates[index]!)
+}
+
+// `per` candidates for each pool (one a cell, the same builds in most), which between all the pools cover every
+// token. each pick covers the most tokens not met yet, and once all are met they are met again, so the gear rotates
+// over the cells; ties go to the build drawn least. what `per` a pool leaves unmet takes more, up to `max` a pool
+export function spreadPick<T extends { local: number; tokens: readonly string[] }>(pools: ReadonlyArray<readonly T[]>, per: number, max: number): T[][] {
+  const all = new Set(pools.flatMap((pool) => pool.flatMap((candidate) => candidate.tokens)))
+  const unmet = new Set(all)
+  let round = new Set(all)
+  const drawn = new Map<number, number>()
+  const picks = pools.map(() => new Set<T>())
+  const gainOf = (candidate: T, wanted: ReadonlySet<string>) => candidate.tokens.reduce((sum, token) => sum + (wanted.has(token) ? 1 : 0), 0)
+  const take = (index: number, candidate: T) => {
+    picks[index]!.add(candidate)
+    drawn.set(candidate.local, (drawn.get(candidate.local) ?? 0) + 1)
+    for (const token of candidate.tokens) { unmet.delete(token); round.delete(token) }
+    if (!round.size) round = new Set(all)
+  }
+  const best = (index: number, wanted: ReadonlySet<string>) => {
+    let found: { candidate: T; gain: number; uses: number } | null = null
+    for (const candidate of pools[index]!) {
+      if (picks[index]!.has(candidate)) continue
+      const gain = gainOf(candidate, wanted), uses = drawn.get(candidate.local) ?? 0
+      if (!found || gain > found.gain || (gain === found.gain && uses < found.uses)) found = { candidate, gain, uses }
+    }
+    return found
+  }
+  for (let turn = 0; turn < Math.min(per, max); turn += 1) {
+    pools.forEach((_, index) => {
+      const found = best(index, round)
+      if (found) take(index, found.candidate)
+    })
+  }
+  while (unmet.size) {
+    let next: { index: number; candidate: T; gain: number } | null = null
+    pools.forEach((_, index) => {
+      const found = picks[index]!.size < max ? best(index, unmet) : null
+      if (!found?.gain) return
+      if (!next || found.gain > next.gain || (found.gain === next.gain && picks[index]!.size < picks[next.index]!.size)) next = { index, ...found }
+    })
+    if (!next) break
+    const { index, candidate } = next as { index: number; candidate: T }
+    take(index, candidate)
+  }
+  return picks.map((picked) => [...picked])
 }

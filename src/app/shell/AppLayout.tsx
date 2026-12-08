@@ -1,6 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: renders the application layout, global hosts, header, and routed content and handles route-level effects.
+  description: renders the application layout, global hosts, header, and routed content and handles route-level
+               effects.
 */
 
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect as useLytFfct, useMemo, useRef, useState } from 'react'
@@ -26,6 +27,7 @@ import { isDtblVntTgt } from '@/shared/lib/isEditableEventTarget'
 import { useCkBoot } from '@/app/hooks/useCookieBootstrap'
 import { usePageTrck } from '@/app/hooks/usePageTracking'
 import { useSeoMeta } from '@/app/hooks/useSeoMeta'
+import { SeoHeading } from '@/app/shell/SeoHeading'
 import { useShellTheme } from '@/app/shell/useShellTheme'
 import { GlobalHosts } from '@/app/shell/GlobalHosts'
 import { onStaleBuild } from '@/shared/lib/staleBuild'
@@ -36,7 +38,7 @@ const RosterColumn = lazy(async () => ({ default: (await import('@/modules/simul
 let chngTstShwn = false
 let staleTstShwn = false
 
-// preserve the canonical simulation-route ordering used by chrome navigation.
+// preserve the canonical simulation-route ordering used by chrome navigation
 const SIMULATION_ROUTE_IDS: SimulationPageId[] = SIMULATION_PAGES.map((page) => page.id)
 
 export function AppLayout() {
@@ -57,14 +59,14 @@ function AppLayoutContent() {
 
   const { updateToast, shellClassName } = useShellTheme()
 
-  // the routed content area handles scroll restoration.
+  // the routed content area handles scroll restoration
   const scrollContainer = useRef<HTMLElement | null>(null)
   useMainScroll(scrollContainer)
 
-  /* pages mount below the header but can replace its stamp action. wrap the
-     callback so react never interprets registration as a functional update. */
+  // pages mount below the header but can replace its stamp action. wrap the
+  // callback so react never interprets registration as a functional update
   const [stamp, holdStamp] = useState<{ run: () => void } | null>(null)
-  // toast clicks can happen after navigation, so resolve the route action at click time.
+  // toast clicks can happen after navigation, so resolve the route action at click time
   const stampAction = useRef<(() => void) | null>(null)
   const [toolsPort, setToolsPort] = useState<HTMLElement | null>(null)
   const setStamp = useCallback(
@@ -111,7 +113,7 @@ function AppLayoutContent() {
     })
   }, [rtChrmMenu.actions, showToast, updateToast])
 
-  // a deploy removes this tab's chunks and workers, so ask for a reload once.
+  // a deploy removes this tab's chunks and workers, so ask for a reload once
   useEffect(() => onStaleBuild(() => {
     if (staleTstShwn) return
     staleTstShwn = true
@@ -130,7 +132,6 @@ function AppLayoutContent() {
     SIMULATION_ROUTE_IDS.find((page) => isSimulationSurfaceRoute(location.pathname, page)) ?? null
   ), [location.pathname])
 
-  // temporary legacy tools still belong to the simulation route family.
   const simulating = isSimulation
 
   const rtCtxMenuTms = useMemo(
@@ -192,6 +193,7 @@ function AppLayoutContent() {
       <ContextTrigger asChild ariaLabel="App actions" location="app.background" touchLongPress={false}>
       <div className={`${shellClassName} mshell`}>
         <main className="mshell-main" ref={scrollContainer}>
+          <SeoHeading />
           <Outlet context={{ setStamp } satisfies ChromeIndexCtx} />
         </main>
         <GlobalHosts simulating={false} />
@@ -220,10 +222,11 @@ function AppLayoutContent() {
                 onPort={setToolsPort}
               />
 
-              {/* the roster stays mounted outside outlet across route changes. */}
+              {/* the roster stays mounted outside the outlet across route changes */}
               {rosterUp ? <Suspense fallback={<RosterLoadingPlaceholder />}><RosterColumn /></Suspense> : null}
 
               <main className="main-content" ref={scrollContainer}>
+                <SeoHeading />
                 <Outlet context={{ setStamp } satisfies ChromeIndexCtx} />
               </main>
             </div>

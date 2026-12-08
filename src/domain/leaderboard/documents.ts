@@ -29,15 +29,27 @@ const imageFrame = z.object({
   zoom: z.number().check(z.minimum(1), z.maximum(4)),
 })
 
+// as long as a Discord display name, which fills an empty one (fillProfile). counted in characters: a styled letter
+// or an emoji is one, though it takes two places in a string
+export const DISPLAY_NAME_MAX = 32
+export const clipDisplayName = (name: string): string => [...name].slice(0, DISPLAY_NAME_MAX).join('')
+const displayNameFits = z.check<string>((ctx) => {
+  if ([...ctx.value].length > DISPLAY_NAME_MAX) {
+    ctx.issues.push({ code: 'too_big', origin: 'string', maximum: DISPLAY_NAME_MAX, inclusive: true, input: ctx.value })
+  }
+})
+
 export const profileDocSchema = z.object({
   // the person's name, which replaces the in-game names on display; the uids and in-game names stay on record
-  displayName: z.optional(z.string().check(z.trim(), z.minLength(1), z.maxLength(24))),
+  displayName: z.optional(z.string().check(z.trim(), z.minLength(1), displayNameFits)),
   bio: z.optional(text(280)),
   links: z._default(z.array(z.object({
     label: z.string().check(z.trim(), z.minLength(1), z.maxLength(24)),
     url: z.url({ protocol: /^https$/ }),
   })).check(z.maxLength(4)), []),
   accent: z.optional(hex),
+  // an angel's second accent, which the premium look runs into from the first; ignored on other profiles
+  accent2: z.optional(hex),
   avatar: z.optional(mediaId),
   banner: z.optional(mediaId),
   // avatar and banner framing; unset uses each frame's default

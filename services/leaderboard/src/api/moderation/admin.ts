@@ -15,7 +15,7 @@ import { HttpError, json, readJsonBody } from '../../lib/http.ts'
 import { getReport, openReports, resolveReportStatement } from '../../db/moderation.ts'
 import {
   getRuleset, goLiveStatements, liveRulesetId, nextRulesetNo, publishStatements, rulesetKey,
-  FINGERPRINT_BODY_BYTES, hexOr, scenarioFingerprintsStatement, validScenarioFingerprints,
+  FINGERPRINT_BODY_BYTES, hexOr, dataFingerprintsStatement, validScenarioFingerprints,
 } from '../../db/rulesets.ts'
 import { buildRef, type BuildRef } from '../builds/lifecycle.ts'
 import { cardRef } from '../stubs.ts'
@@ -26,7 +26,7 @@ import { cardStatus, sendReads, takeCard } from '../cards/routes.ts'
 import type { ReadMessage } from '../../env.ts'
 import { authorize, staffAudit as audit } from '../auth/staff.ts'
 import { staffReport } from './tools.ts'
-import { rolloutStatus } from './rollouts.ts'
+import { requireOfflineAnchorFiles, rolloutStatus } from './rollouts.ts'
 
 const staffActor = (who: Staff) => `${who.actorKind}:${who.actorId}`
 
@@ -56,9 +56,9 @@ export async function resolveReport(context: RouteContext): Promise<Response> {
   if (body.hideBuild) await authorize(context, 'builds.moderate')
   if (body.blockCard) await authorize(context, 'cards.moderate')
   const report = await getReport(context.env.LB, context.params.id)
-  if (!report) throw new HttpError('not_found', "hmm... we couldn't find that report. refresh the queue and try again.")
+  if (!report) throw new HttpError('not_found', "couldn't find that report")
   const db = context.env.LB
-  if (body.hideBuild && !report.build_id) throw new HttpError('bad_request', 'this card made no build, so there is nothing to hide.')
+  if (body.hideBuild && !report.build_id) throw new HttpError('bad_request', 'this card made no build')
   const ref = report.build_id && (body.hideBuild || body.blockCard) ? buildRef(context.env, report.build_id) : null
   // hiding ends the build on its board; blocking needs its card, which the board names (also for an already hidden
   // build), or the report names for a card that made no build
@@ -77,7 +77,7 @@ export async function hideBuild(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'builds.moderate')
   const ref = buildRef(context.env, context.params.id)
   // rank the player's next best build of the resonator in its place
-  if (await hideOnBoard(ref, who) == null) throw new HttpError('not_found', "hmm... this build isn't available. it may have been hidden or deleted.")
+  if (await hideOnBoard(ref, who) == null) throw new HttpError('not_found', "this build isn't available")
   await audit(context, who, { action: 'build.hide', subjectKind: 'build', subjectId: ref.id }).run()
   return json({ ok: true })
 }
@@ -109,7 +109,7 @@ export const ADMIN_CARDS_PER_BATCH = 50
 const ADMIN_BATCH_FETCHES = 4
 
 // several cards in without Turnstile (scripts/ingest/discord-card-links.mjs): new cards are read together, as one
-// queue batch; a card already in is reported as a duplicate and not read again. results keep the request order
+// queue batch; a card already in is reported as a duplicate and not read again. results follow the request order
 export async function adminSubmitCards(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'cards.moderate')
   const body = await readJsonBody<{ inputs?: unknown }>(context.request)
@@ -149,7 +149,7 @@ export async function adminSubmitCards(context: RouteContext): Promise<Response>
 
 export async function blockCard(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'cards.moderate')
-  if (!await blockCardId(context, context.params.id, who)) throw new HttpError('not_found', "hmm... we couldn't find this card. check the link or submit it again :P")
+  if (!await blockCardId(context, context.params.id, who)) throw new HttpError('not_found', "couldn't find that card")
   await audit(context, who, { action: 'card.block', subjectKind: 'card', subjectId: context.params.id }).run()
   return json({ ok: true })
 }
@@ -165,30 +165,26 @@ async function readObjectJson<T>(bucket: R2Bucket, key: string): Promise<{ value
 export async function publishRuleset(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'rulesets.manage')
   const { env, params, now } = context
-  const body = await readJsonBody<{ manifestSha256?: string; fingerprint?: string; scorer?: string; generator?: string; evaluation?: string
-    scenarios?: unknown; data?: unknown }>(context.request, FINGERPRINT_BODY_BYTES)
+  const body = await readJsonBody<{ manifestSha256?: string; fingerprint?: string; scorer?: string; data?: unknown }>(context.request,
+    FINGERPRINT_BODY_BYTES)
   if (await getRuleset(env.LB, params.id)) throw new HttpError('duplicate', `ruleset ${params.id} is already published`)
   const { value: manifest, text } = await readObjectJson<RulesetManifest>(env.LB_DATA, rulesetKey(params.id, 'manifest.json'))
   const sha = await sha256Hex(text)
   if (manifest.id !== params.id || sha !== body.manifestSha256) {
     throw new HttpError('bad_request', `uploaded manifest hashes ${sha}, expected ${body.manifestSha256}`)
   }
+  requireOfflineAnchorFiles(manifest)
   // reference values stay in the R2 package; the catalog stores the scenarios, numbered into each resonator's cells
   const statements = publishStatements(env.LB, manifest, sha, await nextRulesetNo(env.LB), now)
   // d1 batches are transactions; each batch stays well under the statement limit
   for (let start = 0; start < statements.length; start += 500) await env.LB.batch(statements.slice(start, start + 500))
   if (typeof body.fingerprint === 'string' && /^[0-9a-f]{64}$/.test(body.fingerprint)) {
-    const scorer = hexOr(body.scorer)
-    // the scorer parts are written with the scorer hash or not at all
-    const parts = scorer ? [hexOr(body.generator), hexOr(body.evaluation)] : [null, null]
-    await env.LB.prepare('UPDATE rulesets SET fingerprint = ?, scorer = ?, generator_fp = ?, evaluation_fp = ? WHERE id = ?')
-      .bind(body.fingerprint, scorer, ...(parts[0] && parts[1] ? parts : [null, null]), params.id).run()
-    // scenario fingerprints let a rollout keep the scores of scenarios that score the same on this ruleset
-    const scenarios = validScenarioFingerprints(body.scenarios)
-    if (scenarios) await scenarioFingerprintsStatement(env.LB, params.id, scenarios).run()
-    const data = validScenarioFingerprints(body.data)
-    if (data) await scenarioFingerprintsStatement(env.LB, params.id, data, 'data_fingerprint').run()
+    // the code identity the ruleset's checks come from, and the package's fingerprint with it
+    await env.LB.prepare('UPDATE rulesets SET fingerprint = ?, scorer = ? WHERE id = ?').bind(body.fingerprint, hexOr(body.scorer), params.id).run()
   }
+  // data fingerprints say which scenarios read data a rollout changed (moderation/checks.ts samples the others)
+  const data = validScenarioFingerprints(body.data)
+  if (data) await dataFingerprintsStatement(env.LB, params.id, data).run()
   await audit(context, who, { action: 'ruleset.publish', subjectKind: 'ruleset', subjectId: params.id,
     data: { manifestSha256: sha, scenarios: manifest.scenarios.length } }).run()
   return json({ rulesetId: params.id, scenarios: manifest.scenarios.length }, { status: 201 })
@@ -210,6 +206,8 @@ export async function activateRuleset(context: RouteContext): Promise<Response> 
   const { env, params, now } = context
   const ruleset = await getRuleset(env.LB, params.id)
   if (!ruleset || ruleset.status !== 'building') throw new HttpError('not_found', 'no such building ruleset')
+  const { value: manifest } = await readObjectJson<RulesetManifest>(env.LB_DATA, rulesetKey(ruleset.id, 'manifest.json'))
+  requireOfflineAnchorFiles(manifest)
   const jobs = await rulesetJobs(env, ruleset.id)
   const body = await readJsonBody<{ allowFailed?: boolean }>(context.request).catch(() => ({ allowFailed: false }))
   if (jobs.scoring > 0) throw new HttpError('forbidden', `${jobs.scoring} builds are still scoring`)
@@ -219,6 +217,7 @@ export async function activateRuleset(context: RouteContext): Promise<Response> 
     throw new HttpError('forbidden', `${jobs.boards - jobs.settled} boards are still walking or writing their entries`)
   }
   if (jobs.failed > 0 && !body.allowFailed) throw new HttpError('forbidden', `${jobs.failed} builds failed to score`)
+  if (jobs.errored > 0 && !body.allowFailed) throw new HttpError('forbidden', `${jobs.errored} builds have scenarios that ended in an error`)
   const previous = await liveRulesetId(env.LB)
   await env.LB.batch([...goLiveStatements(env.LB, ruleset.id, now),
     audit(context, who, { action: 'ruleset.activate', subjectKind: 'ruleset', subjectId: ruleset.id, data: { previous } })])

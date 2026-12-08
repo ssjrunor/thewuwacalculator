@@ -26,11 +26,11 @@ export function ReportBuild({ buildId, onClose }: { buildId: string; onClose: ()
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null)
   const [done, setDone] = useState(false)
 
-  if (done) return <p className="sbm-note ok" role="status">report sent! a moderator will take a look.</p>
+  if (done) return <p className="sbm-note ok" role="status">report sent, staff will take a look</p>
 
   const send = async () => {
-    if (!reason) { setNote({ text: 'pick a reason first so staff know what to look at :P', bad: true }); return }
-    if (!token) { setNote({ text: TURNSTILE_KEY ? 'hold on... let the bot check finish, then send your report :P' : "oopsies... reports aren't available on this site yet :(", bad: true }); return }
+    if (!reason) { setNote({ text: 'pick a reason first', bad: true }); return }
+    if (!token) { setNote({ text: TURNSTILE_KEY ? 'bot check still running' : 'reports are unavailable right now :(', bad: true }); return }
     setBusy(true)
     setNote(null)
     try {

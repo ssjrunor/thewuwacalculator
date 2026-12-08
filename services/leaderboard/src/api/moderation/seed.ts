@@ -231,8 +231,8 @@ export async function insertSeedRows(context: RouteContext): Promise<Response> {
   const players = rows.players ?? []
   if (players.some((player) => !SEED_UID.test(player.uid))) throw new HttpError('bad_request', 'seeded uids are 9 digits starting with 0')
   if (players.length) {
-    const statements = bulk(db, `INSERT OR IGNORE INTO players (uid, region, last_name, hide_uid, anonymous, opted_out_at, first_seen_at,
-        last_seen_at, seed_batch) SELECT ${f(0)}, ${f(1)}, ${f(2)}, ${f(3)}, ${f(4)}, NULL, ${f(5)}, ?2, ?3 FROM json_each(?1)`,
+    const statements = bulk(db, `INSERT OR IGNORE INTO players (uid, region, last_name, hide_uid, anonymous, first_seen_at,
+        last_seen_at, seed_batch) SELECT ${f(0)}, ${f(1)}, ${f(2)}, ${f(3)}, ${f(4)}, ${f(5)}, ?2, ?3 FROM json_each(?1)`,
     players.map((player) => [player.uid, player.region, player.name, player.hideUid ? 1 : 0, player.anonymous ? 1 : 0, player.firstSeenAt]),
     now, batch.id)
     const sorted = players.map((player) => player.uid).sort()
@@ -303,8 +303,8 @@ export async function insertSeedRows(context: RouteContext): Promise<Response> {
       .bind(JSON.stringify(accounts.map((account) => account.uid))).first<{ uid: string }>()
     if (bare) throw new HttpError('bad_request', `uid ${bare.uid} has no build to claim it with`)
     const list = accounts.map((account) => [account.id, account.uid, account.createdAt, account.claimId ?? uuidv7(account.createdAt)])
-    const made = bulk(db, `INSERT OR IGNORE INTO accounts (id, role, created_at, last_seen_at, seed_batch)
-      SELECT ${f(0)}, 'user', ${f(2)}, ?2, ?3 FROM json_each(?1)`, list, now, batch.id)
+    const made = bulk(db, `INSERT OR IGNORE INTO accounts (id, created_at, last_seen_at, seed_batch)
+      SELECT ${f(0)}, ${f(2)}, ?2, ?3 FROM json_each(?1)`, list, now, batch.id)
     const results = await db.batch([...made,
       ...bulk(db, `INSERT OR IGNORE INTO claims (id, uid, card_id, kind, created_at) SELECT ${f(3)}, ${f(1)}, 'seed', 'fresh_card', ${f(2)}
         FROM json_each(?1)`, list),
@@ -413,6 +413,7 @@ function accountStatements(db: D1Database, accountIds: string[]) {
       `DELETE FROM sessions WHERE account_id IN ${IDS}`,
       `DELETE FROM account_uids WHERE account_id IN ${IDS}`,
       `DELETE FROM account_logins WHERE account_id IN ${IDS}`,
+      `DELETE FROM account_roles WHERE account_id IN ${IDS}`,
       `DELETE FROM accounts WHERE id IN ${IDS}`,
     ]),
   ]

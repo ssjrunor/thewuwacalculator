@@ -1,94 +1,140 @@
 /*
   Author: Runor Ewhro
-  description: the profile editor's preview: the band as others see it, with
-               the banner and avatar framed in place (drag to move, wheel or the
-               zoom line to zoom, arrows and +/- on the keyboard, double-click to
-               reset), live previews of the banner's two other frames (the hover
-               card and a row's namecard), and the accent picker: the attribute
-               colours, or any hue on a pad fixed to a lightness readable on both
-               themes.
+  description: the in-place profile editing controls: picture framing, the name and signature fields, links and the
+               accent colour line.
 */
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { ImageUp, RotateCcw } from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { ExternalLink, Plus, X } from 'lucide-react'
 import type { ImageFrame } from '@/domain/leaderboard/documents'
 import { ATTR_COLORS } from '@/domain/gameData/attributeDisplay'
-import { frameVars } from './Framed'
+import { MAX } from '../../state/profileDraft'
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places
 export const ZOOM = { min: 1, max: 4 }
-
-/** each frame's default point for an unframed image, matching its surface. */
-export const BASE: Record<'avatar' | 'banner', ImageFrame> = { avatar: { x: 50, y: 50, zoom: 1 }, banner: { x: 50, y: 35, zoom: 1 } }
-
 const tidy = (f: ImageFrame): ImageFrame => ({ x: round(clamp(f.x, 0, 100), 1), y: round(clamp(f.y, 0, 100), 1), zoom: round(clamp(f.zoom, ZOOM.min, ZOOM.max), 2) })
 
-/** one image framed in place; the frame is the real element, so the preview matches the surface. */
-function FrameEdit({ src, frame, base, label, className, onChange, onEmpty, empty }: {
-  src: string | null
+// pictures
+
+// the frame's own default point for an unframed picture (its --fx and --fy), so the first drag starts where it sits
+function pointOf(el: HTMLElement): ImageFrame {
+  const css = getComputedStyle(el), num = (name: string) => parseFloat(css.getPropertyValue(name))
+  return { x: Number.isFinite(num('--fx')) ? num('--fx') : 50, y: Number.isFinite(num('--fy')) ? num('--fy') : 50, zoom: 1 }
+}
+
+// where the whole picture lies on screen for a frame: covering the box at the point, then scaled about it
+function lie(el: HTMLElement, img: HTMLImageElement, f: ImageFrame) {
+  const r = el.getBoundingClientRect(), W = r.width, H = r.height
+  const s0 = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * s0, h = img.naturalHeight * s0
+  const fx = f.x / 100, fy = f.y / 100, ox = W * fx, oy = H * fy
+  return { r, left: r.left + ox + f.zoom * ((W - w) * fx - ox), top: r.top + oy + f.zoom * ((H - h) * fy - oy), width: w * f.zoom, height: h * f.zoom }
+}
+
+// one faint copy of the whole picture, laid where it lies while its frame moves
+let spillEl: HTMLImageElement | null = null
+let spillTimer = 0
+function spill(el: HTMLElement | null, f: ImageFrame | null, round: boolean, linger = 0) {
+  window.clearTimeout(spillTimer)
+  const img = el?.querySelector('img')
+  if (!el || !f || !img?.naturalWidth) {
+    if (spillEl) spillTimer = window.setTimeout(() => spillEl?.classList.remove('on'), linger)
+    return
+  }
+  if (!spillEl) { spillEl = document.createElement('img'); spillEl.className = 'pfe-spill'; spillEl.alt = ''; spillEl.setAttribute('aria-hidden', 'true'); document.body.append(spillEl) }
+  const g = lie(el, img, f)
+  if (spillEl.src !== img.currentSrc) spillEl.src = img.currentSrc
+  Object.assign(spillEl.style, { left: `${g.left}px`, top: `${g.top}px`, width: `${g.width}px`, height: `${g.height}px` })
+  // the frame's edges in the picture's own box: the copy fades out from them
+  for (const [k, v] of [['--ft', g.r.top - g.top], ['--fb', g.r.bottom - g.top], ['--fl', g.r.left - g.left], ['--fr', g.r.right - g.left]] as const) spillEl.style.setProperty(k, `${v}px`)
+  spillEl.classList.toggle('round', round)
+  spillEl.classList.add('on')
+  if (linger) spillTimer = window.setTimeout(() => spillEl?.classList.remove('on'), linger)
+}
+
+// drags a picture inside its frame from a handle (the frame or a surface around it), zooms it on the wheel, resets it
+// on a double click; `skip` names what inside the handle keeps its own pointer
+export function useFrameDrag({ on, frame, frameEl, onChange, round: isRound = false, skip, wheel = false }: {
+  on: boolean
   frame: ImageFrame | null
-  base: ImageFrame
-  label: string
-  className: string
+  frameEl: () => HTMLElement | null
   onChange: (frame: ImageFrame | null) => void
-  onEmpty: () => void
-  empty: ReactNode
+  round?: boolean
+  skip?: string
+  wheel?: boolean
 }) {
-  const box = useRef<HTMLDivElement>(null)
-  const img = useRef<HTMLImageElement>(null)
-  const f = frame ?? base
-  // the wheel listener below is added once per image and reads the latest frame and setter from this ref
-  const live = useRef({ f, onChange })
-  useEffect(() => { live.current = { f, onChange } })
-  const drag = useRef<{ x: number; y: number; f: ImageFrame; over: { x: number; y: number } } | null>(null)
+  const [handle, setHandle] = useState<HTMLElement | null>(null)
   const [moving, setMoving] = useState(false)
+  // the listeners are added once per handle and read the latest frame and setter here
+  const live = useRef({ frame, frameEl, onChange, isRound, skip })
+  useEffect(() => { live.current = { frame, frameEl, onChange, isRound, skip } })
 
-  // how far the image, filling the frame at a zoom, overhangs it in px: a drag of that many px moves the point
-  // from one edge of the image to the other.
-  const overhang = (zoom: number) => {
-    const el = box.current, im = img.current
-    if (!el || !im?.naturalWidth) return null
-    const { width: w, height: h } = el.getBoundingClientRect()
-    const s = Math.max(w / im.naturalWidth, h / im.naturalHeight) * zoom
-    return { x: im.naturalWidth * s - w, y: im.naturalHeight * s - h }
-  }
-
-  // the wheel zooms the image without scrolling the window; react's wheel listener is passive and cannot prevent scroll
   useEffect(() => {
-    const el = box.current
-    if (!el || !src) return
-    const wheel = (event: WheelEvent) => {
+    if (!on || !handle) return
+    let drag: { x: number; y: number; f: ImageFrame; over: { x: number; y: number }; id: number } | null = null
+    const at = () => { const el = live.current.frameEl(); return el ? live.current.frame ?? pointOf(el) : null }
+    const skipped = (event: Event) => Boolean(live.current.skip && (event.target as Element | null)?.closest(live.current.skip))
+    const set = (f: ImageFrame | null, linger = 0) => { live.current.onChange(f); spill(live.current.frameEl(), f, live.current.isRound, linger) }
+    const down = (event: PointerEvent) => {
+      if (event.button !== 0 || skipped(event)) return
+      const el = live.current.frameEl(), img = el?.querySelector('img'), f = at()
+      if (!el || !img?.naturalWidth || !f) return
+      // how far the picture, covering the frame at its zoom, overhangs it: a drag that long moves the point from one
+      // edge of the picture to the other
+      const { width: w, height: h } = el.getBoundingClientRect()
+      const s = Math.max(w / img.naturalWidth, h / img.naturalHeight) * f.zoom
       event.preventDefault()
-      const { f: at, onChange: set } = live.current
-      set(tidy({ ...at, zoom: at.zoom * Math.exp(-event.deltaY * 0.0015) }))
+      handle.setPointerCapture(event.pointerId)
+      drag = { x: event.clientX, y: event.clientY, f, over: { x: img.naturalWidth * s - w, y: img.naturalHeight * s - h }, id: event.pointerId }
+      setMoving(true)
+      spill(el, f, live.current.isRound)
     }
-    el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
-  }, [src])
+    const move = (event: PointerEvent) => {
+      if (!drag || event.pointerId !== drag.id) return
+      // the picture follows the pointer: dragging it right brings its left side into view, a smaller x
+      const dx = drag.over.x > .5 ? (event.clientX - drag.x) / drag.over.x * 100 : 0
+      const dy = drag.over.y > .5 ? (event.clientY - drag.y) / drag.over.y * 100 : 0
+      set(tidy({ ...drag.f, x: drag.f.x - dx, y: drag.f.y - dy }))
+    }
+    const up = (event: PointerEvent) => {
+      if (!drag || event.pointerId !== drag.id) return
+      drag = null
+      setMoving(false)
+      spill(null, null, false)
+    }
+    const reset = (event: MouseEvent) => { if (!skipped(event)) set(null, 500) }
+    const zoom = (event: WheelEvent) => {
+      if (skipped(event)) return
+      const f = at()
+      if (!f) return
+      event.preventDefault()
+      set(tidy({ ...f, zoom: f.zoom * Math.exp(-event.deltaY * 0.0015) }), 700)
+    }
+    handle.addEventListener('pointerdown', down)
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+    handle.addEventListener('dblclick', reset)
+    if (wheel) handle.addEventListener('wheel', zoom, { passive: false })
+    return () => {
+      handle.removeEventListener('pointerdown', down)
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+      handle.removeEventListener('dblclick', reset)
+      handle.removeEventListener('wheel', zoom)
+      spill(null, null, false)
+    }
+  }, [on, handle, wheel])
 
-  const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (!src || event.button !== 0) return
-    const over = overhang(f.zoom)
-    if (!over) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    event.currentTarget.focus()
-    drag.current = { x: event.clientX, y: event.clientY, f, over }
-    setMoving(true)
-  }
-  const move = (event: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current
-    if (!d) return
-    // the image follows the pointer: dragging it right brings its left side into view, a smaller x.
-    const dx = d.over.x > .5 ? (event.clientX - d.x) / d.over.x * 100 : 0
-    const dy = d.over.y > .5 ? (event.clientY - d.y) / d.over.y * 100 : 0
-    onChange(tidy({ ...d.f, x: d.f.x - dx, y: d.f.y - dy }))
-  }
-  const up = () => { drag.current = null; setMoving(false) }
+  return { ref: setHandle, moving }
+}
 
-  const key = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!src) return
+// the arrow keys move a picture, + and - zoom it, 0 resets it, as the pointer does
+export function frameKeys(frame: ImageFrame | null, fallback: () => ImageFrame | null, onChange: (frame: ImageFrame | null) => void) {
+  return (event: KeyboardEvent) => {
+    const f = frame ?? fallback()
+    if (!f) return
     const step = event.shiftKey ? 5 : 1
     const next = event.key === 'ArrowLeft' ? { ...f, x: f.x + step } : event.key === 'ArrowRight' ? { ...f, x: f.x - step }
       : event.key === 'ArrowUp' ? { ...f, y: f.y + step } : event.key === 'ArrowDown' ? { ...f, y: f.y - step }
@@ -98,112 +144,94 @@ function FrameEdit({ src, frame, base, label, className, onChange, onEmpty, empt
     event.preventDefault()
     onChange(next && tidy(next))
   }
-
-  if (!src) return <button type="button" className={`ped-fe ${className} empty`} onClick={onEmpty} aria-label={`Upload ${label.toLowerCase()}`}>{empty}</button>
-  return (
-    <div ref={box} className={`ped-fe frm ${className}${moving ? ' moving' : ''}`} style={frameVars(f)} tabIndex={0} role="group"
-      aria-label={`${label}: drag or use the arrow keys to move it, the wheel or + and - to zoom, double-click to reset`}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onDoubleClick={() => onChange(null)}>
-      <img ref={img} src={src} alt="" draggable={false} />
-    </div>
-  )
 }
 
-/** the zoom line and the actions under one framed image. */
-function FrameCtl({ label, frame, base, has, status, busy, onChange, onPick, onClear }: {
+// the zoom line of a picture in the banner's bar
+export function ZoomLine({ frame, label, fallback, onChange, disabled }: {
+  frame: ImageFrame | null
   label: string
-  frame: ImageFrame | null
-  base: ImageFrame
-  has: boolean
-  status: 'pending' | 'approved' | 'rejected' | null
-  busy: boolean
+  fallback: () => ImageFrame | null
   onChange: (frame: ImageFrame | null) => void
-  onPick: () => void
-  onClear: () => void
+  disabled?: boolean
 }) {
-  const f = frame ?? base
+  const z = frame?.zoom ?? 1
   return (
-    <div className="ped-fc">
-      <div className="ped-fc-h">
-        <b>{label}</b>
-        {busy ? <i>Uploading</i> : status === 'pending' ? <i className="warn">In review</i> : status === 'approved' ? <i>Approved</i> : null}
-        <span className="amdl__fill" />
-        <button type="button" className="lk" onClick={onPick}>{has ? 'Replace' : 'Upload'}</button>
-        {has ? <button type="button" className="lk" onClick={onClear}>Remove</button> : null}
-      </div>
-      <label className={`ped-zoom${has ? '' : ' off'}`}>
-        <span>Zoom</span>
-        <input type="range" min={ZOOM.min} max={ZOOM.max} step={0.01} value={f.zoom} disabled={!has}
-          style={{ '--v': `${(f.zoom - ZOOM.min) / (ZOOM.max - ZOOM.min) * 100}%` } as CSSProperties}
-          onChange={(event) => onChange(tidy({ ...f, zoom: Number(event.target.value) }))} aria-label={`${label} zoom`} />
-        <output>{f.zoom.toFixed(2)}x</output>
-        <button type="button" className="ped-ic" disabled={!has || !frame} onClick={() => onChange(null)} aria-label={`Reset ${label.toLowerCase()} framing`} title="Reset framing">
-          <RotateCcw aria-hidden="true" /></button>
-      </label>
+    <label className="pfe-zoom">
+      <input type="range" min={ZOOM.min} max={ZOOM.max} step={0.01} value={z} disabled={disabled} aria-label={`${label} zoom`}
+        style={{ '--v': `${(z - ZOOM.min) / (ZOOM.max - ZOOM.min) * 100}%` } as CSSProperties}
+        onChange={(event) => { const f = frame ?? fallback(); if (f) onChange(tidy({ ...f, zoom: Number(event.target.value) })) }} />
+      <output>{z.toFixed(2)}x</output>
+    </label>
+  )
+}
+
+// words
+
+// text typed over its own rendering: the real element shows the words as they will read (an angel's name has its
+// ink), and a clear field over it takes the typing. enter ends a one-line field
+export function TypeOver({ value, onChange, label, max, multiline, render }: {
+  value: string
+  onChange: (value: string) => void
+  label: string
+  max?: number
+  multiline?: boolean
+  // the real element, given the words to show
+  render: (shown: string) => ReactNode
+}) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  // a trailing line break shows as a line in the field but not in the element under it
+  const shown = multiline && value.endsWith('\n') ? `${value}\u200b` : value
+  return (
+    <span className={`pfe-type${multiline ? ' ml' : ''}`}>
+      {render(shown)}
+      <textarea ref={field} value={value} rows={1} maxLength={max} spellCheck={false} aria-label={label}
+        onChange={(event) => onChange(multiline ? event.target.value : event.target.value.replace(/\n/g, ''))}
+        onKeyDown={(event) => { if (!multiline && event.key === 'Enter') { event.preventDefault(); field.current?.blur() } }} />
+    </span>
+  )
+}
+
+// a field as wide as its words
+function Grow({ value, onChange, placeholder, label, max, autoFocus, className = '' }: {
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+  label: string
+  max?: number
+  autoFocus?: boolean
+  className?: string
+}) {
+  return (
+    <span className={`pfe-grow ${className}`} data-v={value || placeholder}>
+      <input value={value} placeholder={placeholder} maxLength={max} aria-label={label} size={1} spellCheck={false} autoFocus={autoFocus}
+        onChange={(event) => onChange(event.target.value)} />
+    </span>
+  )
+}
+
+// the links where they show: each label typed in place, its address under it while it has focus
+export function LinksEdit({ links, onChange }: { links: Array<{ label: string; url: string }>; onChange: (links: Array<{ label: string; url: string }>) => void }) {
+  const [fresh, setFresh] = useState(-1)
+  const at = (i: number, patch: Partial<{ label: string; url: string }>) => onChange(links.map((l, j) => j === i ? { ...l, ...patch } : l))
+  return (
+    <div className="pfb-links pfe-links">
+      {links.map((l, i) => (
+        <span key={i} className={`pfe-l${l.url.trim() ? '' : ' bare'}`}>
+          <ExternalLink className="lu" aria-hidden="true" />
+          <Grow value={l.label} placeholder="label" label="Link label" max={MAX.label} autoFocus={i === fresh} onChange={(label) => at(i, { label })} />
+          <span className="pfe-url">
+            <Grow value={l.url} placeholder="https://" label="Link address" onChange={(url) => at(i, { url })} />
+            <button type="button" aria-label="Remove link" onClick={() => onChange(links.filter((_, j) => j !== i))}><X aria-hidden="true" /></button>
+          </span>
+        </span>
+      ))}
+      {links.length < MAX.links ? <button type="button" className="pfe-add" onClick={() => { setFresh(links.length); onChange([...links, { label: '', url: '' }]) }}>
+        <Plus aria-hidden="true" />link</button> : null}
     </div>
   )
 }
 
-export interface LookImage {
-  src: string | null
-  frame: ImageFrame | null
-  status: 'pending' | 'approved' | 'rejected' | null
-}
-
-/** the band, framed in place, with the hover card and a row's namecard beside it. */
-export function LookStage({ name, region, accent, avatar, banner, busy, onFrame, onPick, onClear }: {
-  name: string
-  region: ReactNode
-  accent: string | null
-  avatar: LookImage
-  banner: LookImage
-  busy: 'avatar' | 'banner' | null
-  onFrame: (purpose: 'avatar' | 'banner', frame: ImageFrame | null) => void
-  onPick: (purpose: 'avatar' | 'banner') => void
-  onClear: (purpose: 'avatar' | 'banner') => void
-}) {
-  const me = accent ? { '--me': accent } as CSSProperties : undefined
-  const initial = name[0]?.toUpperCase() ?? '?'
-  // small frames read the stored framing, or their surface's default point, like the real frames
-  const bf = banner.frame ? frameVars(banner.frame) : undefined
-  const af = avatar.frame ? frameVars(avatar.frame) : undefined
-  return (
-    <div className="ped-look" style={me}>
-      {/* the band at its real proportions: 1cqw here is 1/100 of the page's 73rem band. */}
-      <div className="ped-band">
-        <FrameEdit className="ped-band-ban" label="Banner" src={banner.src} frame={banner.frame} base={BASE.banner}
-          onChange={(f) => onFrame('banner', f)} onEmpty={() => onPick('banner')} empty={<span><ImageUp aria-hidden="true" />Add a banner</span>} />
-        <div className="ped-band-id">
-          <FrameEdit className="ped-band-av" label="Avatar" src={avatar.src} frame={avatar.frame} base={BASE.avatar}
-            onChange={(f) => onFrame('avatar', f)} onEmpty={() => onPick('avatar')} empty={<span className="mono">{initial}</span>} />
-          <div className="ped-band-nm"><b>{name}</b><span>{region}</span></div>
-        </div>
-      </div>
-      <div className="ped-look-row">
-        <FrameCtl label="Banner" frame={banner.frame} base={BASE.banner} has={Boolean(banner.src)} status={banner.status} busy={busy === 'banner'}
-          onChange={(f) => onFrame('banner', f)} onPick={() => onPick('banner')} onClear={() => onClear('banner')} />
-        <FrameCtl label="Avatar" frame={avatar.frame} base={BASE.avatar} has={Boolean(avatar.src)} status={avatar.status} busy={busy === 'avatar'}
-          onChange={(f) => onFrame('avatar', f)} onPick={() => onPick('avatar')} onClear={() => onClear('avatar')} />
-        <div className="ped-seen" aria-label="Profile previews">
-          <span className="ped-seen-h">Hover card</span>
-          <div className="ped-pvc">
-            {banner.src ? <span className="frm ped-pvc-ban" style={bf}><img src={banner.src} alt="" /></span> : <span className="ped-pvc-ban wash" />}
-            {avatar.src ? <span className="frm ped-pvc-av" style={af}><img src={avatar.src} alt="" /></span> : <span className="ped-pvc-av mono">{initial}</span>}
-            <b>{name}</b>
-          </div>
-          <span className="ped-seen-h">Rows</span>
-          <div className="ped-nc">
-            {banner.src ? <span className="frm ped-nc-bg" style={bf}><img src={banner.src} alt="" /></span> : <span className="ped-nc-bg" />}
-            {avatar.src ? <span className="frm ped-nc-av" style={af}><img src={avatar.src} alt="" /></span> : <span className="ped-nc-av mono">{initial}</span>}
-            <b>{name}</b>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/* accent */
+// colour
 
 function hexToHsl(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16)
@@ -221,86 +249,112 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('')}`
 }
 
-/** accent lightness range: accents ring avatars and colour text on both themes, so they stay away from black and white. */
+// accent lightness range: accents ring avatars and colour text on both themes, so they stay away from black and white
 const LIGHT = { lo: 38, hi: 76 }
 const readable = (hex: string) => { const [h, s, l] = hexToHsl(hex); return hslToHex(h, s, clamp(l, LIGHT.lo, LIGHT.hi)) }
-const PRESETS = [...new Set(Object.values(ATTR_COLORS).map((c) => c.toLowerCase()))]
+const PRESETS = Object.entries(ATTR_COLORS).map(([name, c]) => [name, c.toLowerCase()] as const)
+  .filter(([, c], i, all) => all.findIndex(([, d]) => d === c) === i)
+const SPECTRUM = Array.from({ length: 13 }, (_, i) => `hsl(${i * 30} 85% 60%) ${(i / 12 * 100).toFixed(2)}%`).join(', ')
+// a colour's place on the line: its hue, or the far end for a grey
+const placeOf = (hex: string) => { const [h, s] = hexToHsl(hex); return s < 8 ? 1 : h / 360 }
+// a css colour (the derived second accent is hsl) as hex, read once through a canvas
+const asHex = (color: string) => {
+  if (/^#[0-9a-f]{6}$/i.test(color)) return color.toLowerCase()
+  const ctx = document.createElement('canvas').getContext('2d')
+  if (!ctx) return '#888888'
+  ctx.fillStyle = color
+  return ctx.fillStyle
+}
 
-export function AccentPicker({ value, onChange }: { value: string | null; onChange: (accent: string | null) => void }) {
-  const pad = useRef<HTMLCanvasElement>(null)
-  const [hue, setHue] = useState(() => value ? hexToHsl(value)[0] : 200)
-  const [hexText, setHexText] = useState(value ?? '')
-  const [note, setNote] = useState<string | null>(null)
-  // an external value (a preset, the default) reseeds the hue and the field; a grey preserves the previous hue
-  const [seen, setSeen] = useState(value)
-  if (seen !== value) {
-    setSeen(value)
-    setHexText(value ?? '')
-    if (value) { const [h, s] = hexToHsl(value); if (s > 2) setHue(h) }
-  }
-  const [, sat, light] = value ? hexToHsl(value) : [hue, -1, -1]
+export interface Bead {
+  key: string
+  label: string
+  value: string | null
+  // the colour it shows while unset (the theme's accent, or one turned from the first)
+  unset: string
+  // what unsetting it means, for its title
+  none: string
+}
 
-  // the pad: saturation across, the readable lightness band down, at the strip's hue.
-  useEffect(() => {
-    const canvas = pad.current, ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx) return
-    const w = canvas.width, h = canvas.height, data = ctx.createImageData(w, h)
-    for (let y = 0; y < h; y++) {
-      const l = LIGHT.hi - (LIGHT.hi - LIGHT.lo) * y / (h - 1)
-      for (let x = 0; x < w; x++) {
-        const n = parseInt(hslToHex(hue, x / (w - 1) * 100, l).slice(1), 16), i = (y * w + x) * 4
-        data.data[i] = n >> 16 & 255; data.data[i + 1] = n >> 8 & 255; data.data[i + 2] = n & 255; data.data[i + 3] = 255
-      }
-    }
-    ctx.putImageData(data, 0, 0)
-  }, [hue])
+// the colour line: one track of hues, a bead per accent. drag a bead along for its hue and across for its lightness,
+// click the line to move the chosen bead there, or a marked attribute colour to take it; double-click a bead to unset
+// it
+export function HueLine({ beads, onChange }: { beads: Bead[]; onChange: (key: string, hex: string | null) => void }) {
+  const [active, setActive] = useState(beads[0]?.key ?? '')
+  const [dragging, setDragging] = useState(false)
+  const rail = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ key: string; y: number; s: number; l: number } | null>(null)
+  const cur = beads.find((b) => b.key === active) ?? beads[0]
+  const shownValue = cur?.value ?? null
+  const [hexText, setHexText] = useState(shownValue ?? '')
+  // a new value from outside (a drag, a preset, unsetting) or another bead refills the field
+  const [seen, setSeen] = useState(`${active}:${shownValue}`)
+  if (seen !== `${active}:${shownValue}`) { setSeen(`${active}:${shownValue}`); setHexText(shownValue ?? '') }
 
-  const pick = (event: PointerEvent<HTMLCanvasElement>) => {
-    const r = event.currentTarget.getBoundingClientRect()
-    const s = clamp((event.clientX - r.left) / r.width, 0, 1) * 100
-    const l = LIGHT.hi - (LIGHT.hi - LIGHT.lo) * clamp((event.clientY - r.top) / r.height, 0, 1)
-    setNote(null)
-    onChange(hslToHex(hue, s, l))
-  }
-  const commitHex = () => {
+  const along = (x: number) => { const r = rail.current?.getBoundingClientRect(); return r ? clamp((x - r.left) / r.width, 0, 1) : 0 }
+  const tone = (b: Bead) => { const c = asHex(b.value ?? b.unset); const [, s, l] = hexToHsl(c); return { s: s < 8 ? 70 : Math.max(s, 45), l: clamp(l, LIGHT.lo, LIGHT.hi) } }
+  const commit = () => {
     const raw = hexText.trim().replace(/^#?/, '#').toLowerCase()
-    if (!/^#[0-9a-f]{6}$/.test(raw)) { setHexText(value ?? ''); if (hexText.trim()) setNote("hmm... use six hex digits, like #4fb3c8 :P"); return }
-    const kept = readable(raw)
-    setNote(kept !== raw ? `${hexToHsl(raw)[2] < LIGHT.lo ? 'lightened' : 'darkened'} to ${kept} to keep it readable in both themes :P` : null)
-    onChange(kept)
+    if (/^#[0-9a-f]{6}$/.test(raw)) onChange(active, readable(raw))
+    else setHexText(shownValue ?? '')
   }
-  const custom = value != null && !PRESETS.includes(value.toLowerCase())
+  const marks = beads.map((b) => ({ ...b, c: asHex(b.value ?? b.unset), p: placeOf(asHex(b.value ?? b.unset)) }))
+  const [lo, hi] = marks.length > 1 ? [Math.min(marks[0].p, marks[1].p), Math.max(marks[0].p, marks[1].p)] : [0, 0]
+  const [c1, c2] = marks.length > 1 ? marks[0].p <= marks[1].p ? [marks[0].c, marks[1].c] : [marks[1].c, marks[0].c] : ['', '']
 
   return (
-    <div className="ped-acc-wrap">
-      <div className="ped-acc" role="radiogroup" aria-label="Accent">
-        <button type="button" role="radio" aria-checked={!value} className={`none${!value ? ' on' : ''}`} aria-label="Theme accent" title="Theme accent" onClick={() => onChange(null)} />
-        {PRESETS.map((c) => <button key={c} type="button" role="radio" aria-checked={value?.toLowerCase() === c} aria-label={c} title={c}
-          className={value?.toLowerCase() === c ? 'on' : ''} style={{ background: c }} onClick={() => { setNote(null); onChange(c) }} />)}
-        <span className={`ped-acc-own${custom ? ' on' : ''}`} style={custom ? { background: value } : undefined} aria-hidden="true" />
+    <div className={`pfe-hue${dragging ? ' drag' : ''}`} style={{ '--spec': `linear-gradient(90deg, ${SPECTRUM})` } as CSSProperties}>
+      <div ref={rail} className="pfe-hue-rail"
+        onPointerDown={(event) => {
+          if ((event.target as Element).closest('.pfe-bead, .pfe-pre')) return
+          const b = beads.find((x) => x.key === active)
+          if (!b) return
+          const { s, l } = tone(b)
+          onChange(active, hslToHex(along(event.clientX) * 359.9, s, l))
+        }}>
+        <i className="pfe-hue-tr" />
+        {marks.length > 1 ? <i className="pfe-hue-seg" style={{ '--a': lo, '--b': hi, '--c1': c1, '--c2': c2 } as CSSProperties} /> : null}
+        {PRESETS.map(([name, c]) => (
+          <button key={c} type="button" className="pfe-pre" title={name} aria-label={`${name} colour`}
+            style={{ '--c': c, '--at': placeOf(c) } as CSSProperties} onClick={() => onChange(active, c)} />
+        ))}
+        {marks.map((b) => (
+          <button key={b.key} type="button" className={`pfe-bead${b.key === active ? ' on' : ''}${b.value ? '' : ' unset'}`} data-hex={b.c}
+            aria-label={`${b.label}: ${b.value ?? b.none}. drag along for the hue, across for the lightness, double-click for ${b.none.toLowerCase()}`}
+            title={`${b.label}, double-click for ${b.none.toLowerCase()}`}
+            style={{ '--c': b.c, '--p': b.p } as CSSProperties}
+            onPointerDown={(event) => {
+              setActive(b.key)
+              const { s, l } = tone(b)
+              drag.current = { key: b.key, y: event.clientY, s, l }
+              event.currentTarget.setPointerCapture(event.pointerId)
+              event.preventDefault()
+              setDragging(true)
+            }}
+            onPointerMove={(event) => {
+              const d = drag.current
+              if (!d) return
+              onChange(d.key, hslToHex(along(event.clientX) * 359.9, d.s, clamp(d.l - (event.clientY - d.y) * .35, LIGHT.lo, LIGHT.hi)))
+            }}
+            onPointerUp={() => { drag.current = null; setDragging(false) }}
+            onPointerCancel={() => { drag.current = null; setDragging(false) }}
+            onDoubleClick={() => onChange(b.key, null)}
+            onKeyDown={(event) => {
+              const step = event.key === 'ArrowRight' ? 3 : event.key === 'ArrowLeft' ? -3 : 0
+              if (!step) return
+              event.preventDefault()
+              const [h] = hexToHsl(b.c), { s, l } = tone(b)
+              onChange(b.key, hslToHex((h + step + 360) % 360, s, l))
+            }}
+            onFocus={() => setActive(b.key)} />
+        ))}
       </div>
-      <div className="ped-pick">
-        <div className="ped-pad">
-          <canvas ref={pad} width={160} height={56} aria-label="Saturation and lightness"
-            onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); pick(event) }}
-            onPointerMove={(event) => { if (event.buttons & 1) pick(event) }} />
-          {value ? <i style={{ left: `${sat}%`, top: `${(LIGHT.hi - clamp(light, LIGHT.lo, LIGHT.hi)) / (LIGHT.hi - LIGHT.lo) * 100}%`, background: value }} /> : null}
-        </div>
-        <input type="range" className="ped-hue" min={0} max={359} step={1} value={Math.round(hue)} aria-label="Hue"
-          onChange={(event) => {
-            const h = Number(event.target.value)
-            setHue(h)
-            setNote(null)
-            if (value) { const [, s, l] = hexToHsl(value); onChange(hslToHex(h, Math.max(s, 8), clamp(l, LIGHT.lo, LIGHT.hi))) }
-          }} />
-        <label className="ped-hex">
-          <span style={value ? { background: value } : undefined} />
-          <input value={hexText} placeholder="Theme" spellCheck={false} maxLength={7} aria-label="Accent hex"
-            onChange={(event) => setHexText(event.target.value)} onBlur={commitHex}
-            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitHex() } }} />
-        </label>
-      </div>
-      {note ? <p className="ped-hint">{note}</p> : null}
+      <label className="pfe-hex">
+        <i style={{ background: cur ? asHex(cur.value ?? cur.unset) : undefined }} />
+        <input value={hexText} placeholder={cur?.value ? '' : 'auto'} spellCheck={false} maxLength={7} aria-label={`${cur?.label ?? 'Accent'} hex`}
+          onChange={(event) => setHexText(event.target.value)} onBlur={commit}
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit() } }} />
+      </label>
     </div>
   )
 }

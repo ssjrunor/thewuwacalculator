@@ -32,7 +32,7 @@ function board() {
 function place(store: BoardStore, uid: number, salt: number, now: number, patch: { seq?: number } = {}) {
   const seq = patch.seq ?? 0
   return store.place({ uid, player: facts(uid), card: `c${uid}-${salt}`, snap: snapOf(uid, seq, salt), snapHash: `h${uid}-${salt}`, seq,
-    drawnAt: now, owner: true, now })
+    drawnAt: now, owner: true, verified: true, now })
 }
 
 // scores every cell of a build's job on a ruleset: `score` on cell 0, lower on the rest
@@ -76,7 +76,7 @@ describe('board rules', () => {
       patch(snapshot)
       cards += 1
       return store.place({ uid: A, player: facts(A), card: `other-${cards}`, snap: packSnapshot(snapshot), snapHash: `other-${cards}`,
-        seq: 0, drawnAt: 20, owner: true, now: 20 }).placement
+        seq: 0, drawnAt: 20, owner: true, verified: true, now: 20 }).placement
     }
     // skills, the resonator's level and the weapon's level are maxed in every scenario
     expect(leveled((s) => { s.resonator.skillLevels = { introSkill: 6 }; s.resonator.level = 80; s.weapon.level = 70 }))
@@ -86,6 +86,53 @@ describe('board rules', () => {
     expect(leveled((s) => { s.echoes[1].substats = { critDmg: 12.6 } }).repeated).toBe(false)
   })
 
+  it('matches a build whose echoes after the first are in another order', () => {
+    const { store } = board()
+    const first = place(store, A, 1, 10).placement
+    const ordered = (order: number[], card: string) => {
+      const snapshot = unpackSnapshot(snapOf(A, 0, 1))
+      snapshot.echoes = order.map((from, slot) => ({ ...snapshot.echoes[from], slot, mainEcho: slot === 0 }))
+      return store.place({ uid: A, player: facts(A), card, snap: packSnapshot(snapshot), snapHash: card, seq: 0, drawnAt: 20,
+        owner: true, verified: true, now: 20 }).placement
+    }
+    expect(ordered([0, 4, 2, 1, 3], 'others')).toMatchObject({ local: first.local, repeated: true })
+    expect(ordered([1, 0, 2, 3, 4], 'main').repeated).toBe(false)
+  })
+
+  it('replaces an unverified build\'s card, read and date with a matching verified card\'s', () => {
+    const { store } = board()
+    const from = (card: string, verified: boolean, now: number, patch: (snapshot: BuildSnapshot) => void = () => {}) => {
+      const snapshot = unpackSnapshot(snapOf(A, 0, 1))
+      patch(snapshot)
+      return store.place({ uid: A, player: facts(A), card, snap: packSnapshot(snapshot), snapHash: card, seq: 0, drawnAt: now - 5,
+        owner: true, verified, now })
+    }
+    const { local } = from('image', false, 10).placement
+    score(store, local, 100, 11)
+    expect(store.build(local)).toMatchObject({ card: 'image', drawn_at: 5, verified: 0 })
+    // a card of another build leaves it unverified
+    expect(from('other', true, 15, (s) => { s.echoes[1].substats = { critDmg: 12.6 } }).placement.repeated).toBe(false)
+    expect(store.build(local)!.verified).toBe(0)
+
+    const link = from('link', true, 20, (s) => { s.resonator.level = 80; s.echoes.reverse().forEach((echo) => { if (echo.slot) echo.slot = 5 - echo.slot }) })
+    expect(link).toMatchObject({ placement: { local, repeated: true }, jobs: [] })
+    expect(store.build(local)).toMatchObject({ card: 'link', snap_h: 'link', drawn_at: 15, created_at: 10, last_seen_at: 20, verified: 1 })
+    expect(unpackSnapshot(store.build(local)!.snap).resonator.level).toBe(80)
+    expect(standing(store, local)).toMatchObject({ rank: 1, score: 100 })
+
+    // an unverified card of a verified build changes neither its card nor its read
+    expect(from('image-2', false, 30).placement).toMatchObject({ local, repeated: true })
+    expect(store.build(local)).toMatchObject({ card: 'link', snap_h: 'link', drawn_at: 15, last_seen_at: 30, verified: 1 })
+  })
+
+  it('matches a re-read card to its own build when another build matches too', () => {
+    const { store, sql } = board()
+    const own = place(store, A, 1, 10).placement.local
+    const twin = place(store, A, 2, 11).placement.local
+    sql.run(`UPDATE builds SET snap = (SELECT snap FROM builds WHERE id = ?) WHERE id = ?`, own, twin)
+    expect(place(store, A, 1, 12).placement).toMatchObject({ local: own, repeated: true })
+  })
+
   it('takes a re-read of a build\'s own card as what that card shows, and staff fill-ins only over the snapshot they saw', () => {
     const { store } = board()
     const first = place(store, A, 1, 10).placement.local
@@ -93,12 +140,12 @@ describe('board rules', () => {
     reread.resonator.level = 90
     reread.name = 'read again'
     expect(store.place({ uid: A, player: facts(A), card: `c${A}-1`, snap: packSnapshot(reread), snapHash: 'reread', seq: 0, drawnAt: 10,
-      owner: false, now: 20 }).placement).toMatchObject({ local: first, repeated: true })
+      owner: false, verified: true, now: 20 }).placement).toMatchObject({ local: first, repeated: true })
     expect(unpackSnapshot(store.build(first)!.snap)).toMatchObject({ name: 'read again', resonator: { level: 90 } })
     // another card of the build leaves the build's own read unchanged
     const other = unpackSnapshot(snapOf(A, 0, 1))
     other.resonator.level = 70
-    store.place({ uid: A, player: facts(A), card: 'other', snap: packSnapshot(other), snapHash: 'other', seq: 0, drawnAt: 30, owner: true, now: 30 })
+    store.place({ uid: A, player: facts(A), card: 'other', snap: packSnapshot(other), snapHash: 'other', seq: 0, drawnAt: 30, owner: true, verified: true, now: 30 })
     expect(store.build(first)!.snap_h).toBe('reread')
 
     const filled = structuredClone(reread)
@@ -191,7 +238,7 @@ describe('board rules', () => {
     const local = place(store, A, 1, 10).placement.local
     score(store, local, 100, 11)
     for (const pending of store.pendingDetail()) store.detailWritten(pending.rs, pending.local, pending.gen, 12)
-    // every cell kept: the job has no detail and names the object it reads
+    // every cell reused: the job has no detail and names the object it reads
     const keepAll = (rs: number, now: number, from: string) => {
       const job = store.job(rs, local)!
       return store.recordScores(store.scores(rs - 1, local).map((row) => ({ rs, local, gen: job.gen, cell: row.cell, status: 'ok' as const,
@@ -400,6 +447,16 @@ describe('board rules', () => {
     const db = new DatabaseSync(':memory:')
     db.exec(`CREATE TABLE meta (k TEXT PRIMARY KEY, v) WITHOUT ROWID; INSERT INTO meta VALUES ('schema', 6), ('resonator', 1506)`)
     expect(() => new BoardStore(nodeSql(db), 1506)).toThrow(/schema 6/)
+  })
+
+  it('marks the builds of a schema 7 board verified', () => {
+    const { sql, store } = board()
+    const { local } = place(store, A, 1, 10).placement
+    sql.run(`ALTER TABLE builds DROP COLUMN verified`)
+    sql.run(`UPDATE meta SET v = 7 WHERE k = 'schema'`)
+    const migrated = new BoardStore(sql, 1506)
+    expect(migrated.meta('schema')).toBe(SCHEMA_VERSION)
+    expect(migrated.build(local)!.verified).toBe(1)
   })
 
   it('leaves a board at the current schema as it is', () => {

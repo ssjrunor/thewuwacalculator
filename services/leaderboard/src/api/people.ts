@@ -4,13 +4,13 @@
                one of that person's uids, and their profile shows the builds of
                all of them; a uid on no account is its own person. profiles and card
                looks belong to the account. public views leave out
-               uids nobody may see (unlisted, anonymous or setup), so a profile
+               uids nobody may see (unlisted or anonymous), so a profile
                never reveals them.
 */
 
-import type { PlayerRef } from '@lb/contract/api'
+import type { PlayerRef, RowLook } from '@lb/contract/api'
 import type { ProfileDoc } from '@lb/contract/documents'
-import { accountsOf } from '../db/accounts.ts'
+import { ownersOf } from '../db/accounts.ts'
 import { maskedSql } from '../db/identity.ts'
 import { refColumns, toRef, type RefColumns } from '../db/social.ts'
 import { shownDocuments } from './documents/routes.ts'
@@ -35,13 +35,32 @@ export async function personOf(db: D1Database, uid: string, { own = false }: { o
     uids: results.filter((row) => row.uid === uid || own || (row.listed === 1 && row.masked === 0)).map((row) => row.uid) }
 }
 
-// public profile documents of the accounts linked to these uids, by uid
-export async function profilesOf(db: D1Database, uids: string[]): Promise<(uid: string) => ProfileDoc | undefined> {
-  const owners = await accountsOf(db, uids)
-  const docs = owners.size ? await shownDocuments(db, ['profile'], [...new Set(owners.values())], false) : new Map()
+// what a uid's account shows of itself: its public profile document and whether it is an angel's
+export interface Shown {
+  doc: ProfileDoc | undefined
+  angel: boolean
+}
+
+// public profile documents of the accounts linked to these uids, with each account's angel flag, by uid
+export async function profilesOf(db: D1Database, uids: string[]): Promise<(uid: string) => Shown | undefined> {
+  const owners = await ownersOf(db, uids)
+  const accounts = [...new Set([...owners.values()].map((owner) => owner.accountId))]
+  const docs = accounts.length ? await shownDocuments(db, ['profile'], accounts, false) : new Map()
   return (uid) => {
     const owner = owners.get(uid)
-    return owner ? docs.get(`profile:${owner}`) as ProfileDoc | undefined : undefined
+    return owner ? { doc: docs.get(`profile:${owner.accountId}`) as ProfileDoc | undefined, angel: owner.angel } : undefined
+  }
+}
+
+// a profile's look on a row listed outside it: accent, approved images and framing, the angel's second accent and
+// flag. `always` gives any profile a look; otherwise only a tuned one (an accent, a banner, or an angel) has one
+export function rowLookOf(shown: Shown | undefined, always = false): RowLook | null {
+  const doc = shown?.doc
+  if (!shown || (!doc && !shown.angel) || (!always && !doc?.accent && !doc?.banner && !shown.angel)) return null
+  return {
+    displayName: doc?.displayName ?? null, accent: doc?.accent ?? null, avatar: doc?.avatar ?? null, banner: doc?.banner ?? null,
+    avatarFrame: doc?.avatarFrame ?? null, bannerFrame: doc?.bannerFrame ?? null,
+    ...(shown.angel ? { angel: true as const, accent2: doc?.accent2 ?? null } : {}),
   }
 }
 

@@ -12,16 +12,22 @@ export type ActorKind = 'uid' | 'account' | 'admin' | 'system'
 
 // subjects the log is kept against
 export type SubjectKind = 'build' | 'card' | 'player' | 'account' | 'report' | 'ruleset' | 'sanction' | 'media' | 'document' | 'score'
-  | 'seed'
+  | 'seed' | 'transfer'
 
 // every logged action as `subject.verb`
 export type AuditAction =
   | 'build.submit' | 'build.delete' | 'build.hide' | 'build.restore' | 'build.rescore' | 'build.edit'
+  | 'build.verify' | 'build.unverify'
+  | 'transfer.load'
   | 'build.hide_own' | 'build.show_own'
   | 'card.admin_submit' | 'card.reread' | 'card.uid_set' | 'card.block' | 'card.reject' | 'card.dead_letter' | 'card.retention_erase'
-  | 'player.hide_uid' | 'player.anonymous' | 'player.opt_out' | 'player.opt_in' | 'player.setup' | 'player.setup_end'
+  | 'player.hide_uid' | 'player.anonymous'
+  // written while setup uids existed (removed in 0018); kept for the entries that remain
+  | 'player.setup' | 'player.setup_end'
   | 'uid.claim' | 'uid.release' | 'uid.link' | 'uid.unlink'
-  | 'account.create' | 'account.sign_in' | 'account.login_add' | 'account.login_remove' | 'account.delete' | 'account.role'
+  | 'account.create' | 'account.sign_in' | 'account.login_add' | 'account.login_remove' | 'account.delete' | 'account.role_grant' | 'account.role_revoke'
+  // written before accounts held several roles (0017); kept for the entries that remain
+  | 'account.role' | 'account.angel'
   | 'report.create' | 'report.assign' | 'report.note' | 'report.resolved' | 'report.dismissed'
   | 'sanction.issue' | 'sanction.lift' | 'appeal.write' | 'appeal.decide'
   | 'document.write' | 'document.clear' | 'document.reviewed'

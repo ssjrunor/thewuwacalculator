@@ -7,13 +7,13 @@ export type ReadStage = 'catalog' | 'worker' | 'slots' | 'head' | 'match'
 
 export interface ReadProgress {
   stage: ReadStage
-  /** units finished in this stage */
+  // units finished in this stage
   done: number
-  /** units this stage will do */
+  // units this stage will do
   total: number
-  /** index into getCardReadAreas() for the region being sampled */
+  // index into getCardReadAreas() for the region being sampled
   area?: number
-  /** what is loading, when a stage has more than one kind of work */
+  // what is loading, when a stage has more than one kind of work
   note?: string
 }
 
@@ -26,13 +26,13 @@ export interface ReadOptions {
 
 export const READ_CANCELLED = 'read_cancelled'
 
-// share of a cold read spent in each stage, measured on the sample card
+// share of a read spent in each stage, measured on full-size cards; a resized one spends longer on its panels
 export const STAGE_SHARE: Record<ReadStage, number> = {
-  catalog: 0.06,
-  worker: 0.06,
-  slots: 0.6,
+  catalog: 0.04,
+  worker: 0.2,
+  slots: 0.45,
   head: 0.27,
-  match: 0.01,
+  match: 0.04,
 }
 
 const STAGE_ORDER: ReadStage[] = ['catalog', 'worker', 'slots', 'head', 'match']

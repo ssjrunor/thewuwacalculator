@@ -10,11 +10,12 @@ import { listResSds } from '@/data/catalog/resonatorSeedService'
 import { listWpnsByTy } from '@/data/catalog/weaponCatalogService'
 import {
   getEchoMgKeys,
+  getEchoNamFrmKey,
   getEchoMgMap,
   getSetNameMg,
   getSetNameTo,
 } from '@/engine/echoParser/imageMap'
-import { artAgrees, clearSet, pickByAgreement, pickEchoAndSet } from '@/engine/echoParser/echoPick'
+import { artAgrees, clearSet, pickByAgreement, pickEchoAndSet, type EchoPick } from '@/engine/echoParser/echoPick'
 import {
   ATTRIBUTE_REGION,
   BUILD_REGIONS,
@@ -40,6 +41,8 @@ import {
   SHORT_LABEL,
   SLOT_AREA_COUNT,
   SLOT_SAMPLE_COUNT,
+  SLOT_SPACING,
+  SUBSTAT_ROW_CENTERS,
   WEAPON_CARD_ICON,
   WEAPON_ICON,
   getEchoSlotRgns,
@@ -67,9 +70,12 @@ import {
   cmprEchoArt,
   rnkEchoFrom,
   rnkWeapons,
+  readEchoArt,
   loadImage,
 } from '@/engine/echoParser/imageMatching'
-import type { ImageRegion } from '@/engine/echoParser/imageMatching'
+import type { EchoArt, ImageRegion } from '@/engine/echoParser/imageMatching'
+import { loadPrints } from '@/engine/echoParser/cardPrints'
+import { readPanels, readSkillLevels, type CardLang, type PanelText, type SkillKind } from '@/engine/echoParser/cardText'
 import { costForMain } from '@/engine/echoParser/echoBuilder'
 import {
   JA_LABEL_CHARS,
@@ -77,6 +83,7 @@ import {
   namesMain,
   namesSubstat,
   readSubstat,
+  statLabel,
   ZH_HANT_LABEL_CHARS,
   zhHantLabelFit,
 } from '@/engine/echoParser/statReading'
@@ -119,7 +126,7 @@ const VALUE_PASSES = [
 ] as const
 
 // cache reference images across parses; the set glyphs total a few hundred kilobytes
-const echoCache: Record<string, CanvasRenderingContext2D> = {}
+const echoCache: Record<string, EchoArt> = {}
 const setCache: Record<string, Float32Array> = {}
 
 type OcrModel = 'eng' | 'chi_tra' | 'ell' | 'jpn'
@@ -177,11 +184,11 @@ const SCRIPT_LABEL = { zh: zhHantLabelFit, ja: jaLabelFit }
 interface SlotLane { worker: Tesseract.Worker; script: CardScript | null }
 
 // the workers echo panels are read on: the parse's own, plus on a warm reader one more pair per spare core (each
-// tesseract worker is its own thread), up to one per filled panel. a panel sets every parameter it reads with, so
-// any lane reads it as the first would
-async function slotLanes(first: SlotLane, filled: number): Promise<SlotLane[]> {
+// tesseract worker is its own thread), up to one per panel with text left to ocr. a panel sets every parameter it
+// reads with, so any lane reads it as the first would
+async function slotLanes(first: SlotLane, unread: number): Promise<SlotLane[]> {
   const cores = typeof navigator === 'undefined' ? 1 : navigator.hardwareConcurrency || 1
-  const count = warm ? Math.min(SLOT_LANES_MAX, filled, Math.max(1, cores - 1)) : 1
+  const count = warm ? Math.min(SLOT_LANES_MAX, unread, Math.max(1, cores - 1)) : 1
   const more = await Promise.all(Array.from({ length: Math.max(0, count - 1) }, async (_, index) => {
     const lane = index + 1
     const lang = first.script?.lang
@@ -197,13 +204,12 @@ async function slotLanes(first: SlotLane, filled: number): Promise<SlotLane[]> {
   return [first, ...more]
 }
 
-function clrCnvsCch(cache: Record<string, CanvasRenderingContext2D>): void {
-  for (const [key, context] of Object.entries(cache)) {
-    context.canvas.width = 0
-    context.canvas.height = 0
-    delete cache[key]
-  }
+function clearArt(cache: Record<string, EchoArt>): void {
+  for (const key of Object.keys(cache)) delete cache[key]
 }
+
+// the reader uses recognized text alone; tesseract.js also builds a word tree, hocr and tsv of every read by default
+const TEXT_ONLY = { text: true, blocks: false, hocr: false, tsv: false } as const
 
 // otsu's threshold: the grey level that best splits a crop into ink and ground
 function otsuThreshold(gray: Uint8ClampedArray): number {
@@ -240,7 +246,7 @@ function ocrAssetPaths(): Pick<Tesseract.WorkerOptions, 'workerPath' | 'corePath
 
 // the head lines (resonator, weapon, uid) print letters, digits and a little punctuation
 const HEAD_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.'_-:/ "
-// player names also carry decorations, so "~" is allowed (without it, "~Marmalade~" reads as "Marmalade-")
+// player names also contain decorations, so "~" is allowed (without it, "~Marmalade~" reads as "Marmalade-")
 const PLAYER_NAME_CHARS = `${HEAD_CHARS}~`
 
 type TextCleanup = 'contrast' | 'threshold' | 'plain' | 'gold' | 'invert' | 'invertBinary'
@@ -367,7 +373,7 @@ async function extractText(
 
   const {
     data: { text },
-  } = await worker.recognize(image.toDataURL())
+  } = await worker.recognize(image.toDataURL(), {}, TEXT_ONLY)
 
   return text.trim()
 }
@@ -477,6 +483,16 @@ async function openCardScript(canvas: HTMLCanvasElement, worker: Tesseract.Worke
     return openScript(canvas, 'ja', NAME_LABEL, JA_NAME_LABEL)
   }
   return openScript(canvas, 'zh', BUILD_REGIONS.uid, ZH_HANT_UID_LABEL)
+}
+
+// the label worker for a card whose language its stat names already gave
+async function labelScript(lang: CardScript['lang']): Promise<CardScript> {
+  const worker = await takeWorker(SCRIPT_MODEL[lang])
+  await worker.setParameters({
+    tessedit_pageseg_mode: '7' as Tesseract.PSM,
+    tessedit_char_whitelist: SCRIPT_LABEL_CHARS[lang],
+  })
+  return { lang, worker }
 }
 
 async function openScript(canvas: HTMLCanvasElement, lang: CardScript['lang'], region: ImageRegion,
@@ -595,7 +611,7 @@ async function readUidOverArt(canvas: HTMLCanvasElement, worker: Tesseract.Worke
     framedContext.fillRect(0, 0, framed.width, framed.height)
     framedContext.imageSmoothingQuality = 'high'
     framedContext.drawImage(mask, margin, margin, width * scale, art.height * scale)
-    const { data: { text } } = await worker.recognize(framed.toDataURL())
+    const { data: { text } } = await worker.recognize(framed.toDataURL(), {}, TEXT_ONLY)
     return text.replace(/\s+/g, '')
   }
 
@@ -878,6 +894,7 @@ async function extractBuildMetadata(
     worker: Tesseract.Worker,
     options: ReadOptions = {},
     script: CardScript | null = null,
+    printedSkills: PrintedText['skills'] = null,
 ): Promise<ParsedBuildMetadata> {
   const { onProgress, signal } = options
   let done = 0
@@ -1001,7 +1018,7 @@ async function extractBuildMetadata(
   for (const [key, region] of Object.entries(BUILD_REGIONS.skillLevels)) {
     const skill = key as keyof RawCoreSkillLevels
     readHead(HEAD_AREA[skill])
-    skillLevelText[skill] = await safeExtractText(canvas, worker, region)
+    skillLevelText[skill] = printedSkills?.[skill] ?? await safeExtractText(canvas, worker, region)
     thrwIfAbrtd(signal)
   }
 
@@ -1214,6 +1231,32 @@ function slotHasEcho(canvas: HTMLCanvasElement, region: ImageRegion): boolean {
   return ink >= FILLED_PANEL_MIN_INK
 }
 
+interface PrintedText {
+  lang: CardLang | null
+  panels: PanelText[] | null
+  skills: Record<SkillKind, string | null> | null
+}
+
+// the costs, stat names, rolls and skill levels that match a stored print, and the language the names are in. the
+// rest is left to ocr, and all of it when the prints fail to load
+async function readPrintedText(canvas: HTMLCanvasElement, filled: boolean[]): Promise<PrintedText> {
+  try {
+    const prints = await loadPrints()
+    const rgba = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, CARD_WIDTH, CARD_HEIGHT).data
+    const data = new Uint8Array(CARD_WIDTH * CARD_HEIGHT)
+    for (let i = 0; i < data.length; i += 1) {
+      data[i] = Math.round(0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2])
+    }
+    const card = { width: CARD_WIDTH, height: CARD_HEIGHT, data }
+    return {
+      ...readPanels(card, filled, prints, { pitch: SLOT_SPACING, rowCenters: SUBSTAT_ROW_CENTERS }),
+      skills: readSkillLevels(card, prints),
+    }
+  } catch {
+    return { lang: null, panels: null, skills: null }
+  }
+}
+
 // parse the complete build card and leave application decisions to callers
 export async function prsBldFromMg(
     file: File,
@@ -1255,6 +1298,7 @@ export async function prsBldFromMg(
     const echoImages = getEchoMgMap()
     const setImages = getSetNameMg()
     const echoCatalog = listEchoes()
+    const echoCosts = new Map(echoCatalog.map((echo) => [echo.name, echo.cost]))
     const coords = getEchoSlotRgns()
 
     // progress callbacks check for cancellation during catalog loading
@@ -1269,18 +1313,12 @@ export async function prsBldFromMg(
     const slotSets = coords.map((slot, index) => (
       filled[index] ? rnkSets(canvas, slot.set, setCache) : []
     ))
-    const catalogTotal = setCount + Object.keys(echoImages).length
 
-    // load all echo images before combining art and set scores
-    await prldEchoMgs(echoImages, echoCache, (done) => {
-      onProgress?.({
-        stage: 'catalog',
-        done: setCount + done,
-        total: catalogTotal,
-        note: 'Loading the echo art',
-      })
+    // load the reference art a panel compares with, and measure it once
+    const loadArt = async (keys: string[]): Promise<void> => {
+      await prldEchoMgs(Object.fromEntries(keys.map((key) => [key, echoImages[key]])), echoCache)
       thrwIfAbrtd(signal)
-    })
+    }
 
     // the reader fetches its own wasm and language data on a first run
     let booting = true
@@ -1306,7 +1344,19 @@ export async function prsBldFromMg(
       tessedit_char_whitelist: whitelist,
       tessedit_pageseg_mode: '7' as Tesseract.PSM,
     })
-    const script = await openCardScript(canvas, worker)
+    const printed = await readPrintedText(canvas, filled)
+    const script = printed.lang === null
+      ? await openCardScript(canvas, worker)
+      : printed.lang === 'en' ? null : await labelScript(printed.lang)
+    // a row with no ink in its value is not printed (an unleveled echo), and is not read
+    const blankRows = coords.map((slot, index) => slot.substatValues.map((region) => filled[index] && !hasInk(canvas, region)))
+    // whether a panel needs no ocr: every print matched, and each roll is one its stat can have
+    const settledPanel = (index: number): boolean => {
+      const text = printed.panels?.[index]
+      return !filled[index] || (!!text?.cost && !!text.main && text.labels.every((label, row) => (
+        blankRows[index][row] || (!!label && readSubstat(statLabel(label), text.values[row] ?? '')?.fix === 'exact')
+      )))
+    }
     thrwIfAbrtd(signal)
 
     try {
@@ -1333,31 +1383,37 @@ export async function prsBldFromMg(
           return { cost: '', mainStatLbl: '', substats: [], substatValues: [], echoName: null, setName: null }
         }
 
+        const text = printed.panels?.[index]
+
         // the cost is one small digit, which the reader only sees scaled up and read alone
-        await worker.setParameters({
-          tessedit_char_whitelist: '0123456789',
-          tessedit_pageseg_mode: '10' as Tesseract.PSM,
-        })
-
         readSlot(index, 0)
-        let cost = (await extractText(canvas, worker, slot.cost, 4)).replace(/[^0-9]/g, '')
-
-        // the main stat is one short line; at card size a lone "DEF" can read as noise
-        await worker.setParameters({
-          tessedit_char_whitelist: whitelist,
-          tessedit_pageseg_mode: '7' as Tesseract.PSM,
-        })
+        let cost = text?.cost ?? ''
+        if (!cost) {
+          await worker.setParameters({
+            tessedit_char_whitelist: '0123456789',
+            tessedit_pageseg_mode: '10' as Tesseract.PSM,
+          })
+          cost = (await extractText(canvas, worker, slot.cost, 4)).replace(/[^0-9]/g, '')
+        }
 
         readSlot(index, 1)
-        let mainStatLbl = script
-          ? await readScriptLabel(script, canvas, slot.mainStatLabel)
-          : await extractText(canvas, worker, slot.mainStatLabel, 2)
-        // retry an unnamed label on plain grayscale, then threshold, as the substat labels do
-        for (const cleanup of ['plain', 'threshold'] as const) {
-          if (script || namesMain(mainStatLbl)) break
-          const retry = await extractText(canvas, worker, slot.mainStatLabel, 2, cleanup)
-          if (namesMain(retry)) mainStatLbl = retry
-          thrwIfAbrtd(signal)
+        let mainStatLbl = text?.main ? statLabel(text.main) : ''
+        if (!mainStatLbl) {
+          // the main stat is one short line; at card size a lone "DEF" can read as noise
+          await worker.setParameters({
+            tessedit_char_whitelist: whitelist,
+            tessedit_pageseg_mode: '7' as Tesseract.PSM,
+          })
+          mainStatLbl = script
+            ? await readScriptLabel(script, canvas, slot.mainStatLabel)
+            : await extractText(canvas, worker, slot.mainStatLabel, 2)
+          // retry an unnamed label on plain grayscale, then threshold, as the substat labels do
+          for (const cleanup of ['plain', 'threshold'] as const) {
+            if (script || namesMain(mainStatLbl)) break
+            const retry = await extractText(canvas, worker, slot.mainStatLabel, 2, cleanup)
+            if (namesMain(retry)) mainStatLbl = retry
+            thrwIfAbrtd(signal)
+          }
         }
 
         // a label that still names nothing uses the printed value, kept only when two scales read the same number,
@@ -1380,22 +1436,27 @@ export async function prsBldFromMg(
         // infer an unreadable cost from the main stat, then from the matched echo
         if (!['1', '3', '4'].includes(cost)) cost = String(costForMain(mainStatLbl) ?? '')
 
-        // substat labels wrap onto a second line, so they are read as a block
-        await worker.setParameters({
-          tessedit_char_whitelist: whitelist,
-          tessedit_pageseg_mode: '6' as Tesseract.PSM,
+        const blank = blankRows[index]
+        const substats: string[] = slot.substats.map((_, row) => {
+          const label = text?.labels[row]
+          return label && !blank[row] ? statLabel(label) : ''
         })
-
-        // a chinese or japanese row with no ink in its value is not printed (an unleveled echo), and is not read
-        const blank = slot.substatValues.map((region) => script !== null && !hasInk(canvas, region))
-        const substats: string[] = []
-        for (const [subIndex, sub] of slot.substats.entries()) {
-          readSlot(index, 2 + subIndex)
+        const unread = substats.flatMap((label, row) => (label || blank[row] ? [] : [row]))
+        if (unread.length > 0) {
+          // substat labels wrap onto a second line, so they are read as a block
+          await worker.setParameters({
+            tessedit_char_whitelist: whitelist,
+            tessedit_pageseg_mode: '6' as Tesseract.PSM,
+          })
+        }
+        for (const row of slot.substats.keys()) {
+          readSlot(index, 2 + row)
+          if (!unread.includes(row)) continue
           if (script) {
-            substats.push(blank[subIndex] ? '' : await readScriptLabel(script, canvas, sub, true))
+            substats[row] = await readScriptLabel(script, canvas, slot.substats[row], true)
           } else {
-            const raw = await extractText(canvas, worker, sub, 3)
-            substats.push(raw.replace(/\n/g, ' ').replace(/[^\w.%+ ]/g, '').trim())
+            const raw = await extractText(canvas, worker, slot.substats[row], 3)
+            substats[row] = raw.replace(/\n/g, ' ').replace(/[^\w.%+ ]/g, '').trim()
           }
           thrwIfAbrtd(signal)
         }
@@ -1403,22 +1464,26 @@ export async function prsBldFromMg(
         // retry unresolved labels on plain grayscale without replacing valid labels; the chinese reader runs its own
         // retries
         for (const cleanup of script ? [] : ['plain', 'threshold'] as const) {
-          const unnamed = substats.flatMap((label, row) => (namesSubstat(label) ? [] : [row]))
-          for (const row of unnamed) {
+          for (const row of unread) {
+            if (namesSubstat(substats[row])) continue
             const raw = await extractText(canvas, worker, slot.substats[row], 3, cleanup)
             const label = raw.replace(/\n/g, ' ').replace(/[^\w.%+ ]/g, '').trim()
             if (namesSubstat(label)) substats[row] = label
             thrwIfAbrtd(signal)
           }
         }
-        for (const [row, label] of substats.entries()) {
+        for (const row of unread) {
+          const label = substats[row]
           if (!script && !namesSubstat(label)) substats[row] = readShortLabel(canvas, slot.substats[row]) ?? label
         }
 
         // a blurred number read with letters allowed comes back as a word ("pURLL"),
-        // so the numbers are read on their own
-        const substatValues: string[] = slot.substatValues.map(() => '')
+        // so the numbers are read on their own. a printed roll its stat can't have is read again like an unread one
         const settled = (row: number, value: string) => readSubstat(substats[row], value)
+        const substatValues: string[] = slot.substatValues.map((_, row) => {
+          const value = text?.values[row] ?? ''
+          return !blank[row] && settled(row, value)?.fix === 'exact' ? value : ''
+        })
         for (const pass of VALUE_PASSES) {
           const pending = substatValues.flatMap((value, row) => (
             blank[row] || settled(row, value)?.fix === 'exact' ? [] : [row]
@@ -1431,14 +1496,14 @@ export async function prsBldFromMg(
           for (const row of pending) {
             // a chinese card's larger digits read their "%" as "9%" on the contrast cleanup ("7.99%"); dark on light
             // reads them
-            const text = (await extractText(canvas, worker, slot.substatValues[row], pass.scale, script ? 'invert' : 'contrast'))
+            const read = (await extractText(canvas, worker, slot.substatValues[row], pass.scale, script ? 'invert' : 'contrast'))
                 .replace(/\s+/g, '')
             // replace a value with an exact read or when the previous value is invalid
-            const fresh = settled(row, text)
+            const fresh = settled(row, read)
             if (fresh && (fresh.fix === 'exact' || !settled(row, substatValues[row]))) {
-              substatValues[row] = text
+              substatValues[row] = read
             } else if (!/\d/.test(substatValues[row])) {
-              substatValues[row] = text
+              substatValues[row] = read
             }
             thrwIfAbrtd(signal)
           }
@@ -1447,32 +1512,40 @@ export async function prsBldFromMg(
         // score each echo with a compatible sonata set at the read cost
         readSlot(index, 7)
         readSlot(index, 8)
-        const ranked = pickEchoAndSet(
-          rnkEchoFrom(canvas, slot.echoImage, Object.keys(echoImages), echoCache),
-          slotSets[index],
-          echoCatalog,
-          getSetNameTo(),
-          cost ? Number(cost) : null,
-        )
-        // an echo the catalog lacks still ranks a nearest neighbour, so the winner has to
-        // agree with the art on its own; an unidentified slot is a gap the user sees
+        const art = readEchoArt(canvas, slot.echoImage)
         const agreement = (name: string) => getEchoMgKeys(name)
             .filter((key) => echoCache[key])
-            .map((key) => cmprEchoArt(canvas, slot.echoImage, echoCache[key]))
+            .map((key) => cmprEchoArt(art, echoCache[key]))
         const glyphSet = clearSet(slotSets[index])
         const glyphSetId = glyphSet ? getSetNameTo()[glyphSet] : undefined
-        // the ranking caps how much a wrong set costs, so strong art for an echo that cannot
-        // wear the glyph's clear set (a held-out fleurdelys reads as leviathan) still wins it
-        let pick = ranked && artAgrees(agreement(ranked.echoName)) && (!glyphSet || ranked.setName === glyphSet)
-          ? ranked
-          : null
-        if (!pick && glyphSet && glyphSetId !== undefined) {
-          pick = pickByAgreement(
-            echoCatalog
-                .filter((echo) => echo.sets.includes(glyphSetId) && (!cost || echo.cost === Number(cost)))
-                .map((echo) => ({ echo, forms: agreement(echo.name) })),
-            glyphSet,
+        const wearsGlyph = glyphSetId === undefined
+          ? []
+          : echoCatalog.filter((echo) => echo.sets.includes(glyphSetId) && (!cost || echo.cost === Number(cost)))
+        // under a clear glyph only its own set's echoes can be picked, and one that alone agrees with the art is what
+        // the ranking below picks too, so most panels load and compare a dozen references instead of the catalog
+        let pick: EchoPick | null = null
+        if (glyphSet && wearsGlyph.length > 0) {
+          await loadArt(wearsGlyph.flatMap((echo) => getEchoMgKeys(echo.name)))
+          pick = pickByAgreement(wearsGlyph.map((echo) => ({ echo, forms: agreement(echo.name) })), glyphSet)
+        }
+        if (!pick) {
+          // pickEchoAndSet drops every echo of another cost, so only the panel's own cost is compared
+          const keys = Object.keys(echoImages).filter((key) => (
+            !cost || echoCosts.get(getEchoNamFrmKey(key) ?? '') === Number(cost)
+          ))
+          await loadArt(keys)
+          const ranked = pickEchoAndSet(
+            rnkEchoFrom(art, keys, echoCache),
+            slotSets[index],
+            echoCatalog,
+            getSetNameTo(),
+            cost ? Number(cost) : null,
           )
+          // an echo the catalog lacks still ranks a nearest neighbour, so the winner has to agree with the art on its
+          // own; an unidentified slot is a gap the user sees. the ranking caps how much a wrong set costs, so strong
+          // art for an echo that cannot wear the glyph's clear set (a held-out fleurdelys reads as leviathan) wins it
+          // and is refused here
+          if (ranked && artAgrees(agreement(ranked.echoName)) && (!glyphSet || ranked.setName === glyphSet)) pick = ranked
         }
         const echoName = pick?.echoName ?? null
         const setName = pick?.setName ?? null
@@ -1490,7 +1563,7 @@ export async function prsBldFromMg(
       }
 
       // panels go to whichever lane is free; each result is stored at its panel's index
-      const lanes = await slotLanes({ worker, script }, filled.filter(Boolean).length)
+      const lanes = await slotLanes({ worker, script }, coords.filter((_, index) => !settledPanel(index)).length)
       const results: RawPrsdEcho[] = new Array(coords.length)
       let next = 0
       await Promise.all(lanes.map(async (lane) => {
@@ -1501,7 +1574,7 @@ export async function prsBldFromMg(
         }
       }))
 
-      const metadata = await extractBuildMetadata(canvas, worker, options, script)
+      const metadata = await extractBuildMetadata(canvas, worker, options, script, printed.skills)
       const frameScore = await scoreFrame(canvas).catch(() => Infinity)
       const labels = results.flatMap((echo) => echo.substats)
       const unnamed = labels.filter((label) => !namesSubstat(label)).length
@@ -1526,7 +1599,7 @@ export async function prsBldFromMg(
     } finally {
       await giveBack(worker)
       await giveBack(script?.worker)
-      if (!warm) clrCnvsCch(echoCache)
+      if (!warm) clearArt(echoCache)
       canvas.width = 0
       canvas.height = 0
     }

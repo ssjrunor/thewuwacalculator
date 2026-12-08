@@ -40,11 +40,11 @@ const preset = (row: PresetRow, viewer: string | null, style: CardStyle = JSON.p
 
 function cleanName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : ''
-  if (!name || name.length > 40) throw new HttpError('bad_request', 'a name is 1 to 40 characters')
+  if (!name || name.length > 40) throw new HttpError('bad_request', 'names are 1 to 40 characters')
   return name
 }
 
-/** parses a style with the card schema and drops hidden parts, which presets do not store. */
+// parses a style with the card schema and drops hidden parts, which presets do not store
 async function cleanStyle(db: D1Database, accountId: string, value: unknown): Promise<CardStyle> {
   const result = DOCUMENTS.card.schema.safeParse({ style: value, hidden: {} })
   if (!result.success) throw new HttpError('bad_request', z.prettifyError(result.error))
@@ -61,7 +61,7 @@ async function ownPreset(context: RouteContext, accountId: string): Promise<Pres
 const writeAudit = (db: D1Database, accountId: string, action: 'preset.write' | 'preset.delete', presetId: string, now: number) =>
   auditStatement(db, { actorKind: 'account', actorId: accountId, action, subjectKind: 'account', subjectId: accountId, data: { presetId } }, now)
 
-/** GET /presets. */
+// GET /presets
 export async function listPresets(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context)
   const { results } = await context.env.LB.prepare('SELECT * FROM card_presets WHERE account_id = ? ORDER BY updated_at DESC')
@@ -70,7 +70,7 @@ export async function listPresets(context: RouteContext): Promise<Response> {
   return json(body)
 }
 
-/** GET /presets/:id: an own or shared preset. */
+// GET /presets/:id: an own or shared preset
 export async function getSharedPreset(context: RouteContext): Promise<Response> {
   const viewer = (await optionalSession(context))?.accountId ?? null
   const db = context.env.LB
@@ -82,13 +82,13 @@ export async function getSharedPreset(context: RouteContext): Promise<Response> 
   return json(preset(row, viewer, shown.style))
 }
 
-/** POST /presets { name, style, shared? }. */
+// POST /presets { name, style, shared? }
 export async function createPreset(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context)
   const db = context.env.LB
   await assertNotMuted(db, session, context.now)
   const count = (await db.prepare('SELECT COUNT(*) AS n FROM card_presets WHERE account_id = ?').bind(session.accountId).first<{ n: number }>())?.n ?? 0
-  if (count >= PRESET_CAP) throw new HttpError('rate_limited', `you can keep ${PRESET_CAP} presets`)
+  if (count >= PRESET_CAP) throw new HttpError('rate_limited', `your presets are full (${PRESET_CAP})`)
   const request = await readJsonBody<Partial<CardPresetRequest>>(context.request)
   const name = cleanName(request.name)
   const style = await cleanStyle(db, session.accountId, request.style)
@@ -99,7 +99,7 @@ export async function createPreset(context: RouteContext): Promise<Response> {
   return json(preset((await getPreset(db, id))!, session.accountId), { status: 201 })
 }
 
-/** PATCH /presets/:id { name?, style?, shared? }. */
+// PATCH /presets/:id { name?, style?, shared? }
 export async function updatePreset(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context)
   const db = context.env.LB
@@ -114,7 +114,7 @@ export async function updatePreset(context: RouteContext): Promise<Response> {
   return json(preset((await getPreset(db, row.id))!, session.accountId))
 }
 
-/** DELETE /presets/:id. */
+// DELETE /presets/:id
 export async function deletePreset(context: RouteContext): Promise<Response> {
   const session = await requireAccount(context)
   const db = context.env.LB

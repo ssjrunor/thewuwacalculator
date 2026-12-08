@@ -14,7 +14,7 @@ import {
   type KeyboardEvent as RctKybrVnt,
   type PointerEvent as RctPntrVnt,
 } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import {
   docTopics,
@@ -87,7 +87,7 @@ function AnchorScale() {
   const damage = lerp(domainMin, domainMax, t)
   const percent = scorePct(damage, baseline, reference, maximum)
   const grade = gradeFor(percent)
-  // keep raw damage-to-maximum percentage separate from the piecewise score scale.
+  // keep raw damage-to-maximum percentage separate from the piecewise score scale
   const flatPct = (damage / maximum) * 100
 
   const setFromClientX = useCallback((clientX: number) => {
@@ -388,7 +388,7 @@ const SUGGESTION_SPACE = {
   },
 } as const
 
-// the unfiltered inventory gpu estimate bounds the shared search-space scale.
+// the unfiltered inventory gpu estimate bounds the shared search-space scale
 const SPACE_MAX = SPACE_DATA.inventory.off.gpu
 const SUGGEST_SPACE_MAX = SUGGESTION_SPACE.rotation.mainStats.evalCalls
 
@@ -655,7 +655,7 @@ function MicroGauge({ instrument }: { instrument: DocTopic['instrument'] }) {
     )
   }
   if (instrument === 'searchSpace') {
-    // encode successive order-of-magnitude reductions as a fixed staircase.
+    // encode successive order-of-magnitude reductions as a fixed staircase
     const widths = [56, 34, 20, 12]
     return (
       <svg className="docs-micro" viewBox="0 0 60 22" aria-hidden="true">
@@ -891,16 +891,26 @@ function useActiveSection(topicId: string): string | null {
 
 export function DocsPage() {
   const location = useLocation()
+  const navigate = useNavigate()
+  const { topic: pathTopic } = useParams()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const pendingScroll = useRef<string | null>(null)
 
+  // each topic has its own address (/docs/build-evaluation); ?topic= and #topic still open one
   const requested = useMemo(() => {
     const params = new URLSearchParams(location.search)
-    return params.get('topic') ?? location.hash?.replace('#', '') ?? null
-  }, [location.search, location.hash])
+    return pathTopic ?? params.get('topic') ?? location.hash?.replace('#', '') ?? null
+  }, [pathTopic, location.search, location.hash])
 
-  const initial = resDocTopic(docTopics, requested)?.id ?? docTopics[0].id
+  const resolved = resDocTopic(docTopics, requested)?.id ?? null
+  const initial = resolved ?? docTopics[0].id
   const [activeId, setActiveId] = useState(initial)
+  const [seenRequest, setSeenRequest] = useState(resolved)
+  // a link to another topic while this page is open reseeds the topic during render
+  if (resolved !== seenRequest) {
+    setSeenRequest(resolved)
+    if (resolved) setActiveId(resolved)
+  }
   const activeIdx = Math.max(0, docTopics.findIndex((t) => t.id === activeId))
   const topic = docTopics[activeIdx]
 
@@ -935,15 +945,17 @@ export function DocsPage() {
   const selectTopic = useCallback((id: string) => {
     if (id === activeId) { scrollTopSmooth(); return }
     setActiveId(id)
+    setSeenRequest(id)
+    navigate(`/docs/${id}`, { replace: true })
     scrollTopSmooth()
-  }, [activeId, scrollTopSmooth])
+  }, [activeId, navigate, scrollTopSmooth])
 
   const cycle = useCallback((dir: -1 | 1) => {
     const next = docTopics[Math.min(docTopics.length - 1, Math.max(0, activeIdx + dir))]
     if (next) selectTopic(next.id)
   }, [activeIdx, selectTopic])
 
-  // resolve cross-topic anchors after the destination topic has rendered.
+  // resolve cross-topic anchors after the destination topic has rendered
   useEffect(() => {
     if (!pendingScroll.current) return
     const id = pendingScroll.current
@@ -965,19 +977,21 @@ export function DocsPage() {
     if (hit.sectionId) pendingScroll.current = secAnchorId(hit.sectionId)
     if (hit.topicId !== activeId) {
       setActiveId(hit.topicId)
+      setSeenRequest(hit.topicId)
+      navigate(`/docs/${hit.topicId}`, { replace: true })
     } else if (hit.sectionId) {
       jumpTo(secAnchorId(hit.sectionId))
     } else {
       scrollTopSmooth()
     }
-  }, [activeId, jumpTo, scrollTopSmooth])
+  }, [activeId, jumpTo, navigate, scrollTopSmooth])
 
   const onRackKey = useCallback((event: RctKybrVnt<HTMLDivElement>) => {
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); cycle(1) }
     else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); cycle(-1) }
   }, [cycle])
 
-  // register the shared slash shortcut for documentation search.
+  // register the shared slash shortcut for documentation search
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return

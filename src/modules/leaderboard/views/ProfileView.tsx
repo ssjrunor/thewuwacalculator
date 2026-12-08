@@ -1,22 +1,22 @@
 /*
   Author: Runor Ewhro
-  description: a player's profile and every build they submitted; the own profile adds the saved, looks and account
+  description: a player's profile and every build they submitted; the own profile adds the saved and account
                tabs.
 */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, Copy, Ellipsis, ExternalLink, Link2, PenLine, Pin, Search } from 'lucide-react'
+import { Ban, Copy, Ellipsis, ExternalLink, Link2, LogIn, Palette, PenLine, Pin, Search } from 'lucide-react'
 import type { MeResponse, PlayerProfileResponse, PlayerSocialResponse } from '@/domain/leaderboard/api'
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 import { queryClient } from '@/shared/lib/queryClient'
 import { AnchoredAppPopup, useAppPopup, useAppPopupDismiss } from '@/shared/ui/AppPopup'
 import { lbApi } from '../api/client'
 import { invalidate, lbKeys, lbq } from '../api/queries'
-import { canWrite, notify, openSignIn, openSubmit } from '../chrome/chrome'
+import { canWrite, openSubmit } from '../chrome/chrome'
 import { troubleOf } from '../model/standing'
-import { isSection } from '../components/account/AccountTab'
+import { isGuestSection, isSection } from '../components/account/AccountTab'
 import { errorText } from '../model/cardTrack'
 import { resName, wpnOf } from '../model/format'
 import { pinOf, playerPath, standingOf, type Who } from '../model/players'
@@ -25,25 +25,44 @@ import { CopyIb, Ib } from '../components/IconButtons'
 import { Rule } from './ActivityView'
 import { BuildHead, BuildRow, Region } from '../components/build/BuildRow'
 import { useScope } from '../state/ctx'
+import { openLooks } from '../state/looks'
 import { fmtUid, fromPlayer, reduced, scroller, type Row } from '../model/listed'
 import { ProfileHeader } from '../components/profile/ProfileHeader'
 import { seeRows } from '../model/seen'
-import { toggler, useOpen } from '../state/useOpen'
+import { useOpen } from '../state/useOpen'
 import { SavedView } from './SavedView'
+import { useLocalSaves } from '../model/saves'
+import { said } from '../chrome/toasts'
+import { applyDraft, beginDraft, editDraft, endDraft, MAX, pickImage, useDraftState } from '../state/profileDraft'
 
 const ProfileEditor = lazy(async () => ({ default: (await import('../components/profile/ProfileEditor')).ProfileEditor }))
 const AccountTab = lazy(async () => ({ default: (await import('../components/account/AccountTab')).AccountTab }))
-const LooksTab = lazy(async () => ({ default: (await import('../components/account/LooksTab')).LooksTab }))
-type Tab = 'builds' | 'saved' | 'looks' | 'account'
-const TABS: Tab[] = ['builds', 'saved', 'looks', 'account']
+const GuestAccount = lazy(async () => ({ default: (await import('../components/account/AccountTab')).GuestAccount }))
+type Tab = 'builds' | 'saved' | 'account'
+const TABS: Tab[] = ['builds', 'saved', 'account']
 const ME = `${APP_ROUTES.leaderboard}/me`
-const roomWait = <div className="empty">opening... :P</div>
+// the Account tab opened on one section
+const accountAt = (section: 'signin' | 'uids') => `${ME}/account?s=${section}`
+// every row is this player's, so the list names the resonator and not the player
+const OWN_LIST = { res: true, self: true }
+const roomWait = <div className="empty">loading...</div>
 
-// the own profile's tab, from the address: /me, /me/saved, /me/looks, /me/account
+// the own profile's tab, from the address: /me, /me/saved, /me/account
 function useTab(own: boolean): [Tab, (tab: Tab) => void] {
   const location = useLocation()
   const navigate = useNavigate()
+  const { me, session } = useScope()
   const word = own ? location.pathname.slice(ME.length).split('/').filter(Boolean)[0] ?? 'builds' : 'builds'
+  // /me/looks?res= opens the card look editor over the builds
+  const looks = own && word === 'looks' && session !== 'unknown'
+  const account = Boolean(me?.account)
+  useEffect(() => {
+    if (!looks) return
+    const res = new URLSearchParams(location.search).get('res')
+    if (!account) { navigate(accountAt('signin'), { replace: true }); return }
+    navigate(ME, { replace: true })
+    openLooks(res)
+  }, [looks, account, location.search, navigate])
   const [local, setLocal] = useState<Tab>('builds')
   const tab = own ? TABS.includes(word as Tab) ? word as Tab : 'builds' : local
   const set = (next: Tab) => {
@@ -55,7 +74,7 @@ function useTab(own: boolean): [Tab, (tab: Tab) => void] {
 
 // another player's More menu: block them, or lift the block
 function More({ refKey, social }: { refKey: string; social: PlayerSocialResponse | null | undefined }) {
-  const { me, toast } = useScope()
+  const { me, toast, go } = useScope()
   const menu = useAppPopup()
   const trigger = useRef<HTMLButtonElement>(null)
   const popup = useRef<HTMLDivElement>(null)
@@ -63,12 +82,12 @@ function More({ refKey, social }: { refKey: string; social: PlayerSocialResponse
   const blocked = Boolean(social?.blocked)
   const block = () => {
     menu.hide()
-    if (!me?.account) { openSignIn(); return }
+    if (!me?.account) { go(accountAt('signin')); return }
     ;(blocked ? lbApi.unblock(refKey) : lbApi.block(refKey)).then((r) => {
       queryClient.setQueryData(lbKeys.blocks(), r)
       queryClient.setQueryData<PlayerSocialResponse>(lbKeys.playerSocial(refKey), (s) => s ? { ...s, blocked: !blocked } : s)
       void invalidate(lbKeys.notifications())
-      toast(blocked ? 'unblocked.' : "blocked. their inbox items won't show for you. unblock from Account > Blocked.")
+      toast(blocked ? said.unblocked : said.blocked)
     }, (e: unknown) => toast(errorText(e), true))
   }
   return (
@@ -85,27 +104,47 @@ function More({ refKey, social }: { refKey: string; social: PlayerSocialResponse
 
 // sortable column heads as on a board; # is the build's standing on its own board, Resonator sorts by name
 type Sort = 'rank' | 'res' | 'cv' | 'er' | 'dmg' | 'score'
-// unranked builds sort after the ranked ones on standing, and after the scored ones on score
+// unranked builds sort after the ranked ones on standing, and after the scored ones on score, where unverified builds
+// follow the verified ones
+const UNVERIFIED_BELOW = 1e6
 const SORT_BY: Record<Exclude<Sort, 'res'>, (x: Row) => number> = {
   rank: (x) => x.rank == null ? -Infinity : -x.rank / Math.max(1, x.total), cv: (x) => x.stats?.critValue ?? -1,
-  er: (x) => x.stats?.energyRegen ?? -1, dmg: (x) => x.dpr ?? -1, score: (x) => x.score ?? -1,
+  er: (x) => x.stats?.energyRegen ?? -1, dmg: (x) => x.dpr ?? -1,
+  score: (x) => x.score == null ? -Infinity : x.verified === false ? x.score - UNVERIFIED_BELOW : x.score,
 }
 
-// signed out: sign in (an account, or a fresh card), or submit a card without one
-function Gate() {
+// signed out: the profile as anyone's, with what needs an account saying so; saves are stored in this browser
+function Guest() {
+  const [tab, setTab] = useTab(true)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const saves = useLocalSaves()
+  const pins = usePins()
+  const section = new URLSearchParams(location.search).get('s')
+  const toAccount = (to: 'signin' | 'uids') => navigate(accountAt(to), { replace: true })
+  const tabButton = (t: Tab, label: string, count?: number) => (
+    <button role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label}{count ? <small>{count}</small> : null}</button>
+  )
   return (
     <main className="lpage pf">
-      <section className="k-band gate">
-        <Rule word="Your profile" />
-        <h1 className="pg-h1">Sign in to see your profile</h1>
-        <p className="gate-lead">sign in with Discord or Google for pins, saves and an inbox! to manage your builds and privacy, change your build in game,
-          generate a new card and claim its UID within 15 minutes :P</p>
-        <div className="gate-acts">
-          <button type="button" className="act go" onClick={openSignIn}>Sign in</button>
-          <button type="button" className="act" onClick={() => openSubmit()}>Submit a card</button>
+      <ProfileHeader angel={null} accent={null} avatar={null} banner={null} name="sightseer" ign={null} joined={null}
+        meta={<span className="pfb-uid"><em>now who are you...?</em></span>}
+        bio={null}
+        links={null} pinnedBy={null}
+        tools={<Ib icon={LogIn} label="Sign in" className="txt go" onClick={() => toAccount('signin')}>Sign in</Ib>}
+        rows={[]} featured={[]} open={null} onOpen={() => {}} onEditFeatured={null} />
+      <div className="av-bar">
+        <div className="pf-tabs" role="tablist">
+          {tabButton('builds', 'Your builds')}{tabButton('saved', 'Saved', saves.length)}{tabButton('account', 'Account')}
         </div>
-        <p className="gate-foot">no account needed to submit! each supported build gets its own rank; builds without scoring data stay saved and unranked.</p>
-      </section>
+      </div>
+      <div key={tab} className="pf-room">
+        {tab === 'saved' ? <SavedView local />
+          : tab === 'account' ? <Suspense fallback={roomWait}><GuestAccount pins={pins.boards.length + pins.players.length} saves={saves.length}
+            initialSection={isGuestSection(section) ? section : null} /></Suspense>
+          : <div className="empty">you have no linked UID, <button type="button" onClick={() => toAccount('uids')}>claim one</button> if you haven't or <button type="button"
+            onClick={() => toAccount('signin')}>sign in</button></div>}
+      </div>
     </main>
   )
 }
@@ -113,16 +152,16 @@ function Gate() {
 // shown for a signed-in account with no uid yet; the account itself still opens below
 function NoUid({ me }: { me: MeResponse }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const section = new URLSearchParams(location.search).get('s')
   return (
     <main className="lpage pf">
       <section className="k-band gate">
         <Rule word="Your profile" />
-        <h1 className="pg-h1">Claim your UID</h1>
-        <p className="gate-lead">no UID linked yet! change your build in game, generate a new card and claim it within 15 minutes. claiming while signed in keeps the UID on your account :P</p>
+        <h1 className="pg-h1">Claim a UID</h1>
         <div className="gate-acts">
-          <button type="button" className="act go" onClick={openSignIn}>Claim a UID</button>
-          <button type="button" className="act" onClick={() => openSubmit()}>Submit a card</button>
+          <button type="button" className="act go" onClick={() => navigate(accountAt('uids'), { replace: true })}>Claim a UID</button>
+          <button type="button" className="act" onClick={() => openSubmit()}>Submit a build</button>
         </div>
       </section>
       <div className="av-bar"><div className="pf-tabs" role="tablist"><button role="tab" aria-selected className="on">Account</button></div></div>
@@ -132,15 +171,20 @@ function NoUid({ me }: { me: MeResponse }) {
 }
 
 export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
-  const { me, session, changed, toast } = useScope()
+  const { me, session, changed } = useScope()
   const { search: query } = useLocation()
+  const navigate = useNavigate()
   const pins = usePins()
   const [sort, setSort] = useState<Sort>('score')
   const [tab, setTab] = useTab(own)
   const [q, setQ] = useState('')
-  const [editing, setEditing] = useState(false)
-  const [open, setOpen] = useOpen()
-  const toggle = toggler(open, setOpen)
+  // the own profile edits in place: while a draft is open, the page reads it
+  const drafting = useDraftState()
+  const draft = own ? drafting.draft : null
+  const editing = draft != null
+  // a draft does not outlive the page
+  useEffect(() => endDraft, [])
+  const [open, setOpen, toggle] = useOpen()
 
   const uid = who?.uid ?? null, buildId = who?.buildId ?? ''
   // the own profile is read privately, which includes hidden builds across every uid of the viewer
@@ -150,7 +194,8 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const ownRead = useQuery({ ...lbq.myProfile(), enabled: Boolean(ownUid) })
   const otherRead = useQuery({ ...lbq.player({ uid, buildId }), enabled: !ownUid && Boolean(uid || buildId) })
   const read = ownUid ? ownRead : otherRead
-  const profile: PlayerProfileResponse | null = read.data ?? null
+  const base: PlayerProfileResponse | null = read.data ?? null
+  const profile = applyDraft(base, draft)
   const error = read.error
 
   // pin count and the viewer's own pin, by uid, or through a build when the uid is hidden
@@ -164,7 +209,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const search = new URLSearchParams(query)
 
   const standing = useMemo(() => standingOf(profile), [profile])
-  const rows = useMemo(() => profile ? profile.builds.map((b) => fromPlayer(profile, b)) : [], [profile])
+  const rows = useMemo(() => base ? base.builds.map((b) => fromPlayer(base, b)) : [], [base])
   useEffect(() => seeRows(rows), [rows])
   // featured builds lead, in the owner's order; the rest follow the sort
   const featured = profile?.profile?.featured
@@ -180,14 +225,13 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
     || (x.weaponId ? wpnOf(x.weaponId)?.name.toLowerCase().includes(term) : false)) : sorted
 
   // the own page waits for the session, because the signed-out state is unknown until it responds
-  if (own && session === 'unknown') return <main className="lpage pf"><div className="empty">loading the profile... :P</div></main>
-  if (own && !me?.uids.length && !me?.account) return <Gate />
-  if (own && !me?.uids.length) return me ? <NoUid me={me} /> : <Gate />
+  if (own && session === 'unknown') return <main className="lpage pf"><div className="empty">loading...</div></main>
+  if (own && !me?.uids.length && !me?.account) return <Guest />
+  if (own && !me?.uids.length) return me ? <NoUid me={me} /> : <Guest />
   if (error && !profile) return <main className="lpage pf"><div className="empty">{errorText(error)}</div></main>
-  if (!profile) return <main className="lpage pf"><div className="empty">loading the profile... :P</div></main>
+  if (!profile) return <main className="lpage pf"><div className="empty">loading...</div></main>
 
   const name = profile.name ?? 'Unnamed'
-  const optedOut = own && Boolean(focus?.optedOut)
   const hidden = own ? Boolean(focus?.hideUid) : !profile.uid
   // only the owner opens an anonymous profile
   const anonymous = own && Boolean(focus?.anonymous)
@@ -204,8 +248,9 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const banner = doc?.banner ? lbApi.mediaUrl(doc.banner) : null
   const canSave = Boolean(me?.account)
   const shownName = doc?.displayName ?? name
-  const editProfile = () => canWrite(me) ? setEditing(true)
-    : (notify('hold on... sign in with Discord or Google to edit your profile :P'), openSignIn())
+  const editProfile = () => canWrite(me) ? base && beginDraft(base) : navigate(accountAt('signin'), { replace: true })
+  const media = (pic: 'avatar' | 'banner') => drafting.busy === pic ? 'uploading' as const
+    : draft?.[pic] && drafting.media.get(draft[pic]!) === 'pending' ? 'review' as const : null
   // a featured ribbon opens its row in the list and scrolls it under the sticky bar and head
   const openFeatured = (id: string) => {
     setTab('builds')
@@ -226,7 +271,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const ink = doc?.accent ? { '--res': doc.accent, '--accent': doc.accent, '--accent-2': `color-mix(in srgb, ${doc.accent} 74%, var(--text))` } as CSSProperties : undefined
   return (
     <main className={`lpage pf${ink ? ' tint' : ''}`} style={ink}>
-      <ProfileHeader accent={doc?.accent ?? null} avatar={avatar} banner={banner} avatarFrame={doc?.avatarFrame} bannerFrame={doc?.bannerFrame} name={shownName} ign={shownName !== name ? name : null}
+      <ProfileHeader angel={profile.angel ? { accent2: doc?.accent2 ?? null } : null} accent={doc?.accent ?? null} avatar={avatar} banner={banner} avatarFrame={doc?.avatarFrame} bannerFrame={doc?.bannerFrame} name={shownName} ign={shownName !== name ? name : null} joined={profile.firstSeenAt ?? null}
         meta={<><Region region={profile.region} />
           {own && myUids.length > 1 ? myUids.map((row) => (
             <span key={row.uid} className="pfb-uid">
@@ -246,6 +291,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
         pinnedBy={social?.followers != null ? pinnedBy : null}
         tools={own ? <>
           <Ib icon={PenLine} label="Edit profile" onClick={editProfile} />
+          {canSave ? <Ib icon={Palette} label="Card looks" onClick={() => openLooks()} /> : null}
           {anonymous ? null : <CopyIb icon={Link2} label="Copy link" text={linkTo} />}
         </> : <>
           {pin ? <Ib icon={Pin} label={pinned ? 'Unpin player' : 'Pin player'} on={pinned} className="txt" onClick={() => togglePlayerPin(pin)}>{pinned ? 'Pinned' : 'Pin'}</Ib> : null}
@@ -253,43 +299,46 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
           {socialRef ? <More refKey={socialRef} social={social} /> : null}
         </>}
         rows={rows} featured={featured ?? []} open={tab === 'builds' ? open : null} onOpen={openFeatured}
-        onEditFeatured={own ? editProfile : null} />
+        onEditFeatured={own ? editProfile : null}
+        edit={draft ? {
+          name: draft.displayName, onName: (displayName) => editDraft({ displayName }),
+          bio: draft.bio, onBio: (bio) => editDraft({ bio }),
+          links: draft.links, onLinks: (links) => editDraft({ links }),
+          onFeature: (id) => editDraft(({ featured: f }) => ({ featured: f.includes(id) ? f.filter((x) => x !== id) : f.length < MAX.featured ? [...f, id] : f })),
+          onFrame: (pic, frame) => editDraft({ [`${pic}Frame`]: frame }),
+          onPick: pickImage, onClear: (pic) => editDraft({ [pic]: null, [`${pic}Frame`]: null }),
+          status: { avatar: media('avatar'), banner: media('banner') },
+        } : null} />
 
-      {optedOut ? (
-        <section className="note-band">
-          <p>you've left the boards. your builds are hidden, and we can't accept new cards for this UID until you rejoin.</p>
-          <button className="act go" onClick={() => { if (ownUid) void lbApi.optIn(ownUid).then(() => changed('welcome back! submit a card to return to the boards :P'), (e: unknown) => toast(errorText(e), true)) }}>Rejoin</button>
-        </section>
-      ) : null}
+      {/* while editing, the profile previews replace the builds */}
+      {editing && profile ? <Suspense fallback={roomWait}><ProfileEditor profile={profile} rows={rows} onSaved={(message) => changed(message)} /></Suspense> : <>
 
       <div className="av-bar">
         <div className="pf-tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'builds'} className={tab === 'builds' ? 'on' : ''} onClick={() => setTab('builds')}>{own ? 'Your builds' : 'Builds'}<small>{rows.length}</small></button>
           {own && canSave ? <button role="tab" aria-selected={tab === 'saved'} className={tab === 'saved' ? 'on' : ''} onClick={() => setTab('saved')}>Saved</button> : null}
-          {own && canSave ? <button role="tab" aria-selected={tab === 'looks'} className={tab === 'looks' ? 'on' : ''} onClick={() => setTab('looks')}>Looks</button> : null}
           {own ? <button role="tab" aria-selected={tab === 'account'} className={`${tab === 'account' ? 'on' : ''}${trouble ? ' bad' : ''}`} onClick={() => setTab('account')}
-            title={trouble ? 'Your account has a running sanction' : undefined}>Account{trouble ? <i className="pf-dot" aria-label="needs attention" /> : null}</button> : null}
+            title={trouble ? 'your account has a running sanction' : undefined}>Account{trouble ? <i className="pf-dot" aria-label="needs attention" /> : null}</button> : null}
         </div>
         {tab === 'builds' ? <label className="fld"><Search size={12} strokeWidth={2.4} /><input value={q} onChange={(event) => setQ(event.target.value)}
-          placeholder="Filter by resonator or weapon" autoComplete="off" aria-label="Filter by resonator or weapon" /></label> : null}
+          placeholder="filter by resonator or weapon" autoComplete="off" aria-label="filter by resonator or weapon" /></label> : null}
       </div>
+      {/* one boundary for every tab: the one in view stays until the next one's code is here */}
+      <Suspense fallback={roomWait}><div key={tab} className="pf-room">
       {tab === 'saved' && own && canSave ? <SavedView />
-        : tab === 'looks' && own && canSave ? <Suspense fallback={roomWait}><LooksTab key={search.get('res') ?? ''} rows={rows} initial={search.get('res')} /></Suspense>
-        : tab === 'account' && own && me ? <Suspense fallback={roomWait}><AccountTab me={me} profile={profile} initialSection={isSection(search.get('s')) ? search.get('s') as never : null} /></Suspense>
+        : tab === 'account' && own && me ? <AccountTab me={me} profile={profile} initialSection={isSection(search.get('s')) ? search.get('s') as never : null} />
         : <>
-      <BuildHead o={{ res: true }} sort={sort} onSort={(k) => setSort((cur) => cur === k ? 'score' : k as Sort)} />
+      <BuildHead o={OWN_LIST} sort={sort} onSort={(k) => setSort((cur) => cur === k ? 'score' : k as Sort)} />
       <div id="list">
         {visible.length ? visible.map((x, i) => (
-          <BuildRow key={x.buildId} x={x} i={i} o={{ res: true }} mine={own} open={open === x.buildId} onToggle={toggle(x.buildId)} />
-        )) : <div className="empty">{term && rows.length ? <>hmm... no builds match this filter. <button onClick={() => setQ('')}>Clear filter</button></>
-          : own ? 'no builds yet... submit a card to add your first! :P' : 'no visible builds yet.'}</div>}
+          <BuildRow key={x.buildId} x={x} i={i} o={OWN_LIST} mine={own} open={open === x.buildId} onToggle={toggle} />
+        )) : <div className="empty">{term && rows.length ? <>no matches. <button onClick={() => setQ('')}>Clear filter</button></>
+          : own ? 'no builds yet' : 'nothing visible here yet'}</div>}
         {own && visible.length ? <div className="foot">that's all~</div> : null}
       </div>
       </>}
-
-      {editing && profile ? <Suspense fallback={null}><ProfileEditor profile={profile} rows={rows}
-        onClose={() => setEditing(false)} onSaved={(message) => changed(message)} /></Suspense> : null}
-
+      </div></Suspense>
+      </>}
     </main>
   )
 }

@@ -10,7 +10,7 @@ import { createScenario, scenarioResonatorIds } from './scenario'
 import { buildScenarioInput, teammateEchoes } from './scenarioInput'
 import { interpretTeamActions } from '@/engine/rotationGen'
 import { canonicalJson, sha256Hex } from '@/domain/leaderboard/canonical'
-import type { ProgramDocument } from './scoreScenario'
+import { programDocumentOf } from './scoreScenario'
 import type { ScoringSession } from './scoringSession'
 import type { ReferenceSearch } from './references'
 import { executeScoringRotation } from './execute'
@@ -42,14 +42,7 @@ export function createReferenceSearch(session: ScoringSession): ReferenceSearch 
     const { scenario } = interpreted
     const executed = await executeScoringRotation({ def, input: built.input, scenario })
     if (executed.status !== 'ok' || !executed.anchors) return { status: 'unsupported', reason: 'insufficient_data' }
-    const program: ProgramDocument = {
-      v: 1, scenarioId: def.id, teamId: def.teamId,
-      initialOnFieldMemberId: scenario.initialOnFieldMemberId,
-      members: scenario.team.members.map((member) => ({ id: member.id, resonatorId: member.resonatorId })),
-      program: scenario.program.program,
-      ...(interpreted.diagnostics.omissions?.length ? { omissions: interpreted.diagnostics.omissions } : {}),
-    }
-    const hash = await sha256Hex(canonicalJson(program))
+    const hash = await sha256Hex(canonicalJson(programDocumentOf(def, scenario, interpreted.diagnostics.omissions)))
     return { status: 'ok', ...executed.anchors, programs: { baseline: hash, bench: hash, perfect: hash } }
   }
 }

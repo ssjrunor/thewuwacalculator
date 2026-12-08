@@ -11,13 +11,14 @@ import type { ProfileListRow, ProfileSort } from '@/domain/leaderboard/api'
 import { lbApi } from '../api/client'
 import { lbq } from '../api/queries'
 import { ownsUid } from '../chrome/chrome'
-import { dayText, SERVERS } from '../model/format'
+import { dayText, initialOf, SERVERS } from '../model/format'
 import { agoLong, fmtUid, plural, SERVER_INK } from '../model/listed'
 import { playerPinned, togglePlayerPin, usePins } from '../model/pins'
 import { Region } from '../components/build/BuildRow'
 import { Ib } from '../components/IconButtons'
 import { pvPlayer } from '../components/Preview'
 import { Framed } from '../components/profile/Framed'
+import { AngelGlass, AngelLight, AngelMark, angelVars } from '../components/profile/Angel'
 import { useScope } from '../state/ctx'
 import { Rule } from './ActivityView'
 
@@ -25,7 +26,7 @@ const SORTS: Array<[ProfileSort, string]> = [['upload', 'Last upload'], ['age', 
 // how long typing rests before the search is sent
 const TYPE_MS = 220
 
-function Band({ x, own }: { x: ProfileListRow; own: boolean }) {
+export function Band({ x, own }: { x: ProfileListRow; own: boolean }) {
   const { go, playerTo } = useScope()
   const pins = usePins()
   const look = x.look
@@ -39,17 +40,21 @@ function Band({ x, own }: { x: ProfileListRow; own: boolean }) {
     event.preventDefault()
     go(to)
   }
+  const angel = Boolean(look?.angel)
+  const face = look?.avatar ? <Framed className="pix-av" src={lbApi.mediaUrl(look.avatar)} frame={look.avatarFrame}>
+    {angel ? <AngelGlass src={lbApi.mediaUrl(look.avatar)} frame={look.avatarFrame} banner={look.banner ? lbApi.mediaUrl(look.banner) : null} /> : null}</Framed>
+    : <span className="pix-av">{initialOf(name)}</span>
   return (
-    <div className={`pix-row${look?.accent ? ' tuned' : ''}${look?.banner ? ' bn' : ''}`}
-      style={look?.accent ? { '--pa': look.accent } as CSSProperties : undefined}>
+    <div className={`pix-row${look?.accent ? ' tuned' : ''}${look?.banner ? ' bn' : ''}${angel ? ' ang' : ''}`}
+      style={{ ...(look?.accent ? { '--pa': look.accent } : {}), ...(angel ? angelVars(look?.accent, look?.accent2) : {}) } as CSSProperties}>
       {look?.banner ? <Framed className="pix-bn" src={lbApi.mediaUrl(look.banner)} frame={look.bannerFrame} /> : null}
+      {angel ? <i className="pix-scrim" aria-hidden="true" /> : null}
       <Link to={to} className="pix-hit" onClick={click} {...pvPlayer({ ...who, name: look?.displayName ?? x.name })}>
-        {look?.avatar ? <Framed className="pix-av" src={lbApi.mediaUrl(look.avatar)} frame={look.avatarFrame} />
-          : <span className="pix-av">{[...name.trim()][0]?.toUpperCase() ?? '?'}</span>}
-        <i className="pix-div" aria-hidden="true" />
+        {angel ? <span className="pix-pho">{face}<AngelLight /></span> : face}
+        {angel ? null : <i className="pix-div" aria-hidden="true" />}
         <span className="pix-id">
           <span className="pix-l1">
-            <b className="pix-nm">{name}</b>
+            <b className="pix-nm">{name}</b>{angel ? <AngelMark /> : null}
             {x.uid ? <span className="pix-tag"><Region region={x.region} />{fmtUid(x.uid)}</span> : null}
             {own ? <span className="k-you">You</span> : null}
           </span>
@@ -127,10 +132,10 @@ export function ProfilesView() {
           placeholder="filter by name or UID" autoComplete="off" aria-label="filter by name or UID" /></label>
       </div>
       <div className={`pix-list${read.isPlaceholderData ? ' wait' : ''}`}>
-        {read.isError && !rows.length ? <div className="empty">hmm... the profiles didn't load. <button onClick={() => void read.refetch()}>Try again</button></div>
-          : !read.data ? <div className="empty">loading the profiles... :P</div>
+        {read.isError && !rows.length ? <div className="empty">profiles didn't load. <button onClick={() => void read.refetch()}>Try again</button></div>
+          : !read.data ? <div className="empty">loading...</div>
           : rows.length ? rows.map((x) => <Band key={x.uid ?? x.buildId} x={x} own={ownsUid(me, x.uid) || mineIds.has(x.buildId)} />)
-          : <div className="empty">{region || q ? <>hmm... no profiles match these filters. <button onClick={clear}>Clear filters</button></> : 'no profiles yet... check back later :P'}</div>}
+          : <div className="empty">{region || q ? <>no matches. <button onClick={clear}>Clear filters</button></> : 'no profiles yet'}</div>}
       </div>
       <div ref={end} className="pix-end" aria-hidden="true" />
     </main>

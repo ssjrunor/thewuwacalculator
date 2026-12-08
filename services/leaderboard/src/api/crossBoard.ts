@@ -5,12 +5,13 @@
                one standings call per board, in parallel.
 */
 
+import { resonatorForms, sharedResonatorId } from '@lb/contract/identity'
 import type { ApiEnv } from '../env.ts'
 import { formatBuildId, parseBuildId } from '../lib/ids.ts'
 import type { RowView } from '../board/reads.ts'
 import { boardOf } from './stubs.ts'
 
-/** each id's row on its board; an id that is not one, or names no build, is left out. */
+// each id's row on its board; an id that is not one, or names no build, is left out
 export async function rowsOf(env: Pick<ApiEnv, 'BOARDS'>, ids: string[]): Promise<Map<string, RowView>> {
   const byBoard = new Map<number, number[]>()
   for (const id of new Set(ids)) {
@@ -25,11 +26,21 @@ export async function rowsOf(env: Pick<ApiEnv, 'BOARDS'>, ids: string[]): Promis
   return found
 }
 
-/** a build others may open: kept and not hidden by its owner; the player listing is checked in D1. */
+// a build others may open: kept, verified and not hidden by its owner; the player listing is checked in D1
 export const isOpen = (row: RowView | undefined): row is RowView =>
-  !!row && row.state === 'active' && !row.ownerHidden
+  !!row && row.state === 'active' && row.verified && !row.ownerHidden
 
-/** reads the resonator from a build id. */
+// the resonator each build's card shows, by build id. an id names the board, which is the resonator itself except for
+// a rover, so only rover builds are read from their boards; one its board does not have gets the shared id
+export async function formsOf(env: Pick<ApiEnv, 'BOARDS'>, ids: string[]): Promise<(id: string) => string | null> {
+  const rows = await rowsOf(env, ids.filter((id) => resonatorForms(resonatorOfId(id) ?? '').length > 1))
+  return (id) => {
+    const board = resonatorOfId(id)
+    return rows.get(id)?.formId ?? (board && sharedResonatorId(board))
+  }
+}
+
+// reads the board's resonator from a build id
 export const resonatorOfId = (id: string): string | null => {
   const key = parseBuildId(id)
   return key ? String(key.resonator) : null

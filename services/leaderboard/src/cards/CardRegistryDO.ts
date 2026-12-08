@@ -7,6 +7,7 @@
 
 import { DurableObject } from 'cloudflare:workers'
 import { durableSql } from '../board/sql.ts'
+import { loadPart, type LoadPart } from '../board/load.ts'
 import { RegistryStore, type CardStatusCode, type NewCard, type ReadSummary } from './registry.ts'
 
 export class CardRegistryDO extends DurableObject {
@@ -33,13 +34,17 @@ export class CardRegistryDO extends DurableObject {
   }
   async block(shard: number, no: number, actor: string) { return this.shard(shard).block(no, actor, Date.now()) }
   async readUid(shard: number, no: number) { return this.shard(shard).readUid(no) }
-  async cardsOfUid(shard: number, uid: number) { return this.shard(shard).cardsOfUid(uid) }
   async refusedImages(shard: number, before: number, limit: number, reasons: readonly string[]) {
     return this.shard(shard).refusedImages(before, limit, reasons)
   }
   async stuckPending(shard: number, before: number, limit: number) { return this.shard(shard).stuckPending(before, limit) }
   async refusals(shard: number, since: number, reasons: readonly string[], limit: number) {
     return this.shard(shard).refusals(since, reasons, limit)
+  }
+  // a copy of another deployment's shard, a part at a time (api/moderation/transfer.ts)
+  async loadPart(shard: number, part: LoadPart) {
+    this.store = null
+    return loadPart(this.ctx.storage, part, 'cards', { key: 'shard', value: shard })
   }
   async history(shard: number, no: number) { return { events: this.shard(shard).events(no), reads: this.shard(shard).reads(no) } }
 }

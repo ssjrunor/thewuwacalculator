@@ -20,7 +20,7 @@ export function memoryBoard(resonator = RESONATOR) {
   return { db, sql, store: new BoardStore(sql, resonator) }
 }
 
-/** a ruleset of every team with every weapon: cells numbered team-major. */
+// a ruleset of every team with every weapon: cells numbered team-major
 export function rulesetDef(rs: number, { teams = ['a', 'b', 'c'], weapons = [21010011, 21010012] } = {}): RulesetInstall {
   const cells: CellDef[] = []
   teams.forEach((team, teamRank) => weapons.forEach((weapon, weaponRank) => {
@@ -44,10 +44,10 @@ export function facts(uid: number, patch: Partial<PlayerFacts> = {}): PlayerFact
   return { uid, name: `p${uid}`, region: 5 + (uid % 5), hideUid: false, masked: false, unlisted: false, ver: 1, ...patch }
 }
 
-export function snapOf(uid: number, seq: number, salt: number): Uint8Array {
+export function snapOf(uid: number, seq: number, salt: number, form = RESONATOR): Uint8Array {
   const snapshot: BuildSnapshot = {
     v: 1, gameVer: 'test', uid: String(uid).padStart(9, '0'), name: null,
-    resonator: { id: String(RESONATOR), level: 90, sequence: seq, skillLevels: {} },
+    resonator: { id: String(form), level: 90, sequence: seq, skillLevels: {} },
     weapon: { id: '21010011', level: 90 },
     echoes: [0, 1, 2, 3, 4].map((slot) => ({ slot, id: String(6000000 + slot + salt * 10), set: (salt + (slot < 3 ? 0 : 1)) % 4,
       mainEcho: slot === 0, main: { primary: { key: 'critDmg', value: 44 }, secondary: { key: 'atkFlat', value: 150 } }, substats: {} })),

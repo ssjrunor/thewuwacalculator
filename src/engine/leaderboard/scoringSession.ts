@@ -20,16 +20,16 @@ export class ScoringDataConflict extends Error {
 let boundFingerprint: string | null = null
 let bindings: Promise<void> | null = null
 
-/** point the app's game data at the ruleset's snapshot (once per process). */
+// point the app's game data at the ruleset's snapshot (once per process)
 export async function bindRulesetGameData(ruleset: OpenedRuleset): Promise<void> {
   if (boundFingerprint && boundFingerprint !== ruleset.gameDataFingerprint) {
     throw new ScoringDataConflict(boundFingerprint, ruleset.gameDataFingerprint)
   }
-  // record the fingerprint before asynchronous initialization so simultaneous callers cannot bind different snapshots.
+  // record the fingerprint before asynchronous initialization so simultaneous callers cannot bind different snapshots
   if (!bindings) {
     boundFingerprint = ruleset.gameDataFingerprint
     setGameDataReader(ruleset.gameDataReader)
-    // a failed initialization clears the binding and reader, allowing the same process to retry loading cleanly.
+    // a failed initialization clears the binding and reader, allowing the same process to retry loading cleanly
     bindings = initGameData({ mode: ruleset.manifest.dataMode }).catch((error) => {
       boundFingerprint = null
       bindings = null
@@ -46,9 +46,10 @@ export interface ScoringSession {
   context(execute: RotationExecutor): ScenarioScoringContext
 }
 
-// initialize the interpreter from this ruleset's data readers and expose the matching plans, teammates, and reference lookup.
+// initialize the interpreter from this ruleset's data readers and expose the matching plans, teammates, and reference
+// lookup
 export async function openScoringSession(ruleset: OpenedRuleset, options: {
-  /** false when the process's game data was loaded elsewhere (tests). */
+  // false when the process's game data was loaded elsewhere (tests)
   bindGameData?: boolean
 } = {}): Promise<ScoringSession> {
   if (options.bindGameData ?? true) await bindRulesetGameData(ruleset)
@@ -63,7 +64,8 @@ export async function openScoringSession(ruleset: OpenedRuleset, options: {
     interpreter,
     context: (execute) => ({
       interpreter,
-      plans: ruleset.plans,
+      plans: {},
+      loadPlan: ruleset.plan,
       teammates: ruleset.teammates,
       deps,
       refsFor: (scenarioId, sequence) => ruleset.refs?.get(refsKey(scenarioId, sequence)) ?? null,

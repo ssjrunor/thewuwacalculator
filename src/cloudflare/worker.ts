@@ -2,6 +2,8 @@
   Author: Runor Ewhro
   description: cloudflare worker entrypoint that serves static assets and
                handles the google oauth api endpoints used by drive sync.
+               leaderboard pages get their build and player link previews
+               here (leaderboardPages.ts).
                /api/lb/* is handed, untouched, to the leaderboard api worker
                over the LEADERBOARD service binding.
 */
@@ -16,12 +18,13 @@ import {
   type ShareEnv,
   type ShareServerResult,
 } from '../infra/shares/server/shareServer'
+import { onLeaderboardPage } from './leaderboardPages'
 
 interface CldfEnv extends GglAuthEnv, ShareEnv {
   ASSETS: {
     fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
   }
-  /** the leaderboard api worker (services/leaderboard); absent where it is not bound. */
+  // the leaderboard api worker (services/leaderboard); absent where it is not bound
   LEADERBOARD?: {
     fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
   }
@@ -62,8 +65,7 @@ async function onApiRqst(request: Request, env: CldfEnv): Promise<Response | nul
   const url = new URL(request.url)
   const body = await request.text()
 
-  // keep the worker routing tiny by only intercepting the oauth endpoints and
-  // letting everything else fall back to the asset handler.
+  // intercept only the oauth endpoints; everything else falls back to the asset handler
   if (url.pathname === '/api/exchange-code') {
     return makeJsonResponse(await onExchangeCode({ body, env, method: request.method }))
   }
@@ -96,11 +98,17 @@ export default {
       return canonicalRedirect
     }
 
-    // forwarded before anything reads the body.
+    // forwarded before anything reads the body
     if (new URL(request.url).pathname.startsWith(LEADERBOARD_PREFIX)) {
       return env.LEADERBOARD
         ? env.LEADERBOARD.fetch(request)
         : Response.json({ error: { code: 'not_found', message: 'the leaderboard is not available here' } }, { status: 404 })
+    }
+
+    // only /leaderboard/* runs the worker first (wrangler.jsonc); every other page is a built asset
+    const leaderboardPage = await onLeaderboardPage(request, env)
+    if (leaderboardPage) {
+      return leaderboardPage
     }
 
     const apiResponse = await onApiRqst(request, env)

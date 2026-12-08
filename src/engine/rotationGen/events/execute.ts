@@ -14,7 +14,19 @@ import { maxOffTune, TUNE_BREAK_LOCKOUT_FRAMES } from './offTune.ts'
 import { omit } from '../omissions'
 
 const EPS = 1e-8
-const readPath = (root?: RuntimeValue, path?: RuntimeValue): RuntimeValue => path == null ? undefined : path.split('.').reduce((value?: RuntimeValue, key?: RuntimeValue): RuntimeValue => value?.[key], root)
+// rule paths come from the interpreter data, a fixed set read at every frame: each is split once
+const pathKeys = new Map<string, string[]>()
+const keysOf = (path: string): string[] => {
+  let keys = pathKeys.get(path)
+  if (!keys) pathKeys.set(path, keys = path.split('.'))
+  return keys
+}
+const readPath = (root?: RuntimeValue, path?: RuntimeValue): RuntimeValue => {
+  if (path == null) return undefined
+  let value = root
+  for (const key of keysOf(path)) value = value?.[key]
+  return value
+}
 // writes require the parent path to exist; authored rule validation and member initialization create those containers
 function writePath(root?: RuntimeValue, path?: RuntimeValue, value?: RuntimeValue): RuntimeValue {
   const keys: RuntimeValue = path.split('.')
@@ -233,24 +245,28 @@ function ruleContext(fight?: RuntimeValue, member?: RuntimeValue, event: Runtime
     effects: projectedEffects(fight, member),
     actorEffects: fight.members[event.actor] ? projectedEffects(fight, fight.members[event.actor]) : {}, event }
 }
-// each member's last projection, with the effect list, frame and lifetimes it was read at
-const projections = new WeakMap<object, { effects: RuntimeValue[]; entries: RuntimeValue[]; until: number[]; frame: number; result: RuntimeValue }>()
+// each member's last projection, with the effect entries, frame and lifetimes it was read at
+const projections = new WeakMap<object, { entries: RuntimeValue[]; until: number[]; frame: number; result: RuntimeValue }>()
 // only unexpired effects applicable to this member are visible to its rule expressions. every rule context reads
-// this, often several times at one frame between effect changes, so the last projection is reused while the list,
-// each entry, each lifetime and the frame are unchanged (the same result by construction). projections are shared and
-// read-only, and grant copies before writing
+// this, at every frame and often several times at one, so the last projection is reused while the entries and each
+// lifetime are unchanged and no lifetime ends between the frame it was read at and this one: the frame enters a
+// projection only through `until <= frame`, and an effect's id, recipient and target never change, so it is the same
+// result by construction (advanceEffectState refilters the list each frame, so the list itself is not compared).
+// projections are shared and read-only, and grant copies before writing
 function projectedEffects(fight?: RuntimeValue, member?: RuntimeValue): RuntimeValue {
   const effects: RuntimeValue[] = fight.effects
+  const frame: number = fight.frame
   const last = projections.get(member)
-  if (last && last.effects === effects && last.frame === fight.frame && last.entries.length === effects.length) {
+  if (last && last.entries.length === effects.length) {
     let same = true
     for (let index = 0; index < effects.length; index += 1) {
-      if (effects[index] !== last.entries[index] || effects[index].until !== last.until[index]) { same = false; break }
+      const effect = effects[index], until = effect.until
+      if (effect !== last.entries[index] || until !== last.until[index] || (until <= frame) !== (until <= last.frame)) { same = false; break }
     }
     if (same) return last.result
   }
   const result = projectFrom(fight, member)
-  projections.set(member, { effects, entries: effects.slice(), until: effects.map((effect: RuntimeValue) => effect.until), frame: fight.frame, result })
+  projections.set(member, { entries: effects.slice(), until: effects.map((effect: RuntimeValue) => effect.until), frame, result })
   return result
 }
 function projectFrom(fight?: RuntimeValue, member?: RuntimeValue): RuntimeValue {
@@ -272,7 +288,7 @@ function grant(fight?: RuntimeValue, member?: RuntimeValue, operation?: RuntimeV
   if (definition.exclusiveWith != null) removeEffect(fight, member, definition.exclusiveWith)
   const recipient = operation.recipient ?? definition.recipient
   const context: RuntimeValue = ruleContext(fight, member, sourceEvent)
-  const target = definition.status ? 'enemy' : operation.targetOwner != null ? resolveValue(operation.targetOwner, context) :
+  const target = definition.status || recipient === 'enemy' ? 'enemy' : operation.targetOwner != null ? resolveValue(operation.targetOwner, context) :
     recipient === 'actorMember' ? sourceEvent.actor : recipient === 'incomingMember' ? next : member.ruleset.resonatorId
   const maxStacks = context.effectCaps[operation.effect]
   const grantedStacks = resolveValue(operation.stacks ?? 1, context)
@@ -445,7 +461,7 @@ function removeEffect(fight: RuntimeValue, member: RuntimeValue, id: number, tar
   fight.effects = fight.effects.filter((effect: RuntimeValue) => effect.until > fight.frame)
 }
 // convert event offsets to fight frames and preserve insertion order when multiple events share a frame
-function schedule(fight?: RuntimeValue, member?: RuntimeValue, actionId?: RuntimeValue, at?: RuntimeValue, instance: RuntimeValue = fight.castInstance, responseId: RuntimeValue = null, keep?: (event: RuntimeValue) => boolean, hitOffsets?: Map<number, number>): RuntimeValue {
+function schedule(fight?: RuntimeValue, member?: RuntimeValue, actionId?: RuntimeValue, at?: RuntimeValue, instance: RuntimeValue = fight.castInstance, responseId: RuntimeValue = null, keep?: (event: RuntimeValue) => boolean, hitOffsets?: Map<number, number>, hitActive?: Map<number, number | null>): RuntimeValue {
   const action = member.ruleset.actions[actionId] ??
     echoAction(member.source.echoes.main, actionId)
   if (!action) throw new Error(`Unknown action ${actionId}`)
@@ -456,6 +472,7 @@ function schedule(fight?: RuntimeValue, member?: RuntimeValue, actionId?: Runtim
     fight.pending.push({ frame: at + (hitOffsets?.get(event.id) ?? worldFrame(event.at, action.timing.timeStop)),
       capturedTimingShift: hitOffsets?.has(event.id) === true &&
         hitOffsets.get(event.id) !== worldFrame(event.at, action.timing.timeStop),
+      onFieldAtHit: hitActive?.get(event.id),
       order: fight.order++, owner: member.ruleset.resonatorId, actionId,
       instance, event, stepId: fight.currentStepId, ...(responseId == null ? {} : { responseId }) })
   }
@@ -501,10 +518,12 @@ function runOperation(fight?: RuntimeValue, member?: RuntimeValue, operation?: R
       local.event.concertoSpent = (local.event.concertoSpent ?? 0) + spent
       break
     }
+    case 'signalSentOff':
     case 'sendOthersOff': {
       const others = (Object.values(fight.members) as RuntimeValue[]).filter(other => other !== member)
       for (const other of others) dispatch(fight, other, 'sentOff', null, null, 'cast', { responseId: local.event.responseId })
-      fight.pending = fight.pending.filter((pending: RuntimeValue) => pending.owner === member.ruleset.resonatorId || pending.responseId == null)
+      if (operation.op === 'sendOthersOff')
+        fight.pending = fight.pending.filter((pending: RuntimeValue) => pending.owner === member.ruleset.resonatorId || pending.responseId == null)
       break
     }
     case 'setIndexedState': member.state[operation.key][resolveValue(operation.index, context)] = resolveValue(operation.value, context); break
@@ -600,7 +619,9 @@ function runOperation(fight?: RuntimeValue, member?: RuntimeValue, operation?: R
     // Suisui's Undulating Mist); the effect stays the queuing member's own
     case 'queueHandoffEffect': fight.handoffEffects.push({ owner: member.ruleset.resonatorId,
       from: operation.from == null ? member.ruleset.resonatorId : Number(resolveValue(operation.from, context)),
-      effect: operation.effect, introQte: operation.introQte === true, until: fight.frame + operation.frameLimit }); break
+      effect: operation.effect, stacks: resolveValue(operation.stacks ?? 1, context),
+      intro: operation.introOnCast === true ? 'cast' : operation.introQte === true ? 'qte' : null,
+      until: fight.frame + operation.frameLimit }); break
     case 'removeEffect': {
       removeEffect(fight, member, operation.effect, operation.targetOwner == null ? undefined : resolveValue(operation.targetOwner, context))
       break
@@ -628,7 +649,7 @@ function runOperation(fight?: RuntimeValue, member?: RuntimeValue, operation?: R
         local.event.negativeInflictedByOwner ??= {}
         local.event.negativeInflictedByOwner[member.ruleset.resonatorId] = true
       }
-      // what a grant records, so a rule asking whether this hit applied it still sees it
+      // what a grant records, so a rule checking whether this hit applied it reads it
       if (operation.effect != null) {
         const owner = member.ruleset.resonatorId
         local.event.applied ??= {}
@@ -697,7 +718,7 @@ function runOperation(fight?: RuntimeValue, member?: RuntimeValue, operation?: R
       active.until = Math.min(active.until + operation.frames,
         active.grantedAt + operation.maxTotalFrames)
       active.extendedCount = (active.extendedCount ?? 0) + 1
-      // the program reads an effect's end from the trace, so a later end must be traced too
+      // the program reads an effect's end from the trace, so a later end is traced too
       traceEffect(fight, active)
       for (const dependent of fight.effects) if (fight.effectDefinitions[dependent.id]?.expiresWith ===
         operation.effect && dependent.owner === active.owner && dependent.until !== active.until) {
@@ -884,7 +905,8 @@ function emitHit(fight?: RuntimeValue, member?: RuntimeValue, data?: RuntimeValu
 function processHit(fight?: RuntimeValue, item?: RuntimeValue): RuntimeValue {
   const member = fight.members[item.owner]
   if (item.introQteEffect) {
-    if (fight.active === item.target) grant(fight, member, { effect: item.introQteEffect, recipient: 'incomingMember' }, item.target)
+    if (fight.active === item.target)
+      grant(fight, member, { effect: item.introQteEffect, stacks: item.stacks, recipient: 'incomingMember' }, item.target)
     return
   }
   const action = member.ruleset.actions[item.actionId] ??
@@ -1031,10 +1053,13 @@ function pulsePeriodicStatus(fight?: RuntimeValue, member?: RuntimeValue, clock?
     { event: sourceEvent }, null)
 }
 // clock rules have source-qualified cooldowns and create a response occurrence for every executed tick
+// a rule list's clock rules, in order: they run at every frame, and the lists are fixed interpreter data
+const clockRulesOf = new WeakMap<object, RuntimeValue[]>()
 function applyClockRules(fight?: RuntimeValue, member?: RuntimeValue, rules?: RuntimeValue): RuntimeValue {
-  for (const rule of rules) {
-    if (rule.when !== 'clock') continue
-    const cooldownKey = `${member.ruleset.resonatorId}:${rule.cooldownGroup ?? rule.id}`
+  let clock = clockRulesOf.get(rules)
+  if (!clock) clockRulesOf.set(rules, clock = rules.filter((rule: RuntimeValue) => rule.when === 'clock'))
+  for (const rule of clock!) {
+    const cooldownKey = rule.cooldownFrames ? `${member.ruleset.resonatorId}:${rule.cooldownGroup ?? rule.id}` : ''
     if (rule.cooldownFrames && fight.frame <
       (fight.triggerReadyAt[cooldownKey] ?? 0)) continue
     if (rule.conditions && !rule.conditions.every((part?: RuntimeValue): RuntimeValue => matchesRule(part, ruleContext(fight, member)))) continue
@@ -1050,6 +1075,19 @@ function applyClockRules(fight?: RuntimeValue, member?: RuntimeValue, rules?: Ru
     if (rule.cooldownFrames) fight.triggerReadyAt[cooldownKey] =
       fight.frame + rule.cooldownFrames
   }
+}
+// what kinds of timed effect a fight's definitions contain: the frame loop visits its effects for status ticks, ticks
+// and field decay only when some definition has one (most fights have none), and the table is fixed for a fight
+const timedKinds = new WeakMap<object, { ticking: boolean; statuses: boolean; decaying: boolean }>()
+function timedKindsOf(fight: RuntimeValue) {
+  let kinds = timedKinds.get(fight.effectDefinitions)
+  if (!kinds) {
+    const definitions = Object.values(fight.effectDefinitions) as RuntimeValue[]
+    kinds = { ticking: definitions.some((definition) => definition?.status || definition?.tick),
+      statuses: definitions.some((definition) => definition?.status), decaying: definitions.some((definition) => definition?.fieldDecayFrames) }
+    timedKinds.set(fight.effectDefinitions, kinds)
+  }
+  return kinds
 }
 // advance monotonically through bounded frames; clock ticks precede expiry cleanup and queued hits at the same frame
 export function advanceEffectState(fight?: RuntimeValue, targetFrame?: RuntimeValue,
@@ -1077,8 +1115,10 @@ export function advanceEffectState(fight?: RuntimeValue, targetFrame?: RuntimeVa
         }
       }
     }
-    for (const effect of [...fight.effects]) {
-      const status = fight.effectDefinitions[effect.id]?.status
+    const timed = timedKindsOf(fight)
+    if (timed.ticking) for (const effect of [...fight.effects]) {
+      const definition = fight.effectDefinitions[effect.id]
+      const status = definition?.status
       if (status?.intervalFrames && status.key !== 'spectroFrazzle' && effect.until >= fight.frame) {
         let factor = 1, retain = false
         for (const modifierEffect of fight.effects) if (modifierEffect.until > fight.frame) {
@@ -1101,7 +1141,7 @@ export function advanceEffectState(fight?: RuntimeValue, targetFrame?: RuntimeVa
         recordStatus(fight, effect.owner, status.key, effect.stacks)
         if (!effect.stacks) effect.until = fight.frame
       }
-      const tick = fight.effectDefinitions[effect.id]?.tick
+      const tick = definition?.tick
       if (!tick || effect.until < fight.frame) continue
       const member = fight.members[effect.owner]
       const interval = typeof tick.intervalFrames === 'number' ? tick.intervalFrames : resolveValue(tick.intervalFrames, ruleContext(fight, member)), elapsed = fight.frame - effect.lastTickFrame
@@ -1122,12 +1162,12 @@ export function advanceEffectState(fight?: RuntimeValue, targetFrame?: RuntimeVa
         if (!effect.stacks) effect.until = fight.frame
       }
     }
-    for (const effect of fight.effects) if (effect.until <= fight.frame && fight.effectDefinitions[effect.id]?.status) {
+    if (timed.statuses) for (const effect of fight.effects) if (effect.until <= fight.frame && fight.effectDefinitions[effect.id]?.status) {
       recordStatus(fight, effect.owner, fight.effectDefinitions[effect.id].status.key, 0)
     }
     expireIndividualStacks(fight)
     fight.effects = fight.effects.filter((effect?: RuntimeValue): RuntimeValue => effect.until > fight.frame)
-    for (const effect of fight.effects) {
+    if (timed.decaying) for (const effect of fight.effects) {
       const definition = fight.effectDefinitions[effect.id]
       if (!definition?.fieldDecayFrames || effect.target !== fight.active ||
         fight.frame <= effect.grantedAt ||
@@ -1194,17 +1234,17 @@ function adoptIntroQteEffects(fight: RuntimeValue, owner: number, action: Runtim
   if (action.cast !== fight.members[owner].ruleset.codes.cast.intro) return
   const pending = fight.introQteEffects.filter((entry: RuntimeValue) => entry.target === owner)
   fight.introQteEffects = fight.introQteEffects.filter((entry: RuntimeValue) => entry.target !== owner)
-  const delay = worldFrame(action.timing.introQteFrames ?? 0, action.timing.timeStop)
   for (const entry of pending) {
-    if (!delay) grant(fight, fight.members[entry.owner], { effect: entry.effect, recipient: 'incomingMember' }, owner)
+    const delay = entry.intro === 'qte' ? worldFrame(action.timing.introQteFrames ?? 0, action.timing.timeStop) : 0
+    if (!delay) grant(fight, fight.members[entry.owner], { effect: entry.effect, stacks: entry.stacks, recipient: 'incomingMember' }, owner)
     else fight.pending.push({ frame: fight.frame + delay, order: fight.order++, owner: entry.owner,
-      target: owner, introQteEffect: entry.effect })
+      target: owner, introQteEffect: entry.effect, stacks: entry.stacks })
   }
 }
 
 function handoffEffect(fight: RuntimeValue, pending: RuntimeValue, target: number): void {
-  if (pending.introQte) fight.introQteEffects.push({ ...pending, target })
-  else grant(fight, fight.members[pending.owner], { effect: pending.effect, recipient: 'incomingMember' }, target)
+  if (pending.intro) fight.introQteEffects.push({ ...pending, target })
+  else grant(fight, fight.members[pending.owner], { effect: pending.effect, stacks: pending.stacks, recipient: 'incomingMember' }, target)
 }
 
 // validate one prescribed input, dispatch its cast phases, and schedule its delayed events under a new cast instance
@@ -1376,7 +1416,8 @@ function expireSwapEffects(fight: RuntimeValue, recipient: number): void {
 
 // a timeline cast resolves its landed hit count or a matched sparse set of event ordinals
 export function playCast(fight: RuntimeValue, owner: number, actionId: number, landed: number, share?: number,
-  timelineEvent?: number, landedIndices?: number[], incomingOwner?: number, hitFrames?: number[], inflictions?: RuntimeValue[]): RuntimeValue {
+  timelineEvent?: number, landedIndices?: number[], incomingOwner?: number, hitFrames?: number[],
+  inflictions?: RuntimeValue[], activeAtHit?: (number | null)[]): RuntimeValue {
   const member = fight.members[owner]
   const action = member.ruleset.actions[actionId] ?? echoAction(member.source.echoes.main, actionId)
   if (!action) throw new Error(`Unknown timeline action ${owner}:${actionId}`)
@@ -1419,17 +1460,30 @@ export function playCast(fight: RuntimeValue, owner: number, actionId: number, l
   const hits = new Set(landedIndices
     ? damageHits.filter((event: RuntimeValue, index: number) => landedIndices.includes(action.recordedHit ? event.index : index))
     : damageHits.slice(0, landed))
+  const expected = landedIndices?.length ?? landed
+  const missingSlots = member.ruleset.actions[actionId] && !action.equippedEchoReplacement &&
+    Number.isFinite(expected) && hits.size < expected
+  if (missingSlots) {
+    const gap = { code: 'missing-recorded-hit-slots', resonatorId: String(owner), action: action.name,
+      expected, matched: hits.size }
+    if (!omit(fight, gap.code, gap)) throw new PlanTranslationError({ ...gap,
+      message: `Captured ${expected} hits for ${action.name}, but the action maps ${hits.size}` })
+  }
   if (inflictions?.length) {
     fight.observedInflictions ??= {}
     fight.observedInflictions[instance] = Object.fromEntries(damageHits.map((event: RuntimeValue, index: number) =>
       [event.id, inflictions.filter(row => row.hit === index)]))
   }
   // captured hit frames replace authored event offsets, one frame per landed hit
-  if (hitFrames && (hitFrames.length !== hits.size || hitFrames.some(at => !Number.isFinite(at) || at < 0))) {
+  if (hitFrames && (hitFrames.length !== (missingSlots ? expected : hits.size) || hitFrames.some(at => !Number.isFinite(at) || at < 0))) {
     throw new Error(`Invalid captured hit timing for ${owner}:${actionId}`)
   }
-  const hitOffsets = hitFrames && new Map([...hits].map((event: RuntimeValue, index) => [event.id, hitFrames[index]]))
-  schedule(fight, member, actionId, fight.frame, instance, null, (event) => !event.damage || hits.has(event), hitOffsets)
+  // preserve the timing and active member of each mapped hit if the captured layout is sparse
+  const capturedIndex = (event: RuntimeValue, index: number) =>
+    missingSlots && landedIndices ? landedIndices.indexOf(damageHits.indexOf(event)) : index
+  const hitOffsets = hitFrames && new Map([...hits].map((event: RuntimeValue, index) => [event.id, hitFrames[capturedIndex(event, index)]]))
+  const hitActive = activeAtHit && new Map([...hits].map((event: RuntimeValue, index) => [event.id, activeAtHit[capturedIndex(event, index)]]))
+  schedule(fight, member, actionId, fight.frame, instance, null, (event) => !event.damage || hits.has(event), hitOffsets, hitActive)
   if (action.endsOnNextInput) member.interruptibleAction = { actionId, instance }
   return castTrace
 }
@@ -1519,20 +1573,37 @@ export function holdStatus(fight: RuntimeValue, owner: number, status: string, s
   }
 }
 
+// a captured non-damaging application gives inflictor credit even at cap
+export function playInfliction(fight: RuntimeValue, owner: number, status: string, stacks: number,
+  actionId: number | undefined, negative: boolean): void {
+  const member = fight.members[owner]
+  const effect = Object.entries(member.ruleset.sourceEffects ?? member.ruleset.effects)
+    .find(([, definition]: [string, RuntimeValue]) => definition.status?.key === status)?.[0]
+  const event = { actionId, actor: owner }
+  runOperation(fight, member, { op: 'signalStatus', status, stacks, negative, observed: true,
+    ...(effect == null ? {} : { effect: Number(effect) }) }, { event, locals: {} })
+}
+
 // a negative status dealing its damage
 export function playTick(fight: RuntimeValue, owner: number, status: string, stacks?: number, additionalStacks?: number): void {
   statusHit(fight, fight.members[owner], status, undefined, stacks, additionalStacks)
 }
 
 // a heal or a shield the timeline's kit gave
-export function playSupport(fight: RuntimeValue, owner: number, kind: 'heal' | 'shield', actionId?: number): void {
+export function playSupport(fight: RuntimeValue, owner: number, kind: 'heal' | 'shield', actionId?: number, healsSelf = false): void {
   const member = fight.members[owner]
   // the reference names only the healing seat: equipment reads that seat's running cast (Stellar Symphony
   // responds to a heal its wielder's Resonance Skill gives)
   const cast = actionId == null || actionId === member.timelineCast?.actionId ? member.timelineCast
     : fight.trace.findLast((entry: RuntimeValue) => entry.type === 'cast' && entry.owner === owner && entry.actionId === actionId)
       ?? { owner, actionId }
-  if (kind === 'heal') dispatch(fight, member, 'heal', cast?.actionId ?? null, null, 'cast', { ...cast, actor: owner, heals: 1 })
+  if (kind === 'heal') dispatch(fight, member, 'heal', cast?.actionId ?? null, null, 'cast', { ...cast, actor: owner, heals: 1, healsSelf })
   else dispatch(fight, member, 'shield', cast?.actionId ?? null, null, 'afterHit', { ...cast, actor: owner, shields: 1 })
   fight.trace.push({ frame: fight.frame, type: kind, owner })
+}
+
+// a skill pays HP as a percent of its owner's Max HP, separate from enemy damage
+export function playHpCost(fight: RuntimeValue, owner: number, hpCostPct: number): void {
+  const member = fight.members[owner]
+  dispatch(fight, member, 'hpCost', null, null, 'cast', { actor: owner, hpCostPct })
 }

@@ -37,6 +37,11 @@ export { TEAM_INPUT, ECHO_STAT_KEYS } from './layout'
 
 const echoCells = [poolBaseCell('atk', 'percent'), poolBaseCell('atk', 'flat'), poolBaseCell('hp', 'percent'), poolBaseCell('hp', 'flat'), poolBaseCell('def', 'percent'), poolBaseCell('def', 'flat'), poolTopCell('critRate'), poolTopCell('critDmg'), poolTopCell('energyRegen'), poolTopCell('healingBonus'), poolSkillTypeCell('basicAtk', 'dmgBonus'), poolSkillTypeCell('heavyAtk', 'dmgBonus'), poolSkillTypeCell('resonanceSkill', 'dmgBonus'), poolSkillTypeCell('resonanceLiberation', 'dmgBonus'), poolAttributeCell('aero', 'dmgBonus'), poolAttributeCell('spectro', 'dmgBonus'), poolAttributeCell('fusion', 'dmgBonus'), poolAttributeCell('glacio', 'dmgBonus'), poolAttributeCell('havoc', 'dmgBonus'), poolAttributeCell('electro', 'dmgBonus')]
 
+// derivations of the sources' stats before a chain of them is taken as it stands: a chain is at most as long as the
+// stats it passes through, and no kit's passes through more than three. one that never settles is a cycle, which the
+// replay refuses
+const MAX_SOURCE_PASSES = 8
+
 export interface PortableSource { lane: number; source: DataSrcRef; gate: Scalar; effects: EffectDef[]; states: SourceState[] }
 export interface TeamSnapshot {
   writes: Map<string, PortableValue>[]
@@ -66,6 +71,8 @@ export class PortableTeam {
   private dirty = true
   private rotationTargets = false
   private currentPool: Scalar[] | undefined
+  // the final cells some effect has read off its source: lane * NUMERIC_FINAL_CELL_COUNT + cell
+  private readonly sourceReads = new Set<number>()
   private readonly selfMainEchoGate: Scalar
   private readonly otherGroupsByPath = new Map<string, Array<ActiveOtherTargetGroup & { lane: number }>>()
   readonly graph: CombatGraph
@@ -129,7 +136,7 @@ export class PortableTeam {
       for (const id of sets.sort((a, b) => a - b)) add({ type: 'echoSet', id: String(id) }, ir.operation(ScalarOp.lt, ir.zero, this.setCount(lane, id)))
       if (runtime.build.weapon.id) add({ type: 'weapon', id: runtime.build.weapon.id }, ir.one)
       // enemy effects have no team owner: apply one self-scoped row per
-      // recipient, just as the numeric team executor does.
+      // recipient, just as the numeric team executor does
       if (!isNoEnemy(enemy)) add({ type: 'enemy', id: enemy.id }, ir.one)
       const mainIds = lane === this.sourceLane ? [...new Set(candidates.map((echo) => echo.id))] : [runtime.build.echoes.find((echo) => echo?.mainEcho)?.id ?? runtime.build.echoes[0]?.id].filter((id): id is string => !!id)
       for (const id of mainIds) add({ type: 'echo', id }, lane === this.sourceLane ? ir.eq(ir.input(TEAM_INPUT.mainId), dsl.literal(id).data) : ir.one)
@@ -254,8 +261,8 @@ export class PortableTeam {
   }
   restore(snapshot: TeamSnapshot) { this.state = snapshot; this.dirty = true }
   invalidate() { this.dirty = true }
-  /** start rotation routing after capturing the standing calculator sheet. */
-  // standing scenario routes do not select authored-rotation recipients; initialize them from the rotation opening.
+  // start rotation routing after capturing the standing calculator sheet.
+  // standing scenario routes do not select authored-rotation recipients; initialize them from the rotation opening
   beginRotationTargets(): void {
     this.rotationTargets = true
     this.resetOtherTargets(this.ir.one)
@@ -265,7 +272,7 @@ export class PortableTeam {
     this.state.active = this.ir.select(gate, this.ir.constant(lane), this.state.active)
     this.state.activeSelected = this.ir.or(this.state.activeSelected, gate)
     // initially enabled buffs belong to the rotation's first authored active
-    // member. Later activations capture the active member independently.
+    // member. later activations capture the active member independently
     this.resetOtherTargets(first)
     this.invalidate()
   }
@@ -319,7 +326,10 @@ export class PortableTeam {
         if (!this.syncing) this.sync()
         const bank = from === 'sourceFinalStats' ? this.sourceFinals : this.preFinals
         const ready = from === 'sourceFinalStats' ? sourceReady : finalReady
-        return ready ? numeric(bank[from === 'sourceFinalStats' ? source : target]?.[finalPathCell(path)] ?? this.ir.zero) : this.dsl.literal(undefined)
+        if (!ready) return this.dsl.literal(undefined)
+        const cell = finalPathCell(path)
+        if (from === 'sourceFinalStats') this.sourceReads.add(source * NUMERIC_FINAL_CELL_COUNT + cell)
+        return numeric(bank[from === 'sourceFinalStats' ? source : target]?.[cell] ?? this.ir.zero)
       }
       if (/^(sourceRuntime|targetRuntime|activeRuntime)\./.test(path)) {
         const separator = path.indexOf('.')
@@ -378,26 +388,34 @@ export class PortableTeam {
     if (!this.dirty || this.syncing) return
     this.syncing = true
     this.dirty = false
-    this.sourceFinals = this.runtimes.map(() => Array(NUMERIC_FINAL_CELL_COUNT).fill(this.ir.zero))
     this.preFinals = this.runtimes.map(() => Array(NUMERIC_FINAL_CELL_COUNT).fill(this.ir.zero))
     this.immunities = this.runtimes.map(() => [])
-    for (let lane = 0; lane < this.runtimes.length; lane++) {
-      const pool = [...this.state.basePools[lane]!]
-      this.stage(lane, pool, 'preStats', false)
-      this.sourceFinals[lane] = this.derive(lane, pool)
+    // a source's stats can themselves be built on another source's (Shorekeeper's energy regen raises Qiuyuan's Crit.
+    // Rate, which raises the team's Crit. DMG), so the lanes are derived until the cells effects read settle, as the
+    // replay does (effects/numericTeam.ts recomputeMask); without such a chain the first derivation is final
+    this.sourceFinals = this.runtimes.map((_, lane) => this.plane(lane, false))
+    for (let pass = 0; pass < MAX_SOURCE_PASSES; pass++) {
+      const before = this.sourceFinals
+      this.finals = this.runtimes.map((_, lane) => this.plane(lane, true))
+      this.sourceFinals = this.finals
+      if ([...this.sourceReads].every((index) => {
+        const lane = Math.floor(index / NUMERIC_FINAL_CELL_COUNT), cell = index % NUMERIC_FINAL_CELL_COUNT
+        return before[lane]![cell] === this.finals[lane]![cell]
+      })) break
     }
-    this.finals = this.runtimes.map((_, lane) => {
-      this.immunities[lane] = []
-      const pool = [...this.state.basePools[lane]!]
-      this.stage(lane, pool, 'preStats', true)
-      this.preFinals[lane] = this.derive(lane, pool)
-      this.stage(lane, pool, 'postStats', true)
-      this.preFinals[lane] = this.derive(lane, pool)
-      this.stage(lane, pool, 'finalStats', true)
-      return this.derive(lane, pool)
-    })
     this.currentPool = undefined
     this.syncing = false
+  }
+  // a lane's final stats, every stage applied; `ready` lets its effects read the sources' stats
+  private plane(lane: number, ready: boolean): Scalar[] {
+    this.immunities[lane] = []
+    const pool = [...this.state.basePools[lane]!]
+    this.stage(lane, pool, 'preStats', ready)
+    this.preFinals[lane] = this.derive(lane, pool)
+    this.stage(lane, pool, 'postStats', ready)
+    this.preFinals[lane] = this.derive(lane, pool)
+    this.stage(lane, pool, 'finalStats', ready)
+    return this.derive(lane, pool)
   }
   private stage(lane: number, pool: Scalar[], stage: EffectDef['stage'], ready: boolean) {
     const { ir } = this

@@ -1,3 +1,39 @@
+# thewuwacalculator: https://thewuwacalculator.com/
+# search engines and ai assistants are welcome to read and cite every public page.
+# a plain-text map for language models: /llms.txt (summary) and /llms-full.txt (full docs and guides).
+
 User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
+Disallow: /api/
+Disallow: /leaderboard/me
+Disallow: /leaderboard/staff
+Disallow: /reader.html
+
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-User
+User-agent: Claude-SearchBot
+User-agent: anthropic-ai
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot
+User-agent: Applebot-Extended
+User-agent: Bingbot
+User-agent: DuckAssistBot
+User-agent: meta-externalagent
+User-agent: MistralAI-User
+User-agent: cohere-ai
+User-agent: YouBot
+User-agent: CCBot
+User-agent: Amazonbot
+Allow: /
+Disallow: /api/
+Disallow: /leaderboard/me
+Disallow: /leaderboard/staff
+Disallow: /reader.html
+
 Sitemap: https://thewuwacalculator.com/sitemap.xml

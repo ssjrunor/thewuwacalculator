@@ -49,10 +49,10 @@ export async function privacyOf(db: D1Database, accountId: string | null): Promi
 // checks that a document's images are the writer's own uploads and none were rejected
 export async function checkMedia(db: D1Database, accountId: string | null, ids: string[]): Promise<void> {
   if (!ids.length) return
-  if (!accountId) throw new HttpError('unauthorized', "hold on... sign in before uploading or using your own images :P")
+  if (!accountId) throw new HttpError('unauthorized', 'sign in first')
   const { results } = await db.prepare(`SELECT id FROM media WHERE account_id = ? AND status IN ('pending', 'approved')
     AND id IN (SELECT value FROM json_each(?))`).bind(accountId, JSON.stringify(ids)).all<{ id: string }>()
-  if (results.length !== new Set(ids).size) throw new HttpError('bad_request', "hmm... one of these images isn't an available upload from your account. upload it again or choose one of your own images :P")
+  if (results.length !== new Set(ids).size) throw new HttpError('bad_request', "that image isn't one of your uploads")
 }
 
 // checks that a profile features only builds of the uids linked to the account
@@ -65,7 +65,7 @@ async function checkFeatured(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, accountId: stri
     const row = rows.get(id)
     return row && row.state === 'active' && uids.has(uidToText(row.uid))
   })
-  if (!mine) throw new HttpError('bad_request', "hmm... you can only feature your own available builds. refresh your profile and pick again :P")
+  if (!mine) throw new HttpError('bad_request', 'you can only feature your own builds')
 }
 
 function parse<K extends DocumentKind>(kind: K, body: unknown) {
@@ -78,15 +78,15 @@ function parse<K extends DocumentKind>(kind: K, body: unknown) {
       avatarFrame: 'avatar framing', bannerFrame: 'banner framing',
       views: 'saved views', style: 'card style', saved: 'card settings' }
     const field = issue?.path.includes('label') ? 'profile link label' : labels[String(issue?.path[0])] ?? `${kind} settings`
-    let detail = `hmm... check your ${field} and try saving again :P`
-    if (issue?.path.includes('url')) detail = "hmm... each profile link needs a full https:// address :P"
+    let detail = `your ${field} looks off`
+    if (issue?.path.includes('url')) detail = 'links need a full https:// address'
     else if (issue?.code === 'too_big') {
       const unit = issue.origin === 'string' ? 'characters' : issue.origin === 'array' ? 'items' : null
-      detail = unit ? `woah... your ${field} can have up to ${issue.maximum} ${unit}. shorten it a little and try again :P`
-        : `hmm... one of your ${field} values is too high. adjust it and try again :P`
+      detail = unit ? `your ${field} is over ${issue.maximum} ${unit}`
+        : `a ${field} value is too high`
     } else if (issue?.code === 'too_small') {
-      detail = issue.origin === 'string' ? `hmm... your ${field} needs at least ${issue.minimum} ${issue.minimum === 1 ? 'character' : 'characters'} :P`
-        : `hmm... one of your ${field} values is too low. adjust it and try again :P`
+      detail = issue.origin === 'string' ? `your ${field} needs at least ${issue.minimum} ${issue.minimum === 1 ? 'character' : 'characters'}`
+        : `a ${field} value is too low`
     }
     throw new HttpError('bad_request', detail)
   }
@@ -113,10 +113,10 @@ async function target(context: RouteContext, kind: string, from: Owner): Promise
   const who = { uid: null, accountId: session.accountId }
   if (from === 'account') return { kind, ownerId: session.accountId, ...who }
   const resonatorId = context.params.resonatorId
-  if (!/^\d{4}$/.test(resonatorId)) throw new HttpError('bad_request', "hmm... we couldn't identify that resonator. reopen its board and try again.")
+  if (!/^\d{4}$/.test(resonatorId)) throw new HttpError('bad_request', "who's that resonator?")
   const has = await context.env.LB.prepare(`SELECT 1 AS n FROM player_boards b JOIN account_uids l ON l.uid = b.uid
       WHERE l.account_id = ? AND b.resonator_id = ? AND b.standing > 0 LIMIT 1`).bind(session.accountId, resonatorId).first()
-  if (!has) throw new HttpError('not_found', "hmm... you haven't submitted a build for that resonator yet. submit a card first :P")
+  if (!has) throw new HttpError('not_found', "you don't have a build for that resonator yet")
   return { kind, ownerId: loadoutKey(session.accountId, resonatorId), ...who }
 }
 

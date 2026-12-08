@@ -75,15 +75,16 @@ export const followsAny = async (db: D1Database, accountId: string, uids: string
     .bind(accountId, JSON.stringify(uids)).first()) != null
 
 export interface FollowedPlayerRow extends RefColumns {
-  faces: string
+  // the player's newest listed builds, up to three, as a json array of ids
+  listed: string
 }
 
-// currently listed players an account follows, oldest follow first; follows of players who left the boards or were
-// banned remain stored and return once the player is listed again
+// currently listed players an account follows, oldest follow first; follows of unlisted or banned players remain
+// stored and return once the player is listed again
 export async function followedPlayers(db: D1Database, accountId: string): Promise<FollowedPlayerRow[]> {
   const { results } = await db.prepare(`SELECT ${refColumns('f.target')},
-      (SELECT json_group_array(resonator_id) FROM (SELECT resonator_id FROM player_boards WHERE uid = f.target AND listed IS NOT NULL
-        ORDER BY listed_at DESC LIMIT 3)) AS faces
+      (SELECT json_group_array(listed) FROM (SELECT listed FROM player_boards WHERE uid = f.target AND listed IS NOT NULL
+        ORDER BY listed_at DESC LIMIT 3)) AS listed
     FROM follows f JOIN listed_players p ON p.uid = f.target
     WHERE f.account_id = ? AND f.kind = 'player' AND NOT ${maskedSql('p')} ORDER BY f.created_at, f.target`).bind(accountId).all<FollowedPlayerRow>()
   return results
@@ -211,7 +212,7 @@ export async function bookmarksOf(db: D1Database, accountId: string): Promise<Ar
   return results
 }
 
-// listed players named as PlayerRefs, by uid; one not listed (opted out, banned) is left out
+// listed players named as PlayerRefs, by uid; one not listed (banned) is left out
 export async function listedRefs(db: D1Database, uids: string[]): Promise<Map<string, RefColumns>> {
   if (!uids.length) return new Map()
   const { results } = await db.prepare(`SELECT ${refColumns('p.uid')} FROM listed_players p WHERE p.uid IN (SELECT value FROM json_each(?))`)

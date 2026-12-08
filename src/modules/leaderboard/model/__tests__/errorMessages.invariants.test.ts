@@ -32,7 +32,7 @@ describe('leaderboard error messages', () => {
   it('uses a safe fallback for a response without a readable API message', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('<html>private upstream diagnostic</html>', { status: 502 }))
     const error = await lbApi.submit({ input: 'card', turnstileToken: 'test' }).catch((failure: unknown) => failure)
-    expect(errorText(error)).toContain('something went wrong on our side')
+    expect(errorText(error)).toContain('something broke on our end')
     expect(errorText(error)).not.toContain('private upstream diagnostic')
     expect(errorText(error)).not.toContain('502')
   })

@@ -11,8 +11,9 @@
   },
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/leaderboard/*"]
   },
   "alias": {
     "@": "./src"
@@ -28,10 +29,15 @@
     { "binding": "LEADERBOARD", "service": "twc-leaderboard-api" }
   ],
   "env": {
+    // the leaderboard beta: the app with the boards, on its own host. bindings are not inherited from the top level
     "beta": {
-      "workers_dev": true,
+      "workers_dev": false,
+      "routes": [{ "pattern": "beta.thewuwacalculator.com", "custom_domain": true }],
       "vars": {},
-      "kv_namespaces": []
+      "kv_namespaces": [],
+      "services": [
+        { "binding": "LEADERBOARD", "service": "twc-leaderboard-api" }
+      ]
     }
   }
 }

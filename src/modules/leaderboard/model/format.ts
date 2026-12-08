@@ -5,11 +5,13 @@
 */
 
 import { getResSeedBy } from '@/data/catalog/resonatorSeedService'
+import { boardIdOf, isSharedRover, sharedResonatorId } from '@/domain/leaderboard/identity'
 import { getWpnById } from '@/data/catalog/weaponCatalogService'
 import { ATTR_COLORS } from '@/modules/simulation/model/display'
 import { getBuildEvaluationTone } from '@/modules/simulation/model/buildEvaluationDisplay'
 import { getWeightObj } from '@/data/scoring/charStatWeights'
 import { formatTrunc, formatTruncCompact } from '@/shared/lib/number'
+import artScenes from './boardArt.generated.json'
 
 // the uid's first digit names the server
 export const SERVERS: Record<string, { name: string; code: string }> = {
@@ -20,9 +22,34 @@ export const SERVERS: Record<string, { name: string; code: string }> = {
   9: { name: 'SEA', code: 'SEA' },
 }
 
-export const resName = (id: string) => getResSeedBy(id)?.name ?? id
-export const resFace = (id: string) => getResSeedBy(id)?.profile ?? '/assets/game/default.webp'
-export const resAttr = (id: string) => getResSeedBy(id)?.attribute ?? 'physical'
+// the letter a name shows without an avatar: its first whole character, since a styled letter or an emoji takes two
+// places in a string
+export const initialOf = (name: string | null | undefined): string => [...(name ?? '').trim()][0]?.toUpperCase() ?? '?'
+
+// both rovers in one picture (scripts/assets/buildRoverPairArt.mjs): every element shares its gender's art
+export const ROVER_PAIR_ART = { profile: '/assets/game/resonators/profiles/rover.webp', sprite: '/assets/game/resonators/sprites/rover.webp' }
+
+// a shared rover id reads the name and element both forms have, and shows both faces
+const seedOf = (id: string) => getResSeedBy(isSharedRover(id) ? boardIdOf(id) : id)
+export const resName = (id: string) => seedOf(id)?.name ?? id
+export const resFace = (id: string) => isSharedRover(id) ? ROVER_PAIR_ART.profile : seedOf(id)?.profile ?? '/assets/game/default.webp'
+export const resAttr = (id: string) => seedOf(id)?.attribute ?? 'physical'
+// a board's face: never one gender of a rover
+export const boardFace = (id: string) => resFace(sharedResonatorId(id))
+// a board's pictures (scripts/assets/buildBoardArt.mjs), or null without any; every rover's board shares one
+const ART = new Map<string, number[]>(Object.entries(artScenes))
+const artKey = (id: string) => isSharedRover(sharedResonatorId(id)) ? 'rover' : id
+// the preview card's backdrop
+export const boardArt = (id: string): string | null => ART.has(artKey(id)) ? `/assets/game/resonators/art/${artKey(id)}.webp` : null
+// the board page's picture. the dimmed scene, its size, and the middle and width of the resonator's head in it, 0 to
+// 1; the sharp square the lens shows, placed in the scene's pixels; and the whole picture at full size, for when it
+// opens
+export interface BoardScene { src: string; w: number; h: number; x: number; y: number; head: number; lens: { src: string; x: number; y: number; side: number }; full: string }
+const SCENES = new Map([...ART].map(([key, [w, h, x, y, head, left, top, side]]) => {
+  const at = (cut: string) => `/assets/game/resonators/art/${key}-${cut}.webp`
+  return [key, { src: at('scene'), w, h, x, y, head, lens: { src: at('lens'), x: left, y: top, side }, full: at('full') } satisfies BoardScene]
+}))
+export const boardScene = (id: string): BoardScene | null => SCENES.get(artKey(id)) ?? null
 export const resColor = (id: string) => ATTR_COLORS[resAttr(id)] ?? ATTR_COLORS.physical ?? '#8c8c8c'
 export const wpnOf = (id: string) => getWpnById(id)
 

@@ -3,9 +3,9 @@
   description: compiles participant effects into packed numeric team state for repeated combat evaluation.
 */
 
-/* compilation converts runtime and effect objects into numeric lanes and
-   instructions for repeated evaluation; ui and compatibility callers can
-   still request an object-shaped simulation context. */
+// compilation converts runtime and effect objects into numeric lanes and
+// instructions for repeated evaluation; ui and compatibility callers can
+// still request an object-shaped simulation context
 
 import { getGameData } from '@/data/gameData/index.ts'
 import type { EnemyProfile } from '@/domain/entities/appState.ts'
@@ -93,6 +93,7 @@ const FORM_TABLE = 3
 const FORM_ADD = 4
 const FORM_MUL = 5
 const FORM_CLAMP = 6
+const FORM_FLOOR = 7
 
 const COND_CONST = 1
 const COND_NOT = 2
@@ -216,7 +217,7 @@ interface CompileState {
 }
 
 export interface NumericTeamProgram {
-  /** static runtime expressions require a fresh compile for candidate builds. */
+  // static runtime expressions require a fresh compile for candidate builds
   readonly canRebaseEchoStats: boolean
   readonly laneIds: readonly string[]
   readonly slotIds: readonly SlotId[]
@@ -233,7 +234,7 @@ export interface NumericTeamProgram {
   readonly skillProgramsByTarget: readonly (readonly NumericSkillProgram[])[]
   readonly conditionsByTarget: readonly ReadonlyMap<CondExpr, NumericConditionProgram>[]
   readonly sourceFinalTargetMasks: Uint8Array
-  /** target masks for individual source-final cells. */
+  // target masks for individual source-final cells
   readonly sourceFinalCellTargetMasks: Uint8Array
   readonly sourceFinalCellsByLane: readonly Uint16Array[]
   readonly runtimeDependencyMasks: Uint8Array
@@ -251,16 +252,14 @@ export interface NumericTeamState {
   readonly program: NumericTeamProgram
   activeLane: number
   readonly initialActiveLane: number
-  /** rotation recipients ignore standing routes; the first active write establishes the opening. */
+  // rotation recipients ignore standing routes; the first active write establishes the opening
   rotationTargetMode: 'scenario' | 'opening' | 'running'
-  /*
-    a write does not rebuild the buff graph; it records which lanes went stale.
-    a rotation writes several states in a row before it reads anything, and
-    rebuilding after each one repeats the same work for every write in the run.
-  */
+  // a write does not rebuild the buff graph; it records which lanes went stale.
+  // a rotation writes several states in a row before it reads anything, and
+  // rebuilding after each one repeats the same work for every write in the run
   dirtySources: number
   dirtyTargets: number
-  /** monotonic register revision for small compatibility projections. */
+  // monotonic register revision for small compatibility projections
   revision: number
   readonly baseStats: Float64Array
   readonly weaponAttack: Float64Array
@@ -285,26 +284,26 @@ export interface NumericTeamState {
   readonly formulaStack: Float64Array
   readonly skillBuffScratch: Float64Array
   readonly skillScalarScratch: Float64Array
-  /* record contribution sources for inspection; search runs disable tracing
-     because they do not consume the contribution details. */
+  // record contribution sources for inspection; search runs disable tracing
+  // because they do not consume the contribution details
   traceContributions: boolean
   skillScalarTrace: SkillScalarWrite[]
-  /* one list per lane, since a lane is recomputed on its own */
+  // one list per lane, since a lane is recomputed on its own
   buildupRateTrace: ContributionWrite[][]
-  /** delta log used only while a scoped rotation branch is open. */
+  // delta log used only while a scoped rotation branch is open
   readonly transactionLog: NumericUndoEntry[]
   transactionDepth: number
 }
 
-/** one effect's contribution to a figure, as the kernel applied it. */
+// one effect's contribution to a figure, as the kernel applied it
 export interface ContributionWrite {
   ownerKey: string
-  /** the lane the effect came from, which is not always the lane it landed on */
+  // the lane the effect came from, which is not always the lane it landed on
   sourceLane: number
   value: number
 }
 
-/** one effect's contribution to one skill scalar, as the kernel applied it. */
+// one effect's contribution to one skill scalar, as the kernel applied it
 export interface SkillScalarWrite extends ContributionWrite {
   field: SkillScalarField
 }
@@ -327,7 +326,7 @@ export interface NumericTeamInput {
   enemy: EnemyProfile
   basePools: Partial<Record<SlotId, UnifiedBuffPool>>
   baseStats?: Partial<Record<SlotId, ResBaseStats>>
-  /** optional cold-build source filter; omitted by live simulation execution. */
+  // optional cold-build source filter; omitted by live simulation execution
   includeEffectSource?: (source: DataSrcRef) => boolean
 }
 
@@ -449,7 +448,7 @@ function staticContextValue(context: EffectContext, path: string): unknown {
   return readObjectPath(context, path)
 }
 
-// resolve references to compiled runtime registers, numeric stat cells, or immutable context values.
+// resolve references to compiled runtime registers, numeric stat cells, or immutable context values
 function compileRef(
     state: CompileState,
     context: EffectContext,
@@ -475,7 +474,7 @@ function compileRef(
   return { kind: REF_CONST, index: 0, lane: -1, constant: 0 }
 }
 
-// lower expression trees to stack instructions, retaining read dependencies and table-index defaults.
+// lower expression trees to stack instructions, retaining read dependencies and table-index defaults
 function compileFormula(
     state: CompileState,
     context: EffectContext,
@@ -514,6 +513,7 @@ function compileFormula(
       return
     }
     visit(entry.value)
+    if (entry.type === 'floor') { emit(FORM_FLOOR); return }
     emit(FORM_CLAMP, 0, entry.min ?? Number.NaN, entry.max ?? Number.NaN)
   }
   visit(formula)
@@ -538,7 +538,7 @@ function conditionOpcode(type: CondExpr['type']): number {
   return COND_OR
 }
 
-// lower condition trees to exact-value comparisons and record the runtime registers that can invalidate them.
+// lower condition trees to exact-value comparisons and record the runtime registers that can invalidate them
 function compileCondition(
     state: CompileState,
     context: EffectContext,
@@ -659,7 +659,7 @@ function expandOperation(operation: EffectOp): Array<{ destination: number; valu
   return []
 }
 
-// expand a runtime effect into destination cells and formulas for one source-target lane pair.
+// expand a runtime effect into destination cells and formulas for one source-target lane pair
 function compileRuntimeProgram(
     state: CompileState,
     effect: EffectDef,
@@ -711,7 +711,7 @@ const skillScalarFields = [
 
 export type SkillScalarField = (typeof skillScalarFields)[number]
 
-// compile skill-specific operations separately from the runtime pool so matching skills can apply them on demand.
+// compile skill-specific operations separately from the runtime pool so matching skills can apply them on demand
 function compileSkillProgram(
     state: CompileState,
     effect: EffectDef,
@@ -803,7 +803,7 @@ function readRefExact(state: NumericTeamState, ref: NumericRef): [number, number
   return [VALUE_NUMBER, readRefNumber(state, ref, true)]
 }
 
-// evaluate compiled arithmetic against source, target, and active-member registers using a reusable stack.
+// evaluate compiled arithmetic against source, target, and active-member registers using a reusable stack
 function executeFormula(
     state: NumericTeamState,
     program: NumericFormulaProgram,
@@ -836,6 +836,8 @@ function executeFormula(
       let value = opcode === FORM_ADD ? 0 : 1
       for (let index = start; index < size; index += 1) value = opcode === FORM_ADD ? value + (stack[index] ?? 0) : value * (stack[index] ?? 0)
       size = start; stack[size++] = value
+    } else if (opcode === FORM_FLOOR) {
+      stack[size - 1] = Math.floor(stack[size - 1]!)
     } else if (opcode === FORM_CLAMP) {
       const index = size - 1
       if (!Number.isNaN(program.x[pc])) stack[index] = Math.max(program.x[pc]!, stack[index] ?? 0)
@@ -845,7 +847,7 @@ function executeFormula(
   return stack[size - 1] ?? 0
 }
 
-// evaluate the requested condition node with short-circuit logical branches and exact type-aware comparisons.
+// evaluate the requested condition node with short-circuit logical branches and exact type-aware comparisons
 function executeConditionNode(state: NumericTeamState, program: NumericConditionProgram, node: number): boolean {
   const opcode = program.opcodes[node]
   if (opcode === COND_CONST) return Boolean(program.expectedValues[node])
@@ -905,7 +907,7 @@ function conditionScale(state: NumericTeamState, program: NumericConditionProgra
   return refScale(state, program.refs[program.refIndexes[node] ?? 0]!)
 }
 
-// resolve static scopes, pinned Active Other routes, and explicit active-member overrides before applying an effect.
+// resolve static scopes, pinned Active Other routes, and explicit active-member overrides before applying an effect
 function programTargetsActive(
     state: NumericTeamState,
     program: Pick<NumericRuntimeProgram, 'targetScope' | 'sourceLane' | 'targetLane' | 'routedLane' | 'routeIndex'>,
@@ -932,11 +934,8 @@ function clearImmunities(state: NumericTeamState, lane: number): void {
   state.immunitySkillTypes[lane] = 0; state.immunityNegative[lane] = 0
 }
 
-/*
-  the one pool cell a readout names sources for. watching a single destination
-  keeps the cost of tracing to one integer compare per write, which is what
-  makes it affordable in the recompute loop at all.
-*/
+// the one pool cell a readout names sources for; watching a single destination costs one integer compare per write,
+// cheap enough for the recompute loop
 const RATE_POOL_CELL = poolTopCell('offTuneBuildupRate')
 
 function executePrograms(
@@ -976,21 +975,19 @@ function executePrograms(
   }
 }
 
-// derive source stats before dependent target effects read sourceFinalStats.
+// derive source stats before dependent target effects read sourceFinalStats
 function recomputeSourceLane(state: NumericTeamState, lane: number, sourcesReady = false): void {
   recomputeTargetLane(state, lane, sourcesReady)
   const offset = lane * NUMERIC_FINAL_CELL_COUNT
   state.sourceFinals.set(state.finals.subarray(offset, offset + NUMERIC_FINAL_CELL_COUNT), offset)
 }
 
-// apply runtime, post-stat, and final-stat stages in order, rebuilding only the planes each stage changes.
+// apply runtime, post-stat, and final-stat stages in order, rebuilding only the planes each stage changes
 function recomputeTargetLane(state: NumericTeamState, lane: number, sourcesReady = true): void {
   const poolOffset = lane * NUMERIC_POOL_CELL_COUNT
   state.pools.set(state.basePools.subarray(poolOffset, poolOffset + NUMERIC_POOL_CELL_COUNT), poolOffset)
-  /*
-    target lanes are recomputed after source lanes, so what a readout finds
-    here is the pass that produced the final plane it is reading.
-  */
+  // target lanes are recomputed after source lanes, so what a readout finds
+  // here is the pass that produced the final plane it is reading
   if (state.traceContributions) state.buildupRateTrace[lane]!.length = 0
   clearImmunities(state, lane)
   executePrograms(state, lane, 0, sourcesReady)
@@ -1016,7 +1013,7 @@ function recomputeTargetLane(state: NumericTeamState, lane: number, sourcesReady
       state.finals.subarray(lane * NUMERIC_FINAL_CELL_COUNT, (lane + 1) * NUMERIC_FINAL_CELL_COUNT))
   } else {
     // no final-stage operation can distinguish these planes. keep their banks
-    // separate for later writes, without deriving the same stats again.
+    // separate for later writes, without deriving the same stats again
     state.finals.set(state.preFinals.subarray(
       lane * NUMERIC_FINAL_CELL_COUNT, (lane + 1) * NUMERIC_FINAL_CELL_COUNT,
     ), lane * NUMERIC_FINAL_CELL_COUNT)
@@ -1028,10 +1025,8 @@ function markNumericDirty(state: NumericTeamState, sourceMask: number, targetMas
   state.dirtyTargets |= targetMask
 }
 
-/**
- * rebuild stale graph nodes before every derived read. callers receive a
- * complete graph.
- */
+// rebuild stale graph nodes before every derived read. callers receive a
+// complete graph
 export function syncNumericTeam(state: NumericTeamState): void {
   const sourceMask = state.dirtySources
   const targetMask = state.dirtyTargets
@@ -1041,14 +1036,14 @@ export function syncNumericTeam(state: NumericTeamState): void {
   recomputeMask(state, sourceMask, targetMask)
 }
 
-// expand dirty targets through source-stat dependencies before recomputing the affected lanes.
+// expand dirty targets through source-stat dependencies before recomputing the affected lanes
 function recomputeMask(state: NumericTeamState, sourceMask: number, targetMask: number): void {
   const laneCount = state.program.laneIds.length
   let expanded = targetMask
   if (sourceMask) {
     const previous = state.sourceFinals.slice()
-    // resolve dependent source stats too (e.g. Shorekeeper ER -> Qiuyuan CR -> team CD), since a source-only pass drops
-    // the intermediate recipient buff and loses the chain
+    // resolve dependent source stats too (e.g. Shorekeeper ER -> Qiuyuan CR -> team CD), since a source-only pass
+    // drops the intermediate recipient buff and loses the chain
     const lanes = Array.from({ length: laneCount }, (_, lane) => lane)
       .filter(lane => state.program.sourceFinalTargetMasks[lane])
     for (const lane of lanes) recomputeSourceLane(state, lane)
@@ -1097,7 +1092,7 @@ function writeEnemyRegister(state: NumericTeamState, pathIndex: number, value: u
   state.enemyKinds[pathIndex] = kind; state.enemyValues[pathIndex] = encoded; state.enemyNumbers[pathIndex] = numericValue(value)
 }
 
-// compile each source-target effect once and build path, route, and dependency indices for later state writes.
+// compile each source-target effect once and build path, route, and dependency indices for later state writes
 function compileProgram(input: NumericTeamInput): NumericTeamProgram {
   const participants = Object.values(input.graph.participants).slice(0, MAX_LANES)
   const state: CompileState = {
@@ -1134,7 +1129,7 @@ function compileProgram(input: NumericTeamInput): NumericTeamProgram {
       }
       // source rows are expanded for every participant. self effects can
       // never run on another lane; other-only effects can never run on self.
-      // eliminate them before compiling refs, routes and dependency masks.
+      // eliminate them before compiling refs, routes and dependency masks
       const canTarget = (effect: EffectDef) => {
         const scope = effect.targetScope ?? 'self'
         return scope === 'self' ? sourceLane === targetLane
@@ -1224,14 +1219,14 @@ function compileProgram(input: NumericTeamInput): NumericTeamProgram {
     'state.manualBuffs.quick.energyRegen', 'state.manualBuffs.quick.healingBonus',
     // enemy status writes mirror into each resonator's combat state. keep every
     // status registered in the numeric plane so rotation writes are visible to
-    // negative-effect damage and kit formulas during the same program run.
+    // negative-effect damage and kit formulas during the same program run
     'state.combat.spectroFrazzle', 'state.combat.aeroErosion',
     'state.combat.fusionBurst', 'state.combat.havocBane',
     'state.combat.glacioChafe', 'state.combat.electroFlare',
     'state.combat.electroRage',
   ]) runtimePathIndex(state, path)
   const stride = state.paths.length
-  // index activation conditions by source register so a control write rechecks only the affected recipient groups.
+  // index activation conditions by source register so a control write rechecks only the affected recipient groups
   const otherTargetActivations = new Map<number, OtherTargetActivation[]>()
   const otherTargetRouteSources = new Map<number, number>()
   const allPrograms = [...flatPrograms, ...flatSkillPrograms]
@@ -1263,9 +1258,8 @@ function compileProgram(input: NumericTeamInput): NumericTeamProgram {
     }
     if (program.targetScope === TARGET_ACTIVE || program.targetScope === TARGET_ACTIVE_OTHER) activeDependencyMask |= 1 << program.targetLane
   }
-  // source planes can also be consumed directly by skill operations and
-  // visibility/variant conditions. their readiness must not depend on an
-  // unrelated runtime effect having happened to request the same plane.
+  // source planes can also be consumed directly by skill operations and visibility/variant conditions, so their
+  // readiness is independent of any unrelated runtime effect requesting the same plane
   const sourceRead = (ref: NumericRef, targetLane: number) => {
     if (ref.kind !== REF_SOURCE_FINAL) return
     sourceFinalTargetMasks[ref.lane] |= 1 << targetLane
@@ -1319,7 +1313,7 @@ function compileProgram(input: NumericTeamInput): NumericTeamProgram {
   }
 }
 
-// allocate independent numeric buffers for a compiled graph and seed their initial registers and routes.
+// allocate independent numeric buffers for a compiled graph and seed their initial registers and routes
 export function createNumericTeam(input: NumericTeamInput): NumericTeamState {
   const program = compileProgram(input)
   const laneCount = program.laneIds.length
@@ -1385,8 +1379,8 @@ export function createNumericTeam(input: NumericTeamInput): NumericTeamState {
   return state
 }
 
-/* recompute every lane before reading traces, including lanes that did not
-   become dirty during the run. */
+// recompute every lane before reading traces, including lanes that did not
+// become dirty during the run
 export function primeNumericTraces(state: NumericTeamState): void {
   const all = (1 << state.program.laneIds.length) - 1
   markNumericDirty(state, all, all)
@@ -1416,11 +1410,9 @@ export function forkNumericTeam(source: NumericTeamState): NumericTeamState {
   }
 }
 
-/**
- * reuse a compiled team for an Echo-stat candidate with identical sources,
- * set counts and initial controls; the returned register banks are specific
- * to this candidate.
- */
+// reuse a compiled team for an Echo-stat candidate with identical sources,
+// set counts and initial controls; the returned register banks are specific
+// to this candidate
 export function rebaseNumericTeamEchoStats(
   source: NumericTeamState,
   runtime: ResRuntime,
@@ -1441,7 +1433,7 @@ export function rebaseNumericTeamEchoStats(
     }
   }
   // only this lane's base pool changed. preserve fixed source planes; normal
-  // dependency propagation refreshes recipients of its stat-scaled effects.
+  // dependency propagation refreshes recipients of its stat-scaled effects
   markNumericDirty(state, sourceMask, sourceMask)
   state.revision += 1
   syncNumericTeam(state)
@@ -1461,7 +1453,7 @@ const initialTeammateProjections = new WeakMap<NumericTeamState, {
   resonatorId: string; revision: number; project: TeammateReplayProjection
 }>()
 
-/** match initial Echo contributions to reuse identical numeric pools. */
+// match initial Echo contributions to reuse identical numeric pools
 export function numericTeammateEchoInputProjector(state: NumericTeamState, resonatorId: string) {
   const initial = initialTeammateProjections.get(state)
   return initial?.resonatorId === resonatorId && initial.revision === state.revision
@@ -1512,8 +1504,8 @@ const echoStatCells: Record<string, number> = {
     [key, poolSkillTypeCell(key as SkillTypeKey, 'dmgBonus')])),
 }
 
-/** project teammate replay dependencies while retaining the searched member's
- * off-tune and skill decisions; use full replay for static runtime reads. */
+// project teammate replay dependencies while retaining the searched member's
+// off-tune and skill decisions; use full replay for static runtime reads
 export function numericTeammateReplayKey(
   state: NumericTeamState,
   resonatorId: string,
@@ -1546,7 +1538,7 @@ export function numericTeammateReplayKey(
     : Array.from({ length: NUMERIC_POOL_CELL_COUNT }, (__, cell) => cell)))
   const references = new Map<string, NumericRef>()
   // clean rotation normalization removes every authored write to the searched
-  // member's Echo controls. they are fixed inputs throughout this replay.
+  // member's Echo controls. they are fixed inputs throughout this replay
   const immutableEchoControl = (ref: NumericRef) => ref.lane === candidateLane
     && (ref.kind === REF_SOURCE_RUNTIME || ref.kind === REF_TARGET_RUNTIME)
     && /^state\.controls\.(echoSet|echo):/.test(program.paths[ref.index] ?? '')
@@ -1610,8 +1602,8 @@ export function numericTeammateReplayKey(
     Array.from(formula.opcodes), Array.from(formula.a), Array.from(formula.x), Array.from(formula.y),
     Array.from(formula.defaults), formula.tables, formula.refs.map(describeRef),
   ]
-  // skill changes can alter damage, off-tune, or feature availability. keep
-  // every skill operation; this is deliberately conservative for the source.
+  // skill changes can alter damage, off-tune, or feature availability, so every skill operation is kept for the
+  // source
   const skills = program.skillProgramsByTarget.flat().filter((entry) => always(entry.condition) !== false)
   for (const entry of skills) {
     for (const ref of entry.condition.refs) addRef(ref)
@@ -1622,7 +1614,7 @@ export function numericTeammateReplayKey(
   }
   const rows = program.programsByTarget.flat().filter((entry) => always(entry.condition) !== false)
   // close over dependencies until conversions that read another pool/final
-  // cell can no longer add a relevant operation.
+  // cell can no longer add a relevant operation
   let changed = true
   while (changed) {
     const before = pools.reduce((sum, cells) => sum + cells.size, 0)
@@ -1639,13 +1631,12 @@ export function numericTeammateReplayKey(
   const route = (entry: NumericRuntimeProgram | NumericSkillProgram) => [
     entry.sourceLane, entry.targetLane, entry.targetScope,
     // only active scopes consult owner routing. attribution names on a self
-    // or team-wide effect cannot distinguish its score-only arithmetic.
+    // or team-wide effect cannot distinguish its score-only arithmetic
     entry.targetScope === TARGET_ACTIVE || entry.targetScope === TARGET_ACTIVE_OTHER
       ? [entry.ownerKey, state.routes[entry.routeIndex], state.routeOverrides[entry.routeIndex]] : null,
   ]
-  // fixed teammate definitions and base inputs come from the damage plan;
-  // their dependency reads still participate in the closure.
-  // only candidate-source definitions vary across candidates.
+  // fixed teammate definitions and base inputs come from the damage plan; their dependency reads still participate in
+  // the closure, and only candidate-source definitions vary across candidates
   const runtimePrograms = rows.filter((entry) => entry.sourceLane === candidateLane).flatMap((entry) => {
     const operations = Array.from(entry.opcodes).flatMap((opcode, index) =>
       pools[entry.targetLane]!.has(entry.destinations[index]!) || (opcode === OP_IMMUNITY && entry.targetLane !== candidateLane)
@@ -1674,7 +1665,7 @@ export function numericTeammateReplayKey(
   const project = ((input: NumericTeamState, candidate?: NumericReplayCandidate, internStructure?: (structure: string) => number) => {
     // an Echo-only candidate has the template's exact sources and controls.
     // its non-Echo runtime registers are fixed. retain that prefix once per
-    // initial state, reusing the nested reference values across rows.
+    // initial state, reusing the nested reference values across rows
     let fixed = candidate ? initialInputs.get(input) : undefined
     if (!fixed || fixed.revision !== input.revision) {
       const values = runtimeRefs.map((ref) => {
@@ -1707,13 +1698,13 @@ export function numericTeammateReplayKey(
   return project(state, candidate, internStructure)
 }
 
-/** begin a scoped branch without copying the team's register banks. */
+// begin a scoped branch without copying the team's register banks
 export function checkpointNumericTeam(state: NumericTeamState): NumericTeamCheckpoint {
   state.transactionDepth += 1
   return { state, logIndex: state.transactionLog.length }
 }
 
-/** restore only registers written since the checkpoint and invalidate derived lanes. */
+// restore only registers written since the checkpoint and invalidate derived lanes
 export function rollbackNumericTeam(checkpoint: NumericTeamCheckpoint): void {
   const state = checkpoint.state
   for (let index = state.transactionLog.length - 1; index >= checkpoint.logIndex; index -= 1) {
@@ -1743,11 +1734,11 @@ export function rollbackNumericTeam(checkpoint: NumericTeamCheckpoint): void {
   state.revision += 1
   const all = (1 << state.program.laneIds.length) - 1
   // a temporary branch may have synchronized derived planes. re-deriving once
-  // from restored registers is cheaper than snapshotting every derived array.
+  // from restored registers is cheaper than snapshotting every derived array
   markNumericDirty(state, all, all)
 }
 
-// log the old register during transactions, update pool mirrors, and invalidate dependent source and target lanes.
+// log the old register during transactions, update pool mirrors, and invalidate dependent source and target lanes
 export function writeNumericRuntime(state: NumericTeamState, resonatorId: string, path: string, value: unknown): number {
   const lane = state.program.laneById[resonatorId]
   const normalized = path.replace(/^runtime\./, '')
@@ -1762,7 +1753,7 @@ export function writeNumericRuntime(state: NumericTeamState, resonatorId: string
     && Object.is(state.runtimeValues[register], nextEncoded)
   ) return 0
   const activations = state.program.otherTargetActivations.get(register) ?? []
-  // read activation state before the register changes; only a false-to-true transition can recapture a recipient.
+  // read activation state before the register changes; only a false-to-true transition can recapture a recipient
   const wasActive = activations.map(activation => executeConditionNode(state, activation.condition, 0))
   const directCell = DIRECT_RUNTIME_POOL_CELL[normalized]
   let poolIndex = -1
@@ -1809,7 +1800,7 @@ export interface NumericRegisterRead {
   value: string | number | boolean | undefined
 }
 
-/** read one tagged runtime register without projecting a ResRuntime object. */
+// read one tagged runtime register without projecting a ResRuntime object
 export function readNumericRuntime(
     state: NumericTeamState,
     resonatorId: string,
@@ -1827,7 +1818,7 @@ export function readNumericRuntime(
   return { found: true, value: undefined }
 }
 
-/** project only the small combat register group needed by damage formulas. */
+// project only the small combat register group needed by damage formulas
 export function materializeNumericCombat(
     state: NumericTeamState,
     lane: number,
@@ -1849,7 +1840,7 @@ export function materializeNumericCombat(
   return target
 }
 
-// update the enemy register and mirror combat counters into every registered member lane.
+// update the enemy register and mirror combat counters into every registered member lane
 export function writeNumericEnemy(state: NumericTeamState, path: string, value: unknown): number {
   const index = state.program.enemyPathIndexByName.get(path.replace(/^enemy\./, '')) ?? -1
   if (index < 0) return 0
@@ -1870,7 +1861,7 @@ export function writeNumericEnemy(state: NumericTeamState, path: string, value: 
   return state.program.enemyDependencyMask
 }
 
-// update active-member dependencies and initialize opening rotation recipients on the first active-member write.
+// update active-member dependencies and initialize opening rotation recipients on the first active-member write
 export function setNumericActiveLane(state: NumericTeamState, resonatorId: string): number {
   const lane = state.program.laneById[resonatorId]
   if (lane === undefined) return 0
@@ -1905,13 +1896,13 @@ function resetRotationOtherTargets(state: NumericTeamState): number {
   return mask
 }
 
-/** standing calculator routes do not choose recipients for an authored rotation. */
+// standing calculator routes do not choose recipients for an authored rotation
 export function beginNumericRotationTargets(state: NumericTeamState): void {
   setRotationTargetMode(state, 'opening')
   markNumericDirty(state, 0, resetRotationOtherTargets(state))
 }
 
-/** read a runtime skill condition from its compiled numeric program. */
+// read a runtime skill condition from its compiled numeric program
 export function evaluateNumericCondition(
     state: NumericTeamState,
     lane: number,
@@ -1922,14 +1913,14 @@ export function evaluateNumericCondition(
   return program ? executeConditionNode(state, program, 0) : undefined
 }
 
-/** compatibility name for callers preparing an individual skill. */
+// compatibility name for callers preparing an individual skill
 export const evaluateNumericSkillCondition = evaluateNumericCondition
 
 function otherTargetFallback(state: NumericTeamState, sourceLane: number): number {
   return state.activeLane !== sourceLane ? state.activeLane : state.program.laneIds.findIndex((_, lane) => lane !== sourceLane)
 }
 
-// route undo entries include explicit-versus-captured precedence, which nested uptime and repeat branches must restore.
+// route undo entries include explicit-versus-captured precedence, which nested uptime and repeat branches restore
 function setNumericRouteIndex(state: NumericTeamState, index: number, route: number, overridden: number): number {
   if (state.routes[index] === route && state.routeOverrides[index] === overridden) return 0
   if (state.transactionDepth > 0) state.transactionLog.push({ kind: 'route', index,
@@ -1940,7 +1931,7 @@ function setNumericRouteIndex(state: NumericTeamState, index: number, route: num
   return 1 << (state.program.routeTargetLanes[index] ?? 0)
 }
 
-/** inspector projections must retain the same recipients as the packed executor. */
+// inspector projections retain the same recipients as the packed executor
 export function numericOtherTargets(state: NumericTeamState, sourceId: string): Record<string, string> {
   const lane = state.program.laneById[sourceId], targets: Record<string, string> = {}
   for (const [key, indexes] of Object.entries(state.program.routeProgramsByKey)) {
@@ -1956,7 +1947,7 @@ export function snapshotNumericRoutes(state: NumericTeamState) {
   return { routes: state.routes.slice(), routeOverrides: state.routeOverrides.slice(), rotationTargetMode: state.rotationTargetMode }
 }
 
-// a branch can change route precedence even when the target stays the same; include both values in its merge.
+// a branch can change route precedence even when the target stays the same; include both values in its merge
 export function diffNumericRoutes(setup: ReturnType<typeof snapshotNumericRoutes>, body: NumericTeamState) {
   const changes: Array<{ index: number; route: number; overridden: number }> = []
   for (let index = 0; index < body.routes.length; index++) {
@@ -1967,7 +1958,7 @@ export function diffNumericRoutes(setup: ReturnType<typeof snapshotNumericRoutes
   return { routes: changes, rotationTargetMode: setup.rotationTargetMode === body.rotationTargetMode ? null : body.rotationTargetMode }
 }
 
-// merge route changes after rolling back the branch checkpoint, then invalidate every affected target lane.
+// merge route changes after rolling back the branch checkpoint, then invalidate every affected target lane
 export function mergeNumericRoutes(state: NumericTeamState, changes: ReturnType<typeof diffNumericRoutes>): boolean {
   let mask = 0
   if (changes.rotationTargetMode) setRotationTargetMode(state, changes.rotationTargetMode)
@@ -1976,7 +1967,7 @@ export function mergeNumericRoutes(state: NumericTeamState, changes: ReturnType<
   return mask !== 0
 }
 
-// resolve an optional source-qualified owner key and mark the selected route as an explicit override.
+// resolve an optional source-qualified owner key and mark the selected route as an explicit override
 export function writeNumericRoute(
     state: NumericTeamState,
     sourceId: string,
@@ -2005,9 +1996,10 @@ function skillOperationMatches(skill: SkillDef, operation: NumericSkillOperation
   return true
 }
 
-/** apply compiled skill effects without rebuilding an effect context or graph. */
+// apply compiled skill effects without rebuilding an effect context or graph
 const numericSkillCache = new WeakMap<SkillDef, Map<string, SkillDef>>()
-// resolve skill-scoped effects and effective stats from synchronized numeric lanes without rebuilding the object graph.
+// resolve skill-scoped effects and effective stats from synchronized numeric lanes without rebuilding the object
+// graph
 export function prepareNumericSkill(state: NumericTeamState, lane: number, skill: SkillDef): SkillDef {
   syncNumericTeam(state)
   let multiplier = skill.multiplier
@@ -2076,7 +2068,7 @@ export function prepareNumericSkill(state: NumericTeamState, lane: number, skill
   const cached = bySignature?.get(signature)
   if (cached) return cached
   const skillBuffs = Object.fromEntries(skillModFields.map((field, index) => [field, buffs[index] ?? 0])) as unknown as ModBuff
-  // preserve absent special-damage crit scalars as 1 and explicit zero as 0.
+  // preserve absent special-damage crit scalars as 1 and explicit zero as 0
   const scalarPatch = Object.fromEntries(skillScalarFields
     .flatMap((field, index) => skill[field] !== undefined || (scalarWrites & (1 << index)) !== 0
       ? [[field, scalars[index] ?? 0]] : []))
@@ -2113,7 +2105,7 @@ function bitKeys<T extends string>(mask: number, keys: readonly T[]): T[] {
   return keys.filter((_, index) => Boolean(mask & (1 << index)))
 }
 
-// convert one synchronized numeric lane to the compatibility stat objects used by inspectors and UI results.
+// convert one synchronized numeric lane to the compatibility stat objects used by inspectors and UI results
 export function materializeNumericLane(state: NumericTeamState, lane: number): { buffs: UnifiedBuffPool; finalStats: ReturnType<typeof unpackFinalStats> } {
   syncNumericTeam(state)
   const immunities: ImmunitySet = {

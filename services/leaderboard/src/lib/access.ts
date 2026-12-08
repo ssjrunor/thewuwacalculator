@@ -26,7 +26,7 @@ const base64UrlJson = (value: string): Record<string, unknown> =>
 async function teamKeys(team: string, fetchImpl: typeof fetch): Promise<Map<string, CryptoKey>> {
   if (keyCache && keyCache.team === team && Date.now() - keyCache.at < KEY_TTL_MS) return keyCache.keys
   const response = await fetchImpl(`https://${team}/cdn-cgi/access/certs`)
-  if (!response.ok) throw new HttpError('internal', "oopsies... staff sign-in could not be verified right now. try again in a little while.")
+  if (!response.ok) throw new HttpError('internal', "couldn't verify the staff sign-in")
   const { keys } = await response.json() as { keys: Jwk[] }
   const imported = new Map<string, CryptoKey>()
   for (const jwk of keys) {
@@ -43,10 +43,10 @@ export interface AccessIdentity {
   subject: string
 }
 
-/** the admin behind a request, or a 403. */
+// the admin behind a request, or a 403
 export async function verifyAccess(request: Request, options: { team: string; audience: string; fetchImpl?: typeof fetch;
   now?: number }): Promise<AccessIdentity> {
-  // until an access application exists, admin routes stay shut without asking any host for keys.
+  // until an access application exists, admin routes stay shut without asking any host for keys
   if (!options.team || !options.audience || /[<>\s]/.test(options.team + options.audience)) {
     throw new HttpError('forbidden', 'admin routes are not configured')
   }
@@ -68,7 +68,8 @@ export async function verifyAccess(request: Request, options: { team: string; au
     throw new HttpError('forbidden', 'malformed access token')
   }
   if (header.alg !== 'RS256' || typeof header.kid !== 'string') throw new HttpError('forbidden', 'unexpected access token')
-  // the JWT header selects a cached RSA key; signature, audience, issuer, and expiry checks all precede identity creation.
+  // the JWT header selects a cached RSA key; signature, audience, issuer, and expiry checks all precede identity
+  // creation
   const key = (await teamKeys(options.team, options.fetchImpl ?? fetch)).get(header.kid)
   if (!key) throw new HttpError('forbidden', 'unknown access key')
   const signed = new TextEncoder().encode(`${parts[0]}.${parts[1]}`)

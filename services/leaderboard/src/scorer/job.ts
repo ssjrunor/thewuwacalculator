@@ -1,15 +1,16 @@
 /*
   Author: Runor Ewhro
-  description: scores one cell of a build's job, or one cell of many builds'
-               jobs (a group message: builds sharing a program, scored on one
-               program with scoreScenarioGroup). messages include the builds'
+  description: scores one cell of a build's job, a new build's interactive
+               cells (a job message), or one cell of many builds' jobs (a group
+               message: builds sharing a program, scored on one program with
+               scoreScenarioGroup). messages include the builds'
                snapshots, so only the ruleset is read; results go back to the
                builds' board (worker.ts), which counts each once and finishes a
                job on its last cell.
 */
 
 import {
-  cardBuildStats, executeScoringRotation, offlineAnchorExecutor, overPerfect, scoreScenario, scoreScenarioGroup, withStoredRotations,
+  cardBuildStats, offlineAnchorExecutor, overPerfect, scoreScenarioGroup, withStoredRotations,
   type RotationExecutor, type RotationGenerator, type RotationStore, type ScenarioScore, type ScenarioScoringContext,
   type ScoringSession,
 } from '@lb/scoring'
@@ -19,7 +20,8 @@ import { packStats } from '../lib/statsPack.ts'
 import { unpackSnapshot } from '../lib/snapshotPack.ts'
 import type { ScorerEnv } from '../env.ts'
 import { loadScoringSession } from './loadRuleset.ts'
-import { fromBase64, scenarioIdOf, type CellDetail, type CellMessage, type GroupMessage, type ReuseMessage } from './messages.ts'
+import { cellMessagesOfJob, fromBase64, gunzipText, gzipText, scenarioIdOf, type CellDetail, type CellMessage, type GroupMessage, type JobMessage,
+  type ReuseMessage } from './messages.ts'
 import type { ReuseOutcome } from './reuse.ts'
 import type { CellResult } from '../board/types.ts'
 
@@ -38,22 +40,23 @@ export const SCORE_FLAGS = {
   lean: 4,
 } as const
 
-// stored rotations in R2 (src/engine/leaderboard/rotationStore.ts), by content key
+// stored rotations in R2 (src/engine/leaderboard/rotationStore.ts), gzipped by content key (about 14x smaller); a
+// program stored as plain `<key>.json` is read when no gzipped copy exists. the bucket's lifecycle rule expires
+// `rotation-store/` objects (OPERATIONS.md), and an expired program is generated again on its next use
 function bucketRotations(bucket: R2Bucket): RotationStore {
   return {
     async get(key) {
-      const object = await bucket.get(`rotation-store/${key}.json`)
-      return object ? object.text() : null
+      const packed = await bucket.get(`rotation-store/${key}.json.gz`)
+      if (packed) return gunzipText(await packed.arrayBuffer())
+      const plain = await bucket.get(`rotation-store/${key}.json`)
+      return plain ? plain.text() : null
     },
     async put(key, text) {
-      await bucket.put(`rotation-store/${key}.json`, text, { httpMetadata: { contentType: 'application/json' } })
+      await bucket.put(`rotation-store/${key}.json.gz`, await gzipText(text),
+        { httpMetadata: { contentType: 'application/json', contentEncoding: 'gzip' } })
     },
   }
 }
-
-// executes the generated program with the ruleset's loaded game data and searches its own anchors; sessions with
-// offline anchors use them through offlineAnchorExecutor
-export const executeRotation: RotationExecutor = executeScoringRotation
 
 // what scoring reaches beyond the bindings; tests substitute these
 export interface ScorerServices {
@@ -80,7 +83,8 @@ async function scoreInNode(env: ScorerEnv, url: string, message: CellMessage, sn
   try {
     response = await fetch(`${url}/score`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ rulesetId: message.rid, manifestSha256: ruleset.manifest_sha256, scenarioId: scenarioIdOf(message),
-        lane: message.lane ?? 'interactive', snapshot }) })
+        lane: message.lane ?? 'interactive', snapshot, programNamespaces: Object.fromEntries(await programNamespaces(env)),
+        ...(message.lean ? { detail: 'score' } : {}) }) })
   } catch {
     throw new LocalScorerUnavailable(url)
   }
@@ -92,10 +96,27 @@ async function scoreInNode(env: ScorerEnv, url: string, message: CellMessage, sn
 const withGenerator = (context: ScenarioScoringContext, services: ScorerServices): ScenarioScoringContext =>
   services.generate ? { ...context, generate: services.generate, programs: undefined } : context
 
-// a ruleset's scoring context as the scorer scores with it: programs found and kept in the stored rotations (R2)
-export function storedContext(env: ScorerEnv, session: ScoringSession, services: ScorerServices = {}): ScenarioScoringContext {
+// generator hash to the namespace its programs are stored under (program_namespaces, written when a rollout starts:
+// api/moderation/checks.ts programNamespace), read at most once a minute per isolate; none when it cannot be read
+const NAMESPACES_MS = 60_000
+let namespaces: { at: number; map: Promise<ReadonlyMap<string, string>> } | null = null
+export function programNamespaces(env: Pick<ScorerEnv, 'LB'>): Promise<ReadonlyMap<string, string>> {
+  const now = Date.now()
+  if (!namespaces || now - namespaces.at > NAMESPACES_MS) {
+    const map = env.LB.prepare('SELECT generator, namespace FROM program_namespaces').all<{ generator: string; namespace: string }>()
+      .then(({ results }) => new Map(results.map((row) => [row.generator, row.namespace])))
+      .catch((error) => { console.error(`program namespaces: ${error instanceof Error ? error.message : String(error)}`); return new Map<string, string>() })
+    namespaces = { at: now, map }
+  }
+  return namespaces.map
+}
+
+// a ruleset's scoring context as the scorer scores with it: programs read from and stored in the stored rotations
+// (R2)
+export function storedContext(env: ScorerEnv, session: ScoringSession, services: ScorerServices = {},
+  namespaces?: ReadonlyMap<string, string>): ScenarioScoringContext {
   const { context } = withStoredRotations(session.context(services.execute ?? offlineAnchorExecutor((id) => session.ruleset.anchorsFor(id))),
-    bucketRotations(env.LB_DATA), session.ruleset, runningGenerator)
+    bucketRotations(env.LB_DATA), session.ruleset, runningGenerator, namespaces)
   return withGenerator(context, services)
 }
 
@@ -120,6 +141,7 @@ export function cellResult(message: Pick<CellMessage, 'rs' | 'local' | 'gen' | '
     deps: score.reads ? { reads: score.reads, energyRegen: score.energyRegen, anchorKey: score.anchorKey, anchorSource: score.anchorSource,
       ...(score.erRepair ? { erRepair: score.erRepair } : {}) } : null,
     program: score.programSha256,
+    ...(score.programV ? { programV: score.programV } : {}),
     ...(status === 'ok' ? {} : { detail: score.detail }),
     ...(score.lean ? { lean: true as const } : {}),
   }
@@ -142,7 +164,8 @@ export async function scoreCell(env: ScorerEnv, message: CellMessage, services: 
   if (!score) {
     const def = session!.ruleset.defById.get(scenarioIdOf(message))
     if (!def) throw new Error(`scenario ${scenarioIdOf(message)} is not in ruleset ${message.rid}`)
-    score = await scoreScenario(snapshot, def, storedContext(env, session!, services))
+    score = (await scoreScenarioGroup([snapshot], def, storedContext(env, session!, services, await programNamespaces(env)),
+      message.lean ? { detail: 'score' } : {}))[0]
   }
   const result = cellResult(message, score)
   // card stats: the submitted build alone (its weapon, no teammates), shown until a cell scores it; a failed rebuild
@@ -167,8 +190,34 @@ export async function scoreCell(env: ScorerEnv, message: CellMessage, services: 
   return result
 }
 
+// a build's interactive cells in one run (a job message): each scored as its own cell (scoreCell) on this isolate's
+// session, namespaces and programs, one after another, or side by side on the local scorer's threads. a cell that
+// fails is returned to be sent again as a cell message; when every cell fails, the first error is thrown, so the job
+// retries whole (a scorer that cannot run at all, or the local scorer down)
+export async function scoreJob(env: ScorerEnv, message: JobMessage, services: ScorerServices = {},
+  scoreOne: typeof scoreCell = scoreCell): Promise<{ results: CellResult[]; failed: CellMessage[] }> {
+  const cells = cellMessagesOfJob(message)
+  const results: CellResult[] = []
+  const failed: CellMessage[] = []
+  let first: unknown = null
+  const one = async (cell: CellMessage) => {
+    try {
+      results.push(await scoreOne(env, cell, services))
+    } catch (error) {
+      if (error instanceof LocalScorerUnavailable) throw error
+      console.error('score failed', `${cell.res}:${cell.local}@${cell.rid}:${cell.key}`, error)
+      first ??= error
+      failed.push(cell)
+    }
+  }
+  if (env.LOCAL_SCORER_URL && !services.execute && !services.generate) await Promise.all(cells.map(one))
+  else for (const cell of cells) await one(cell)
+  if (!results.length && first) throw first
+  return { results, failed }
+}
+
 // local dev only: a group scored by tools/local-scorer.mjs on one node thread
-async function scoreGroupInNode(env: ScorerEnv, url: string, message: GroupMessage, snapshots: BuildSnapshot[],
+async function scoreGroupInNode(env: ScorerEnv, url: string, message: Pick<GroupMessage, 'rid' | 'key'>, snapshots: BuildSnapshot[],
   detail: 'full' | 'lean'): Promise<ScenarioScore[]> {
   const ruleset = await getRuleset(env.LB, message.rid)
   if (!ruleset) throw new Error(`ruleset ${message.rid} is not published`)
@@ -176,7 +225,7 @@ async function scoreGroupInNode(env: ScorerEnv, url: string, message: GroupMessa
   try {
     response = await fetch(`${url}/score-group`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ rulesetId: message.rid, manifestSha256: ruleset.manifest_sha256, scenarioId: scenarioIdOf(message), snapshots,
-        programCheck: programCheckOf(env), damageCheck: damageCheckOf(env), detail }) })
+        programCheck: programCheckOf(env), damageCheck: damageCheckOf(env), detail, programNamespaces: Object.fromEntries(await programNamespaces(env)) }) })
   } catch {
     throw new LocalScorerUnavailable(url)
   }
@@ -197,26 +246,32 @@ export const programCheckOf = (env: Pick<ScorerEnv, 'LB_PROGRAM_CHECK'>): number
 export const damageCheckOf = (env: Pick<ScorerEnv, 'LB_DAMAGE_CHECK'>): number => shareOf(env.LB_DAMAGE_CHECK, DAMAGE_CHECK)
 
 // detail level of bulk group scores: lean (no breakdown, filled when a board page or build requests it) unless
-// LB_LEAN_BULK is '0'; the interactive lane always scores full
+// LB_LEAN_BULK is '0'; the interactive lane scores full, except the cells off the weapons a build ranks on
+// (JobMessage)
 export const detailOf = (env: Pick<ScorerEnv, 'LB_LEAN_BULK'>): 'full' | 'lean' => env.LB_LEAN_BULK === '0' ? 'full' : 'lean'
+
+// one cell's scores for these builds, one program per program key: in the local node scorer when dev:full runs one,
+// else in this worker
+export async function groupScores(env: ScorerEnv, message: Pick<GroupMessage, 'rid' | 'key'>, snapshots: BuildSnapshot[],
+  services: ScorerServices, detail: 'full' | 'lean'): Promise<{ scores: ScenarioScore[]; runner: 'node' | 'worker' }> {
+  const local = env.LOCAL_SCORER_URL && !services.execute && !services.generate ? env.LOCAL_SCORER_URL : null
+  if (local) return { scores: await scoreGroupInNode(env, local, message, snapshots, detail), runner: 'node' }
+  const session = await loadScoringSession(env, message.rid)
+  const def = session.ruleset.defById.get(scenarioIdOf(message))
+  if (!def) throw new Error(`scenario ${scenarioIdOf(message)} is not in ruleset ${message.rid}`)
+  // one executor for the group, so builds that share an evaluation context measure on one (execute.ts)
+  return { scores: await scoreScenarioGroup(snapshots, def, storedContext(env, session, services, await programNamespaces(env)),
+    { programCheck: programCheckOf(env), damageCheck: damageCheckOf(env), detail }), runner: 'worker' }
+}
 
 // scores one cell of every build in a group message with one program per program key (scoreScenarioGroup), each build
 // with its own result; builds whose reused program differed in a check are logged and scored on their own program
 export async function scoreGroup(env: ScorerEnv, message: GroupMessage, services: ScorerServices = {},
   detail: 'full' | 'lean' = detailOf(env)): Promise<CellResult[]> {
   const snapshots = message.builds.map((build) => unpackSnapshot(fromBase64(build.snap)))
-  const local = env.LOCAL_SCORER_URL && !services.execute && !services.generate ? env.LOCAL_SCORER_URL : null
   const started = Date.now()
-  let scores = local ? await scoreGroupInNode(env, local, message, snapshots, detail) : null
-  const runner = local ? 'node' : 'worker'
-  const session = !scores || message.builds.some((build) => build.cs) ? await loadScoringSession(env, message.rid) : null
-  if (!scores) {
-    const def = session!.ruleset.defById.get(scenarioIdOf(message))
-    if (!def) throw new Error(`scenario ${scenarioIdOf(message)} is not in ruleset ${message.rid}`)
-    // one executor for the group, so builds that share an evaluation context measure on one (execute.ts)
-    scores = await scoreScenarioGroup(snapshots, def, storedContext(env, session!, services),
-      { programCheck: programCheckOf(env), damageCheck: damageCheckOf(env), detail })
-  }
+  const { scores, runner } = await groupScores(env, message, snapshots, services, detail)
+  const session = message.builds.some((build) => build.cs) ? await loadScoringSession(env, message.rid) : null
   const wall = Math.max(0, Date.now() - started)
   const results: CellResult[] = []
   // large groups time one build in TIMING_SAMPLE from a random start, so the board's means are unbiased (the

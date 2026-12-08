@@ -12,10 +12,11 @@ import { emitEditorProgram } from '../editor/emitProgram'
 import type { ActionPlan, ActionTimeline, TimelineEvent } from '../../../domain/rotationActions/types'
 import type { RuntimeRecord } from '../types'
 import gear from '../../../data/rotationGen/gear/triggers.json'
-import { createEffectState, holdStatus } from '../events/execute'
+import ciaccona from '../../../data/rotationGen/characters/1407.json'
+import { createEffectState, holdStatus, playCast } from '../events/execute'
 
 // one member whose press lands three hits and, by its own rules, grants two effects and heals
-function setup(rules?: RuntimeRecord[], owns = ['Kit: Stance'], extra: RuntimeRecord = {}) {
+function setup(rules?: RuntimeRecord[], owns = ['Kit: Stance'], extra: RuntimeRecord = {}, timeline?: ActionTimeline) {
   const press = { name: 'Basic - Press', cast: codes.cast.basic, input: 'basic', timing: { duration: 20 },
     events: [{ id: 1, kind: codes.event.cast, at: 0 },
       ...[0, 1, 2].map((index) => ({ id: 2 + index, kind: codes.event.hit, index, at: 5 * index, damage: { type: 0 } }))] }
@@ -31,8 +32,8 @@ function setup(rules?: RuntimeRecord[], owns = ['Kit: Stance'], extra: RuntimeRe
     members: [{ resonatorId: 1, build: { level: 90, sequence: 0 }, initialControls: {}, offTuneByAction: {}, buildupRateEffects: [],
       weapon: { effects: {}, rules: [] }, echoes: { main: { effects: {}, rules: [] } },
       sonata: { effects: {}, rules: [], onFieldEntryEffects: [] } }] }
-  const plan = { timelines: { owns: { 1: owns }, names: [], runs: {} } } as unknown as ActionPlan
-  return { kits: timelineKits({ 1: kit }, plan), combat }
+  const plan = { team: [{ resonatorId: '1' }], timelines: { owns: { 1: owns }, names: [], runs: {} } } as unknown as ActionPlan
+  return { kits: timelineKits({ 1: kit }, plan, timeline), combat }
 }
 
 const play = (timeline: ActionTimeline, writable: string[] = [], rules?: RuntimeRecord[], owns?: string[], extra?: RuntimeRecord) => {
@@ -43,6 +44,120 @@ const hits = (fight: RuntimeRecord) => fight.trace.filter((entry: RuntimeRecord)
 const stacksOf = (fight: RuntimeRecord, id: number) => fight.effects.find((effect: RuntimeRecord) => effect.id === id)?.stacks ?? 0
 
 describe('reference timeline replay', () => {
+  it('retains a captured Interfered Marker after the same-frame hit that caused the break', () => {
+    const { state } = play({ seconds: 1, events: [
+      [0, 'state', 0, 'Interfered Marker', 1, -2],
+      [0, 'cast', 0, 'Basic - Press', 1],
+      [0, 'cast', 0, '#tuneBreak', -1],
+      [20, 'cast', 0, 'Basic - Press', 1],
+    ] }, [], [], ['Interfered Marker'], {
+      13: { name: 'Interfered Marker', recipient: 'team', maxStacks: 1, duration: 480 },
+    })
+    const trace = state.trace.filter((row: RuntimeRecord) =>
+      row.type === 'effect' && row.effectId === 13 || row.type === 'hit' && row.action === 'Basic - Press')
+    expect(trace.map((row: RuntimeRecord) => row.type)).toEqual(['hit', 'effect', 'hit'])
+    expect(state.trace.find((row: RuntimeRecord) => row.action === 'Basic - Press' && row.type === 'cast')?.timelineEvent).toBe(1)
+  })
+
+  it('activates Vow from a recent heal and HP payment, and Meow from three qualifying payments', () => {
+    const { kits, combat } = setup([], [])
+    combat.members[0].weapon = structuredClone(gear.weapons['21030086'].variants[0])
+    combat.members[0].sonata = structuredClone(gear.sonatas['40'].variants[1])
+    const { state } = playTimeline(kits, combat, { seconds: 16, events: [
+      [0, 'heal', 0], [200, 'hpCost', 0, 0, 9], [205, 'heal', 0],
+      [210, 'hpCost', 0, 0, 15], [220, 'hpCost', 0, 0, 15],
+      [830, 'hpCost', 0, 0, 15], [840, 'hpCost', 0, 0, 15], [850, 'hpCost', 0, 0, 15],
+    ] }, new Set(), new Set())
+    const grants = (name: string) => state.trace.filter((effect: RuntimeRecord) =>
+      effect.type === 'effect' && effect.effect === name && effect.stacks > 0)
+      .map((effect: RuntimeRecord) => [effect.frame, effect.until])
+    expect(grants('Vow for Tomorrow team DMG')).toEqual([[205, 2005]])
+    expect(grants('Final Blaze team ATK')).toEqual([[850, 2650]])
+  })
+
+  it('requires its wearer to self-heal and apply Concord before Thorns can hand off', () => {
+    const { kits, combat } = setup([], [])
+    kits[1].actions[11] = { name: 'Outro', cast: codes.cast.outro, events: [{ id: 11, at: 0, kind: codes.event.cast }],
+      timing: { duration: 0 } }
+    kits[2] = { ...structuredClone(kits[1]), resonatorId: 2 }
+    kits[2].actions[12] = { name: 'Intro', cast: codes.cast.intro, events: [{ id: 12, at: 0, kind: codes.event.cast }],
+      timing: { duration: 0, introQteFrames: 10 } }
+    combat.members.push({ ...structuredClone(combat.members[0]), resonatorId: 2 })
+    combat.members[0].sonata = structuredClone(gear.sonatas['39'].variants[1])
+    const { state } = playTimeline(kits, combat, { seconds: 2, events: [
+      [0, 'swap', 0], [1, 'heal', 0], [2, 'infliction', 0, 'tuneConcordShifting', 1],
+      [3, 'cast', 0, 'Outro', -1],
+      [20, 'heal', 0, 0, '', 'self'], [21, 'cast', 0, 'Outro', -1],
+      [21, 'swap', 1], [21, 'cast', 1, 'Intro', -1], [40, 'swap', 0],
+    ] }, new Set(), new Set())
+    const incoming = Object.entries(combat.members[0].sonata.effects).find(([, effect]) =>
+      (effect as RuntimeRecord).name === 'Thorns of Ambition incoming ATK')?.[0]
+    const trace = state.trace.filter((row: RuntimeRecord) => row.type === 'effect' && String(row.effectId) === incoming)
+    expect(trace.map((row: RuntimeRecord) => [row.frame, row.target, row.stacks])).toEqual([[21, 2, 1], [40, 2, 0]])
+  })
+
+  it('reports a recorded hit missing from the action and preserves the other hit offsets', () => {
+    const timeline: ActionTimeline = { seconds: 1, events: [
+      [0, 'cast', 0, 'Basic - Press', 3, null, [0, 3, 1], [9, 13, 19]],
+    ] }
+    expect(() => play(timeline)).toThrow(/Captured 3 hits for Basic - Press, but the action maps 2/)
+    const { kits, combat } = setup()
+    combat.allowPartial = true
+    combat.omissions = []
+    const { state } = playTimeline(kits, combat, timeline, new Set(), new Set())
+    expect(hits(state).map((row: RuntimeRecord) => row.frame)).toEqual([9, 19])
+    expect(combat.omissions).toEqual([{
+      code: 'missing-recorded-hit-slots', resonatorId: '1', action: 'Basic - Press', expected: 3, matched: 2,
+    }])
+  })
+
+  it('uses the recorded status application', () => {
+    const timeline: ActionTimeline = { seconds: 1, events: [
+      [0, 'cast', 0, 'Basic - Press', 3],
+      [7, 'status', 0, 'fusionBurst', 1],
+      [7, 'infliction', 0, 'fusionBurst', 1, 'Basic - Press'],
+    ] }
+    const { kits, combat } = setup([{ id: 1, when: codes.event.hit, phase: 'beforeHit',
+      operations: [{ op: 'grantEffect', effect: 12 }] }], [], {
+      12: { name: 'Fusion Burst', recipient: 'enemy', maxStacks: 10, status: { key: 'fusionBurst' } },
+    }, timeline)
+    const weapon = structuredClone(gear.weapons['21050076'].variants[0])
+    combat.members[0].weapon = weapon
+    const { state } = playTimeline(kits, combat, timeline, new Set(['enemy.combat.fusionBurst']), new Set())
+    expect(hits(state).map((row: RuntimeRecord) => row.frame)).toEqual([0, 5, 10])
+    const own = Object.entries(weapon.effects).find(([, effect]) => effect.name.endsWith(' Liberation'))?.[0]
+    const grants = state.trace.filter((row: RuntimeRecord) => row.type === 'effect' && String(row.effectId) === own)
+    expect(grants.map((row: RuntimeRecord) => row.frame)).toEqual([7])
+  })
+
+  it('replays a clock infliction without suppressing applications from casts', () => {
+    const timeline: ActionTimeline = { seconds: 1, events: [
+      [0, 'cast', 0, 'Basic - Press', 1],
+      [7, 'infliction', 0, 'fusionBurst', 1],
+    ] }
+    const { kits, combat } = setup([{ id: 1, when: codes.event.hit, phase: 'beforeHit',
+      operations: [{ op: 'grantEffect', effect: 12 }] }], [], {
+      12: { name: 'Fusion Burst', recipient: 'enemy', maxStacks: 10, status: { key: 'fusionBurst' } },
+    }, timeline)
+    const weapon = structuredClone(gear.weapons['21050076'].variants[0])
+    combat.members[0].weapon = weapon
+    const { state } = playTimeline(kits, combat, timeline, new Set(), new Set())
+    const own = Object.entries(weapon.effects).find(([, effect]) => effect.name.endsWith(' Liberation'))?.[0]
+    const grants = state.trace.filter((row: RuntimeRecord) => row.type === 'effect' && String(row.effectId) === own)
+    expect(grants.map((row: RuntimeRecord) => row.frame)).toEqual([0, 7])
+  })
+
+  it('clears a native enemy debuff through the captured enemy marker', () => {
+    const { state } = play({ seconds: 1, events: [
+      [0, 'cast', 0, 'Basic - Press', 1], [1, 'state', 0, 'Spectro RES Shred', 0, -2],
+    ] }, [], [{ id: 'shred', when: codes.event.hit, phase: 'afterHit',
+      operations: [{ op: 'grantEffect', effect: 12 }] }], [], {
+      12: { name: 'Spectro RES Shred', recipient: 'enemy', maxStacks: 1, duration: 100 },
+    })
+    const changes = state.trace.filter((row: RuntimeRecord) => row.type === 'effect' && row.effectId === 12)
+    expect(changes.map((row: RuntimeRecord) => [row.target, row.stacks])).toEqual([['enemy', 1], ['enemy', 0]])
+  })
+
   it.each([false, true])('preserves native shared-effect signals when another owner follows the timeline (reverse: %s)', reverse => {
     const { kits, combat } = setup([{ id: 'grant', when: codes.event.cast,
       operations: [{ op: 'grantEffect', effect: 7 }] }], [], {
@@ -98,6 +213,59 @@ describe('reference timeline replay', () => {
     expect(nodes[1].attached?.conditions.flatMap((condition: RuntimeRecord) => condition.changes) ?? [])
       .not.toContainEqual(expect.objectContaining({ path, value: false }))
   })
+
+  it('routes a timed recipient bonus to a delayed hit after the recipient swaps out', () => {
+    const { kits, combat } = setup([], [])
+    kits[2] = { ...structuredClone(kits[1]), resonatorId: 2 }
+    combat.members.push({ ...structuredClone(combat.members[0]), resonatorId: 2 })
+    const ownerKey = 'team:1:heal_bonus'
+    const path = `runtime.state.controls.${ownerKey}:active`
+    kits[1].effects[11] = { name: 'Healed recipient', recipient: 'actorMember', maxStacks: 1, duration: 360 }
+    kits[1].effectControls = { 11: [[path, true]] }
+    kits[1].recipientConditions = [{ path, effect: 11, includeOwner: true, routeRecipient: true }]
+    const sourceEffect = { ownerKey, targetScope: 'active',
+      condition: { type: 'truthy', from: 'sourceRuntime', path: `state.controls.${ownerKey}:active` },
+      operations: [{ type: 'add_top_stat', stat: 'amplify', value: 15 }] }
+    const output = emitEditorProgram(kits, { ...combat, maxFrames: 5 }, { frame: 5, casts: [], trace: [
+      { type: 'swap', from: 1, to: 2, frame: 1 },
+      { type: 'effect', owner: 1, target: 2, effectId: 11, recipient: 'actorMember', stacks: 1, until: 360, frame: 2 },
+      { type: 'swap', from: 2, to: 1, frame: 3 },
+      { type: 'hit', owner: 2, featureId: 'damage:delayed', frame: 4 },
+    ] }, {
+      resonators: { 1: { source: { skills: [], features: [], effects: [sourceEffect] } },
+        2: { source: { skills: [], features: [{ id: 'damage:delayed' }] } } },
+      memberEffectControls: { 1: kits[1].effectControls },
+      preambleChoices: [{ resonatorId: '1', state: { path, kind: 'toggle', defaultValue: false } }],
+    })
+    const hit = output.items.find((node: RuntimeRecord) => node.type === 'feature')
+    const route = `routing.selectedTargetsByOwnerKey.${ownerKey}`
+    expect(hit.attached?.conditions.flatMap((node: RuntimeRecord) => node.changes))
+      .toContainEqual({ type: 'set', path: route, value: '2', resonatorId: '1' })
+    expect(output.items.flatMap((node: RuntimeRecord) => node.changes ?? []))
+      .not.toContainEqual(expect.objectContaining({ path: route }))
+  })
+
+  it('attributes recorded Outro controls to the source even when a teammate is active', () => {
+    const { kits, combat } = setup([], [])
+    kits[2] = { ...structuredClone(kits[1]), resonatorId: 2 }
+    combat.members.push({ ...structuredClone(combat.members[0]), resonatorId: 2 })
+    const path = 'runtime.state.controls.outroSkill:1:outro:active'
+    const { state } = playTimeline(kits, combat, { seconds: 1, events: [
+      [0, 'swap', 1], [1, 'control', path, true], [25, 'control', path, false],
+    ] }, new Set([path]), new Set())
+    const bundle = { source: { skills: [], features: [] } }
+    const output = emitEditorProgram(kits, { ...combat, maxFrames: state.frame }, {
+      frame: state.frame, casts: [], trace: state.trace,
+    }, {
+      resonators: { 1: bundle, 2: bundle },
+      preambleChoices: [{ resonatorId: '1', state: { path, kind: 'toggle', defaultValue: false } }],
+    })
+    expect(output.items.flatMap((node: RuntimeRecord) => node.changes ?? [])
+      .filter((change: RuntimeRecord) => change.path === path)
+      .map((change: RuntimeRecord) => [change.resonatorId, change.value]))
+      .toEqual([['1', false], ['1', true], ['1', false]])
+  })
+
   it('retains separate Lullaby recipients after swaps and clears them when Soothed Soul ends', () => {
     const { kits, combat } = setup([], [])
     const module: RuntimeRecord = structuredClone(gear.weapons['21030076'].variants[0])
@@ -183,12 +351,13 @@ describe('reference timeline replay', () => {
     expect(features[0].attached?.conditions.flatMap((node: RuntimeRecord) => node.changes) ?? [])
       .not.toContainEqual(expect.objectContaining({ path, value: false }))
   })
-  it.each([[2, 'unison', true], [3, 'unison', false], [3, 'flare', true], [1, 'unison', true]])(
-    'restricts positive hit snapshots to observed recipients (member %s, mode %s)', (actor, mode, expected) => {
+  it.each([[2, 'unison', false, true], [3, 'unison', false, false], [3, 'flare', false, true],
+    [1, 'unison', false, true], [3, 'unison', true, true]])(
+    'checks recipient eligibility (member %s, mode %s, observed payout %s)', (actor, mode, observedHitPayout, expected) => {
       const { kits, combat } = setup([], [])
       const path = 'runtime.state.controls.recipient-window'
       const modePath = 'runtime.state.controls.mode'
-      kits[1].recipientConditions = [{ path, effect: 7, includeOwner: true, whenControl: ['mode', 'unison'] }]
+      kits[1].recipientConditions = [{ path, effect: 7, includeOwner: true, observedHitPayout, whenControl: ['mode', 'unison'] }]
       for (const id of [2, 3]) {
         kits[id] = { ...structuredClone(kits[1]), resonatorId: id, recipientConditions: [] }
         combat.members.push({ ...structuredClone(combat.members[0]), resonatorId: id })
@@ -258,6 +427,30 @@ describe('reference timeline replay', () => {
     const before = output.items.slice(0, output.items.indexOf(node)).flatMap((item: RuntimeRecord) => item.changes ?? [])
     const attached = node.attached?.conditions.flatMap((condition: RuntimeRecord) => condition.changes) ?? []
     expect([...before, ...attached].filter((change: RuntimeRecord) => change.path === path).at(-1)?.value ?? false).toBe(consumed > 0)
+  })
+
+  it.each([0, 2])('uses the observed stack spend (%s) only on the spending skill', consumed => {
+    const path = 'runtime.state.controls.fuel'
+    const { kits, combat } = setup([], [], { 7: { name: 'Kit: Fuel', recipient: 'self', maxStacks: 3 } })
+    kits[1].effectControls = { 7: [[path, { useObservedSpend: true }]] }
+    const { state } = playTimeline(kits, combat, { seconds: 1, events: [
+      [0, 'state', 0, 'Kit: Fuel', 3, 0],
+      [0, 'consume', 0, 'Kit: Fuel', consumed, 'Basic - Press'],
+      [0, 'cast', 0, 'Basic - Press', -1],
+      [30, 'cast', 0, 'Basic - Press', -1],
+    ], owns: { 1: ['Kit: Fuel'] } }, new Set([path]), new Set())
+    const source = { skills: [{ id: 'press' }], features: [{ id: 'damage:press', skillId: 'press' }],
+      effects: [{ trigger: 'skill', operations: [{ type: 'add_skill_multiplier', match: { skillIds: ['press'] },
+        value: { type: 'read', from: 'sourceRuntime', path: 'state.controls.fuel' } }] }] }
+    const output = emitEditorProgram(kits, { ...combat, maxFrames: 60 }, { frame: 60,
+      casts: state.trace.filter((entry: RuntimeRecord) => entry.type === 'cast'), trace: state.trace },
+    { effectControls: kits[1].effectControls, resonators: { 1: { source } },
+      preambleChoices: [{ resonatorId: '1', state: { path, kind: 'select', defaultValue: 0 } }] })
+    const [first, second] = output.items.filter((node: RuntimeRecord) => node.type === 'feature')
+    expect(first.attached.conditions.flatMap((condition: RuntimeRecord) => condition.changes)).toEqual([
+      { type: 'set', path, value: consumed, resonatorId: '1' },
+    ])
+    expect(second.attached?.conditions ?? []).toEqual([])
   })
 
   it('places a captured post-hit heal after same-frame damage', () => {
@@ -819,6 +1012,16 @@ describe('reference timeline replay', () => {
       .map((event: RuntimeRecord) => event.at)).toEqual([0, 5, 10])
   })
 
+  it('prefers an exact authored action name when punctuation distinguishes two actions', () => {
+    const { kits, combat } = setup([], [])
+    kits[1].actions[10].name = 'Basic - Press + Spread'
+    kits[1].actions[11] = { ...structuredClone(kits[1].actions[10]), name: 'Basic - Press: Spread' }
+    const { state } = playTimeline(kits, combat, { seconds: 1, events: [
+      [0, 'cast', 0, 'Basic - Press: Spread', 1],
+    ] }, new Set(), new Set())
+    expect(state.trace.find((entry: RuntimeRecord) => entry.type === 'cast')?.actionId).toBe(11)
+  })
+
   it('lands a captured time-stopped hit at its captured offset, before a later field clear', () => {
     const { kits, combat } = setup([], ['Kit: Stance'])
     kits[1].actions[10].events = [kits[1].actions[10].events[0],
@@ -831,6 +1034,20 @@ describe('reference timeline replay', () => {
     const clear = state.trace.findIndex((entry: RuntimeRecord) => entry.type === 'effect' && entry.effectId === 7 && entry.stacks === 0)
     expect(state.trace[hit].frame).toBe(1)
     expect(hit).toBeLessThan(clear)
+  })
+
+  it('places hits at the same frame on their recorded side of a handoff', () => {
+    const { kits, combat } = setup([], [])
+    kits[2] = { ...structuredClone(kits[1]), resonatorId: 2 }
+    combat.members.push({ ...structuredClone(combat.members[0]), resonatorId: 2 })
+    const { state } = playTimeline(kits, combat, { seconds: 1, events: [
+      [0, 'swap', 0],
+      [1, 'cast', 0, 'Basic - Press', 2, null, [0, 1], [9, 9], null, [0, 1]],
+      [10, 'swap', 1],
+    ] }, new Set(), new Set())
+    const order = state.trace.filter((entry: RuntimeRecord) => entry.frame === 10 &&
+      ['swap', 'hit'].includes(entry.type)).map((entry: RuntimeRecord) => [entry.type, entry.eventId ?? entry.to])
+    expect(order).toEqual([['hit', 2], ['swap', 2], ['hit', 3]])
   })
 
   it('emits converted Frazzle rungs on their inflictor without changing held enemy stacks', () => {
@@ -936,6 +1153,21 @@ describe('reference timeline replay', () => {
     }
     expect(childStacks).toBe(1)
     expect(stacks).toBe(3)
+  })
+
+  it('skips captured controls below their unlock and diagnoses missing controls at their unlock', () => {
+    const { combat, kits } = setup([], [])
+    const path = 'runtime.state.controls.sequence:1:s5_apex:active'
+    const editor = { resonators: { 1: { source: { skills: [], features: [] } } },
+      preambleChoices: [{ resonatorId: '1', state: { path: 'runtime.state.controls.resonator:1:other',
+        kind: 'toggle', defaultValue: false } }], allowPartial: true, omissions: [] }
+    const report = { frame: combat.maxFrames, casts: [], trace: [{ type: 'control', owner: 1, path, value: true, frame: 1 }] }
+    combat.members[0].build.sequence = 2
+    emitEditorProgram(kits, combat, report, editor)
+    expect(editor.omissions).toEqual([])
+    combat.members[0].build.sequence = 5
+    emitEditorProgram(kits, combat, report, editor)
+    expect(editor.omissions).toEqual([{ code: 'unavailable-condition', path, resonatorId: '1' }])
   })
 
   it.each([false, true])('preserves short-attack equipment state across a timed transition (gain: %s)', gain => {
@@ -1150,6 +1382,44 @@ describe('reference timeline replay', () => {
     const grants = state.trace.filter((entry: RuntimeRecord) => entry.type === 'effect' && entry.effectId === 13 && entry.stacks > 0)
     expect(grants.map((entry: RuntimeRecord) => [entry.frame, entry.until])).toEqual([[30, 90]])
     expect(stacksOf(state, 13)).toBe(0)
+  })
+  it('opens Ciaccona Solo Concert on Stage 4, retains it through swaps and ignores rosters until sent off', () => {
+    const own = withTuneBreak({ ...structuredClone(ciaccona), mode: 'beta', codes }, 2)
+    const concertId = Number(Object.keys(own.effects).find(id => own.effects[id].name === 'Ciaccona: Solo Concert'))
+    expect(own.effects[concertId].replayLifecycle).toBe(true)
+    const { kits: template, combat } = setup([])
+    const other = { ...structuredClone(template[1]), resonatorId: 2,
+      rules: [{ id: 'send-off', when: codes.event.cast, actions: [10], operations: [{ op: 'sendOthersOff' }] }] }
+    combat.members[0].resonatorId = 1407
+    combat.members.push({ ...structuredClone(combat.members[0]), resonatorId: 2 })
+    combat.initialOnFieldResonatorId = 1407
+    const plan = { timelines: { owns: { 1407: ['Ciaccona: Solo Concert'] }, names: [], runs: {} } } as unknown as ActionPlan
+    const kits = timelineKits({ 1407: own, 2: other }, plan)
+    const { state } = playTimeline(kits, combat, { seconds: 3, events: [
+      [0, 'swap', 0], [0, 'state', 0, 'Ciaccona: Solo Concert', 1, -1],
+      [0, 'cast', 0, 'Basic - Quadruple Time Steps 4', -1],
+      [85, 'state', 0, 'Ciaccona: Solo Concert', 0, -1],
+      [90, 'swap', 1], [100, 'state', 0, 'Ciaccona: Solo Concert', 0, -1],
+      [110, 'swap', 0], [120, 'swap', 1], [130, 'cast', 1, 'Basic - Press', 1],
+      [140, 'state', 0, 'Ciaccona: Solo Concert', 1, -1],
+    ] }, new Set(), new Set())
+    const changes = state.trace.filter((entry: RuntimeRecord) => entry.type === 'effect' && entry.effectId === concertId)
+    expect(changes.map((entry: RuntimeRecord) => [entry.frame, entry.stacks])).toEqual([[80, 1], [130, 0]])
+    expect(stacksOf(state, concertId)).toBe(0)
+  })
+  it.each([false, true])('retains recorded pending responses when signalling sentOff (native cancellation: %s)', native => {
+    const { kits, combat } = setup([{ id: 'send-off', when: codes.event.cast, actions: [10],
+      operations: [{ op: 'sendOthersOff' }] }], [])
+    const other = { ...structuredClone(kits[1]), resonatorId: 2, rules: [] }
+    combat.members.push({ ...structuredClone(combat.members[0]), resonatorId: 2 })
+    if (native) kits[1].rules[0].operations[0].op = 'sendOthersOff'
+    const fight = createEffectState({ 1: kits[1], 2: other }, combat)
+    playCast(fight, 2, 10, 3)
+    const pending = fight.pending.find((entry: RuntimeRecord) => entry.owner === 2 && entry.frame === 10)
+    expect(pending).toBeDefined()
+    pending.responseId = 123
+    playCast(fight, 1, 10, 0)
+    expect(fight.pending.includes(pending)).toBe(!native)
   })
   it('reacquires a reviewed deterministic cast buff after unobserved expiry', () => {
     const rules = [{ id: 1, when: 0, actions: [10], operations: [

@@ -4,6 +4,8 @@
                TypeScript optimizer scorers.
 */
 
+import { jingranHpSteps } from '@/engine/search/score/jingran.ts'
+
 export function countOneBits(x: number): number {
   let value = x >>> 0
   value = value - ((value >>> 1) & 0x55555555)
@@ -17,7 +19,7 @@ export function calcErToAtk(charId: number, finalER: number, toggle0: number): n
   return toggle0 ? Math.min(erOver * 20, 2600) : Math.min(erOver * 12, 1560)
 }
 
-// Suisui gains 0.2 percentage points per ER point above 200, capped at 12 points at 260 ER.
+// suisui gains 0.2 percentage points per ER point above 200, capped at 12 points at 260 ER
 export function calcReflectingShadows(charId: number, finalER: number): number {
   return charId === 1110 ? Math.min(Math.max(0, finalER - 200) * 0.2, 12) : 0
 }
@@ -56,9 +58,7 @@ export function calcJingranAtk(
     everflowOn: boolean,
 ): number {
   if (charId !== 1212) return 0
-  return sequence >= 3 && everflowOn
-    ? Math.min(Math.max(0, finalHp * 0.05), 2500)
-    : Math.min(Math.max(0, finalHp * 0.036), 1800)
+  return jingranHpSteps(finalHp) * (sequence >= 3 && everflowOn ? 50 : 36)
 }
 
 export function calcJingranFusion(
@@ -67,8 +67,5 @@ export function calcJingranFusion(
     fortuneStacks: number,
 ): number {
   if (charId !== 1212) return 0
-  return (
-    Math.min(Math.max(0, finalHp * 0.0015), 75)
-    + Math.min(Math.max(0, finalHp * 0.00005), 2.5) * Math.max(0, fortuneStacks)
-  ) / 100
+  return jingranHpSteps(finalHp) * (1.5 + 0.05 * Math.max(0, fortuneStacks)) / 100
 }

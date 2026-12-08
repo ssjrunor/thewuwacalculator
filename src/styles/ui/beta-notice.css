@@ -36,6 +36,19 @@
   padding-bottom: 0.9rem;
 }
 
+.bnm__intro a {
+  color: var(--amdl-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--amdl-line-soft);
+  text-underline-offset: 0.2em;
+  transition: text-decoration-color 0.15s ease;
+}
+
+.bnm__intro a:hover {
+  text-decoration-color: var(--amdl-accent);
+}
+
 .bnm__points {
   display: grid;
   gap: 0.45rem;
