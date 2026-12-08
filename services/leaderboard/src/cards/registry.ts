@@ -88,18 +88,10 @@ const SCHEMA = [
 type Row = Omit<CardRecord, 'id'>
 
 const SCHEMA_VERSION = 4
+// the oldest schema a stored shard can be migrated from; every shard was made at or moved to it
+const OLDEST_SCHEMA = 4
 // a stored shard's steps to each version; a new shard is created at the latest
-const MIGRATIONS: Record<number, string> = {
-  2: `ALTER TABLE cards ADD COLUMN source TEXT NOT NULL DEFAULT 'kuro'`,
-  // a card blocked only by its player deleting the build returns to its earlier state; the board retains the deletion
-  3: `UPDATE cards SET status = CASE WHEN image_erased_at IS NULL THEN 'read' ELSE 'rejected' END,
-      reject_reason = CASE WHEN image_erased_at IS NULL THEN NULL ELSE 'deleted' END
-    WHERE status = 'blocked' AND build IS NOT NULL
-      AND EXISTS (SELECT 1 FROM events e WHERE e.card = cards.no AND e.kind = 'card.blocked' AND e.actor LIKE 'uid:%')
-      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.card = cards.no AND e.kind = 'card.blocked' AND e.actor NOT LIKE 'uid:%')`,
-  // a card whose player left the boards had its build deleted and its image erased
-  4: `UPDATE cards SET reject_reason = 'deleted' WHERE reject_reason = 'opted_out'`,
-}
+const MIGRATIONS: Record<number, string> = {}
 
 export const cardImageKey = (card: Pick<CardRecord, 'id' | 'ext'>) => `cards/${card.id}.${card.ext}`
 // the date of the player name a card shows. an uploaded image has no drawn date, so any kuro card's name replaces its
@@ -119,6 +111,7 @@ export class RegistryStore {
       if (!stored) sql.run(`INSERT INTO meta (k, v) VALUES ('shard', ?)`, shard)
       else if (stored.v !== shard) throw new Error(`registry: this storage is shard ${stored.v}'s, not ${shard}'s`)
       const from = stored ? sql.first<{ v: number }>(`SELECT v FROM meta WHERE k = 'schema'`)?.v ?? 1 : SCHEMA_VERSION
+      if (from < OLDEST_SCHEMA) throw new Error(`registry: schema ${from} is older than the oldest migratable schema ${OLDEST_SCHEMA}`)
       for (let version = from + 1; version <= SCHEMA_VERSION; version += 1) sql.run(MIGRATIONS[version])
       if (!stored || from < SCHEMA_VERSION) sql.run(`INSERT OR REPLACE INTO meta (k, v) VALUES ('schema', ?)`, SCHEMA_VERSION)
     })

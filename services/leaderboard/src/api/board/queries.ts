@@ -254,18 +254,16 @@ export async function boards(env: Pick<ApiEnv, 'LB'>, rulesetId: string): Promis
   }) }
 }
 
-// the version of the boards index: the newest change to any board's summary
-export async function boardsVersion(db: D1Database): Promise<string> {
-  return String((await db.prepare('SELECT MAX(updated_at) AS at FROM boards').first<{ at: number | null }>())?.at ?? 0)
-}
+// a change counter the triggers keep (totals, migrations/0001_init.sql): every write to its table adds one, in
+// whatever order the boards' outboxes arrive
+const changes = async (db: D1Database, key: string): Promise<string> =>
+  String((await db.prepare('SELECT n FROM totals WHERE key = ?').bind(key).first<{ n: number }>())?.n ?? 0)
 
-// the version of the uploads list and its strip: the newest shown upload and how many the strip counts, so a removed
-// upload changes it too
-export async function activityVersion(db: D1Database): Promise<string> {
-  const row = await db.prepare(`SELECT (SELECT MAX(at) FROM recent_uploads WHERE shown = 1) AS at,
-    (SELECT COALESCE(SUM(entries), 0) FROM upload_slots) AS n`).first<{ at: number | null; n: number }>()
-  return `${row?.at ?? 0}.${row?.n ?? 0}`
-}
+// the version of the boards index: its count of writes to any board's summary
+export const boardsVersion = (db: D1Database): Promise<string> => changes(db, 'boards_changes')
+
+// the version of the uploads list and its strip: its count of writes to the uploads
+export const activityVersion = (db: D1Database): Promise<string> => changes(db, 'uploads_changes')
 
 // a build's detail object (R2), written once its job finishes; null while it is still being written
 async function detailOf(env: Pick<ApiEnv, 'LB_DATA'>, rulesetId: string, resonator: number, buildId: string,
@@ -396,16 +394,16 @@ export async function playerProfile(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, rulesetI
   }
 }
 
-// what a person's profile is made of: their uids' rows and boards' standings, their account's profile and links
+// what a person's profile is made of: their uids' rows and boards' standings (players.boards_changes counts their
+// writes), their account's profile and links
 export async function profileVersion(db: D1Database, person: Person): Promise<string> {
-  const row = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(p.ver), 0) AS ver,
-      (SELECT MAX(updated_at) FROM player_boards WHERE uid IN (SELECT value FROM json_each(?1))) AS at,
+  const row = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(p.ver), 0) AS ver, COALESCE(SUM(p.boards_changes), 0) AS boards,
       (SELECT MAX(updated_at) FROM documents WHERE kind = 'profile' AND owner_id = ?2) AS doc,
       (SELECT MAX(linked_at) FROM account_uids WHERE account_id = ?2) AS linked,
       ${angelSql('?2')} AS angel
     FROM players p WHERE p.uid IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(person.uids), person.accountId)
-    .first<{ n: number; ver: number; at: number | null; doc: number | null; linked: number | null; angel: number | null }>()
-  return `${row?.n ?? 0}.${row?.ver ?? 0}.${row?.at ?? 0}.${row?.doc ?? 0}.${row?.linked ?? 0}.${row?.angel ?? 0}`
+    .first<{ n: number; ver: number; boards: number; doc: number | null; linked: number | null; angel: number | null }>()
+  return `${row?.n ?? 0}.${row?.ver ?? 0}.${row?.boards ?? 0}.${row?.doc ?? 0}.${row?.linked ?? 0}.${row?.angel ?? 0}`
 }
 
 // the strip draws fifteen local days; sixteen covers them from any time zone
@@ -451,7 +449,7 @@ export async function activity(env: Pick<ApiEnv, 'LB' | 'BOARDS'>, rulesetId: st
       JOIN recent_uploads r ON r.build_id = t.value WHERE b.ruleset_id = ?1 AND r.shown = 1 AND r.at >= ?2 GROUP BY q`).bind(rulesetId, since),
     env.LB.prepare(`SELECT resonator_id, COUNT(*) AS entries FROM recent_uploads WHERE shown = 1 AND at >= ? GROUP BY resonator_id`)
       .bind(boardsFrom),
-    // ranked: on a live board; kept: every kept build (migrations/0012_build_totals.sql)
+    // ranked: on a live board; kept: every kept build (totals.kept_builds)
     env.LB.prepare(`SELECT (SELECT COALESCE(SUM(total), 0) FROM boards WHERE ruleset_id = ?) AS ranked,
       (SELECT COALESCE(MAX(n), 0) FROM totals WHERE key = 'kept_builds') AS kept`).bind(rulesetId),
   ]) as [D1Result<UploadRow>, D1Result<{ q: number; entries: number }>, D1Result<{ q: number; tops: number }>,

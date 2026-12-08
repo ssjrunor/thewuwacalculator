@@ -431,14 +431,14 @@ describe('reference timeline replay', () => {
 
   it.each([0, 2])('uses the observed stack spend (%s) only on the spending skill', consumed => {
     const path = 'runtime.state.controls.fuel'
-    const { kits, combat } = setup([], [], { 7: { name: 'Kit: Fuel', recipient: 'self', maxStacks: 3 } })
+    const { kits, combat } = setup([], ['Kit: Fuel'], { 7: { name: 'Kit: Fuel', recipient: 'self', maxStacks: 3 } })
     kits[1].effectControls = { 7: [[path, { useObservedSpend: true }]] }
     const { state } = playTimeline(kits, combat, { seconds: 1, events: [
       [0, 'state', 0, 'Kit: Fuel', 3, 0],
       [0, 'consume', 0, 'Kit: Fuel', consumed, 'Basic - Press'],
       [0, 'cast', 0, 'Basic - Press', -1],
       [30, 'cast', 0, 'Basic - Press', -1],
-    ], owns: { 1: ['Kit: Fuel'] } }, new Set([path]), new Set())
+    ] }, new Set([path]), new Set())
     const source = { skills: [{ id: 'press' }], features: [{ id: 'damage:press', skillId: 'press' }],
       effects: [{ trigger: 'skill', operations: [{ type: 'add_skill_multiplier', match: { skillIds: ['press'] },
         value: { type: 'read', from: 'sourceRuntime', path: 'state.controls.fuel' } }] }] }

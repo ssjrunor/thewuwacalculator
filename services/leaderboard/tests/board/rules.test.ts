@@ -449,16 +449,6 @@ describe('board rules', () => {
     expect(() => new BoardStore(nodeSql(db), 1506)).toThrow(/schema 6/)
   })
 
-  it('marks the builds of a schema 7 board verified', () => {
-    const { sql, store } = board()
-    const { local } = place(store, A, 1, 10).placement
-    sql.run(`ALTER TABLE builds DROP COLUMN verified`)
-    sql.run(`UPDATE meta SET v = 7 WHERE k = 'schema'`)
-    const migrated = new BoardStore(sql, 1506)
-    expect(migrated.meta('schema')).toBe(SCHEMA_VERSION)
-    expect(migrated.build(local)!.verified).toBe(1)
-  })
-
   it('leaves a board at the current schema as it is', () => {
     const { sql } = board()
     expect(new BoardStore(sql, 1506).meta('schema')).toBe(SCHEMA_VERSION)

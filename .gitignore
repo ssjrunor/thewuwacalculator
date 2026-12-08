@@ -12,6 +12,7 @@ ingest
 node_modules
 /scripts/
 .env
+.env*
 prod-app.json
 
 /settings
