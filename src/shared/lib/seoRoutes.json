@@ -1,15 +1,14 @@
 {
   "siteUrl": "https://thewuwacalculator.com",
   "siteName": "thewuwacalculator",
-  "homeTitle": "thewuwacalculator | Wuthering Waves Calculator, Echo Optimizer & Leaderboards",
+  "homeTitle": "thewuwacalculator",
   "alternateNames": [
     "the wuwa calculator",
     "wuwa calculator",
-    "Wuthering Waves Calculator",
     "thewuwacalculator.com"
   ],
-  "defaultDescription": "thewuwacalculator is a free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboard. Plan builds, compare upgrades and rank your Resonators.",
-  "appDescription": "thewuwacalculator is a free, fan-made Wuthering Waves toolkit: a damage calculator and build planner, a GPU-accelerated Echo optimizer, a team rotation simulator, main stat, Sonata set and weapon suggestions, showcase build cards, build scores, and leaderboards that rank real player builds by simulated damage.",
+  "defaultDescription": "Plan builds, measure damage, find better Echoes and see the best player builds. Free, in your browser.",
+  "appDescription": "A free, fan-made calculator for Wuthering Waves: build damage, team rotations, an Echo optimizer, suggestions, build cards and leaderboards.",
   "siteCategory": "Game utility",
   "siteKeywords": [
     "thewuwacalculator",
@@ -24,7 +23,7 @@
     "WuWa optimizer"
   ],
   "socialImage": "/assets/app/social/home.jpg",
-  "socialImageAlt": "thewuwacalculator home page",
+  "socialImageAlt": "The thewuwacalculator home page",
   "logo": "/icon-512.png",
   "themeColor": "#101820",
   "locale": "en_US",
@@ -71,155 +70,149 @@
   "routes": [
     {
       "path": "/",
-      "title": "Wuthering Waves Calculator, Echo Optimizer & Leaderboards",
-      "description": "thewuwacalculator is a free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboard. Plan builds, compare upgrades and rank your Resonators.",
+      "title": "Home",
+      "description": "Plan builds, measure damage, find better Echoes and see the best player builds. Free, in your browser.",
       "priority": "1.0",
       "changefreq": "weekly",
       "socialImage": "/assets/app/social/home.jpg",
-      "socialImageAlt": "thewuwacalculator home page"
+      "socialImageAlt": "The home page"
     },
     {
       "path": "/modulation",
-      "title": "Wuthering Waves Damage Calculator & Build Planner",
+      "title": "Modulation",
       "crumb": "Modulation",
-      "description": "Set a Resonator's level, weapon, Echoes, Sonata sets and teammates, then read final stats, skill damage and a build score. Free Wuthering Waves damage calculator.",
+      "description": "Set up a build and see its stats, damage and score.",
       "priority": "1.0",
       "changefreq": "weekly",
       "pageType": "WebPage",
       "socialImage": "/assets/app/social/modulation.png",
-      "socialImageAlt": "Modulation, the damage calculator and build planner on thewuwacalculator"
+      "socialImageAlt": "The damage calculator"
     },
     {
       "path": "/optimizer",
-      "title": "Wuthering Waves Echo Optimizer",
+      "title": "Build Optimizer",
       "crumb": "Optimizer",
-      "description": "Find the highest-damage Echo build for a skill or a whole rotation. Search your saved Echoes or theoretical ones with stat limits, set filters and GPU acceleration.",
+      "description": "Find the Echoes that give a build the most damage.",
       "priority": "0.9",
       "changefreq": "weekly",
       "socialImage": "/assets/app/social/optimizer.png",
-      "socialImageAlt": "The Echo optimizer on thewuwacalculator"
+      "socialImageAlt": "The Echo optimizer"
     },
     {
       "path": "/rotation",
-      "title": "Wuthering Waves Rotation & Team DPS Calculator",
+      "title": "Rotations",
       "crumb": "Rotation",
-      "description": "Build, simulate and compare Wuthering Waves team rotations: ordered skills, conditions, loops, a timeline and per-member damage. Save and share rotations.",
+      "description": "Build a team rotation and see the damage each member deals.",
       "priority": "0.9",
       "changefreq": "weekly",
       "socialImage": "/assets/app/social/rotation.png",
-      "socialImageAlt": "The rotation editor on thewuwacalculator"
+      "socialImageAlt": "The rotation editor"
     },
     {
       "path": "/suggestions",
-      "title": "Wuthering Waves Main Stat, Echo Set & Weapon Suggestions",
+      "title": "Suggestions",
       "crumb": "Suggestions",
-      "description": "Rank Echo main stats, Sonata sets and weapons by how much damage each one adds to your Wuthering Waves build, then preview any option on the build.",
+      "description": "See which main stats, Echo sets and weapons add the most damage.",
       "priority": "0.8",
       "changefreq": "weekly",
       "socialImage": "/assets/app/social/suggestions.png",
-      "socialImageAlt": "Build suggestions on thewuwacalculator"
+      "socialImageAlt": "Build suggestions"
     },
     {
       "path": "/showcase",
-      "title": "Wuthering Waves Build Card Maker",
+      "title": "Showcase",
       "crumb": "Showcase",
-      "description": "Make a Wuthering Waves build showcase card with stats, Echoes, weapon, team and build score. Pick Seal or Classic, customize the look and export an image.",
+      "description": "Turn a build into a card and save it as an image.",
       "priority": "0.8",
       "changefreq": "monthly",
       "socialImage": "/assets/app/social/showcase.png",
-      "socialImageAlt": "A showcase build card made on thewuwacalculator"
+      "socialImageAlt": "A build card"
     },
     {
       "path": "/leaderboard",
-      "title": "Wuthering Waves Leaderboards: Top Builds Ranked by Damage",
+      "title": "Leaderboards",
       "crumb": "Leaderboards",
-      "description": "Wuthering Waves build leaderboards. Real player builds read from Kuro build cards, simulated across team and weapon scenarios, and ranked per Resonator by build score.",
+      "description": "Real player builds, ranked by build score.",
       "priority": "0.9",
       "changefreq": "daily",
-      "pageType": "CollectionPage",
-      "socialImage": "/assets/app/social/home.jpg",
-      "socialImageAlt": "Wuthering Waves leaderboards on thewuwacalculator"
+      "pageType": "CollectionPage"
     },
     {
       "path": "/leaderboard/boards",
-      "title": "Wuthering Waves Character Leaderboards",
+      "title": "Boards",
       "crumb": "Boards",
       "parent": "/leaderboard",
-      "description": "Every Wuthering Waves Resonator leaderboard in one place, with each board's top build, size and latest entry. Pick a character to see the best builds ranked.",
+      "description": "A leaderboard for every Resonator.",
       "priority": "0.9",
       "changefreq": "daily",
-      "pageType": "CollectionPage",
-      "socialImage": "/assets/app/social/home.jpg",
-      "socialImageAlt": "Every character leaderboard on thewuwacalculator"
+      "pageType": "CollectionPage"
     },
     {
       "path": "/leaderboard/profiles",
-      "title": "Wuthering Waves Player Profiles",
+      "title": "Profiles",
       "crumb": "Profiles",
       "parent": "/leaderboard",
-      "description": "Browse Wuthering Waves players on the leaderboards and open their profiles to see every ranked build, its scores and its place on each board.",
+      "description": "Everyone with builds on the leaderboards.",
       "priority": "0.6",
       "changefreq": "daily",
-      "pageType": "CollectionPage",
-      "socialImage": "/assets/app/social/home.jpg",
-      "socialImageAlt": "Player profiles on thewuwacalculator"
+      "pageType": "CollectionPage"
     },
     {
       "path": "/docs",
-      "title": "Wuthering Waves Damage Formula, Build Score & Optimizer Docs",
+      "title": "Docs",
       "crumb": "Docs",
-      "description": "How thewuwacalculator computes Wuthering Waves damage, build scores, Echo scores, Crit Value, Tune Break and negative effects, and how the Echo optimizer searches.",
+      "description": "How damage, build scores and the optimizer work.",
       "priority": "0.8",
       "changefreq": "monthly",
       "socialImage": "/assets/app/social/docs.png",
-      "socialImageAlt": "The damage formula docs on thewuwacalculator"
+      "socialImageAlt": "The docs"
     },
     {
       "path": "/guides",
-      "title": "How to Use thewuwacalculator: Illustrated Guides",
+      "title": "Guides",
       "crumb": "Guides",
-      "description": "Step-by-step guides for every page: the damage calculator, rotations, the Echo optimizer, suggestions, showcase cards, the Echo inventory and settings.",
+      "description": "How to use each page, step by step.",
       "priority": "0.7",
       "changefreq": "monthly",
       "socialImage": "/assets/app/social/guides.png",
-      "socialImageAlt": "Guides on thewuwacalculator"
+      "socialImageAlt": "The guides"
     },
     {
       "path": "/changelog",
-      "title": "Changelog: Updates and Wuthering Waves Patch Support",
+      "title": "Changelog",
       "crumb": "Changelog",
-      "description": "Every thewuwacalculator update: new Resonators and weapons for each Wuthering Waves patch, feature releases, data changes and fixes.",
+      "description": "What changed in each update.",
       "priority": "0.5",
       "changefreq": "weekly",
-      "socialImage": "/assets/app/social/changelog.png",
-      "socialImageAlt": "The changelog on thewuwacalculator"
+      "socialImage": "/assets/og/changelog.png",
+      "socialImageAlt": "The latest update"
     },
     {
       "path": "/calibration",
       "title": "Calibration",
-      "description": "Set how thewuwacalculator looks and behaves: themes, wallpaper, fonts, Rover form, preferences, exports, Google Drive backup and local data.",
+      "description": "Themes, preferences and your saved data.",
       "priority": "0.1",
       "noindex": true,
       "socialImage": "/assets/app/social/calibration.png",
-      "socialImageAlt": "Calibration settings on thewuwacalculator"
+      "socialImageAlt": "Calibration settings"
     },
     {
       "path": "/privacy",
       "title": "Privacy Policy",
-      "description": "How thewuwacalculator stores app data on your device, handles optional Google Drive backup and treats the information you provide.",
+      "description": "What data is stored and where.",
       "priority": "0.2",
       "changefreq": "yearly",
       "socialImage": "/assets/app/social/privacy.png",
-      "socialImageAlt": "The privacy policy of thewuwacalculator"
+      "socialImageAlt": "The privacy policy"
     },
     {
       "path": "/terms",
-      "title": "Terms of Service",
-      "description": "The terms for using thewuwacalculator: usage terms, the warranty disclaimer and your responsibilities.",
+      "title": "TOS",
+      "description": "The terms for using thewuwacalculator.",
       "priority": "0.2",
       "changefreq": "yearly",
       "socialImage": "/assets/app/social/terms.png",
-      "socialImageAlt": "The terms of service of thewuwacalculator"
+      "socialImageAlt": "The terms of service"
     }
   ]
 }

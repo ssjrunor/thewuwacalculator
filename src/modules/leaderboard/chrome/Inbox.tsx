@@ -11,13 +11,14 @@ import type { NotificationItem, NotificationKind } from '@/domain/leaderboard/ap
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 import { useNavX } from '@/shared/navigation/useNavX'
 import { sharedResonatorId } from '@/domain/leaderboard/identity'
-import { boardPath } from '../model/listed'
-import { agoText, resFace, resName, score1, scoreInk } from '../model/format'
-import { errorText } from '../model/cardTrack'
+import { boardPath } from '../core/routes'
+import { agoText, pct1 } from '../core/text'
+import { resFace, resName, scoreInk } from '../core/game'
+import { errorText } from '../core/errors'
 import { queryClient } from '@/shared/lib/queryClient'
-import { lbApi } from '../api/client'
-import { refreshMe } from './chrome'
-import { lbKeys, lbq } from '../api/queries'
+import { lbApi } from '../core/api/client'
+import { refreshMe } from '../viewer/session'
+import { lbKeys, lbq } from '../core/api/queries'
 
 const GLYPH: Record<NotificationKind, LucideIcon> = {
   scored: Check, dethroned: Crown, media: ImageIcon, sanction: Shield, appeal: Shield, uid_moved: Unlink,
@@ -38,11 +39,11 @@ function Line({ n }: { n: NotificationItem }) {
   switch (n.kind) {
     case 'scored': {
       const rank = num(d, 'rank'), total = num(d, 'total')
-      return <>your {named} was scored! {score != null ? <em style={scoreInk(score)}>{score1(score)}</em> : null}
+      return <>your {named} was scored! {score != null ? <em style={scoreInk(score)}>{pct1(score)}</em> : null}
         <small>{rank != null && total ? `#${rank} of ${total}` : 'unranked'}</small></>
     }
     case 'dethroned':
-      return <>{who} took #1 on {res ? named : 'a board'}{score != null ? <> with <em style={scoreInk(score)}>{score1(score)}</em></> : null}</>
+      return <>{who} took #1 on {res ? named : 'a board'}{score != null ? <> with <em style={scoreInk(score)}>{pct1(score)}</em></> : null}</>
     case 'media':
       return <>your {str(d, 'purpose') ?? 'image'} was {str(d, 'status') === 'approved' ? 'approved' : 'rejected'}</>
     case 'sanction': {
@@ -82,7 +83,7 @@ export function Inbox({ open: shown, host, trigger, onClose }: {
 }) {
   const navigate = useNavX()
   const popup = useRef<HTMLDivElement | null>(null)
-  // refetch on every open (never fresh) while the last data shows
+  // refetch on every open while the last data shows
   const inbox = useQuery({ ...lbq.notifications(), enabled: shown })
   const items = inbox.data?.notifications ?? null
   const error = inbox.error && !inbox.data ? errorText(inbox.error) : null

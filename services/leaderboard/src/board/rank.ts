@@ -1,38 +1,29 @@
 /*
   Author: Runor Ewhro
-  description: board ranks without counting rows. every facet entry is counted
-               in one of BUCKETS score buckets per seq+region key
-               (sr = seq * 8 + region key) in c<rs>; a facet's counts load on
-               first use, stay in memory and update with every entry write. a
-               rank is the sum of the buckets above plus a count inside one
-               bucket (a few thousand rows at most on a 1.4M board), and a page
-               at any offset starts from its bucket. a filter (sequence, server,
-               or both) sums the matching sr counts once and then updates like
-               the rest.
+  description: board ranks from bucket counts: each facet entry is counted in one of BUCKETS score buckets per
+               seq+region key in c<rs>, and a rank is the sum of the higher buckets plus a count inside one bucket.
+               counts load on first use, stay in memory and update with every entry write.
 */
 
-import { BUCKETS, bucketHigh, bucketOf } from '../lib/score.ts'
-import type { SqlLike, SqlValue } from './sql.ts'
+import { bucketHigh, bucketOf, BUCKETS } from '../shared/score.ts'
+import type { SqlLike, SqlValue } from '../shared/sql.ts'
+import type { SrFilter } from '../shared/board.ts'
 
-/** a sequence and a server (region key 1-5), each optional. */
-export interface SrFilter {
-  seq: number | null
-  region: number | null
-}
+// a sequence and a server (region key 1-5), each optional
 
-/** an entry's key value, -q with 0 for zero; SQLite binds -0 as a float. */
+// an entry's key value, -q with 0 for zero; SQLite binds -0 as a float
 export const nsOf = (q: number): number => (q === 0 ? 0 : -q)
 
 export const NO_FILTER: SrFilter = { seq: null, region: null }
 
-/** seq+region key: a player whose server is hidden has region key 0, which no server filter matches. */
+// seq+region key: a player whose server is hidden has region key 0, which no server filter matches
 export const srOf = (seq: number, regionKey: number): number => seq * 8 + regionKey
 
-export function srMatches(sr: number, filter: SrFilter): boolean {
+function srMatches(sr: number, filter: SrFilter): boolean {
   return (filter.seq === null || Math.floor(sr / 8) === filter.seq) && (filter.region === null || sr % 8 === filter.region)
 }
 
-/** the sql condition (on column `sr`) a filter adds, and its binds. */
+// the sql condition (on column `sr`) a filter adds, with its binds
 export function srSql(filter: SrFilter): { sql: string; binds: SqlValue[] } {
   if (filter.seq !== null && filter.region !== null) return { sql: ' AND sr = ?', binds: [srOf(filter.seq, filter.region)] }
   if (filter.seq !== null) return { sql: ' AND sr BETWEEN ? AND ?', binds: [filter.seq * 8, filter.seq * 8 + 7] }
@@ -53,7 +44,7 @@ interface FacetCounts {
   variants: Map<string, Variant>
 }
 
-/** the ns bound that starts a bucket in rank order: every entry of `bucket` or lower has ns >= this. */
+// the ns bound that starts a bucket in rank order: every entry of `bucket` or lower has ns >= this
 export function bucketStartNs(bucket: number): number {
   const high = bucketHigh(bucket)
   return high === Number.POSITIVE_INFINITY ? Number.MIN_SAFE_INTEGER : -high
@@ -83,7 +74,7 @@ export class RankIndex {
     return found
   }
 
-  /** counts one entry in (delta 1) or out (delta -1), in c<rs> and in memory. */
+  // add one entry to the counts (delta 1) or remove one (delta -1), in c<rs> and in memory
   add(facet: number, sr: number, q: number, delta: 1 | -1): void {
     const bucket = bucketOf(q)
     this.sql.run(`INSERT INTO c${this.rs} (facet, sr, bucket, n) VALUES (?, ?, ?, ?)
@@ -100,7 +91,7 @@ export class RankIndex {
     }
   }
 
-  /** forgets what is in memory (after a rollback, the counts in memory may be ahead of the table). */
+  // clears the counts in memory, which can be ahead of the table after a rollback
   reset(): void {
     this.facets.clear()
   }
@@ -121,12 +112,12 @@ export class RankIndex {
     return found
   }
 
-  /** entry count of a facet under a filter. */
+  // entry count of a facet under a filter
   total(facet: number, filter: SrFilter = NO_FILTER): number {
     return this.variant(facet, filter).total
   }
 
-  /** how many entries sit in buckets above `bucket` (higher scores). */
+  // entries in buckets above `bucket` (higher scores)
   above(facet: number, filter: SrFilter, bucket: number): number {
     const { counts } = this.variant(facet, filter)
     let sum = 0
@@ -134,7 +125,7 @@ export class RankIndex {
     return sum
   }
 
-  /** the rank RANK() gives a score: one more than the entries scoring higher. */
+  // a score's RANK(): one more than the number of higher entries
   rank(facet: number, filter: SrFilter, q: number): number {
     const bucket = bucketOf(q)
     const sr = srSql(filter)
@@ -143,8 +134,8 @@ export class RankIndex {
     return 1 + this.above(facet, filter, bucket) + inside
   }
 
-  /** locates the entry at 0-based `offset` in rank order: its bucket and the matching entries of that bucket before
-        it; null past the end. */
+  // locate the entry at 0-based `offset` in rank order: its bucket and the number of matching entries before it in that
+  // bucket; null past the end
   locate(facet: number, filter: SrFilter, offset: number): { bucket: number; skip: number } | null {
     const { counts, total } = this.variant(facet, filter)
     if (offset < 0 || offset >= total) return null
@@ -157,7 +148,7 @@ export class RankIndex {
     return null
   }
 
-  /** the per-bucket counts of a facet under a filter, top bucket last (read only). */
+  // the per-bucket counts of a facet under a filter, top bucket last (read only)
   counts(facet: number, filter: SrFilter = NO_FILTER): Int32Array {
     return this.variant(facet, filter).counts
   }

@@ -8,24 +8,25 @@ import type { ImageRegion } from '@/engine/echoParser/imageMatching'
 export const CARD_WIDTH = 1920
 export const CARD_HEIGHT = 1080
 
-// a card is read at the bot's own size; anything else of the same shape is scaled to it
+// a card is read at the bot's size; an image of the same shape is scaled to it
 export const MAX_ASPECT_SKEW = 0.01
-// measured on the bench cards: 1120 wide still reads 99.6%, 960 wide falls to 70%
+// measured on the bench cards: 1120 wide reads 99.6%, 960 wide 70%
 export const MIN_CARD_WIDTH = 1120
 export const MIN_CARD_HEIGHT = Math.round((MIN_CARD_WIDTH * CARD_HEIGHT) / CARD_WIDTH)
 
-// the qr code's white plate: on every card, high contrast, and its edges are sharp
+// the qr code's white plate: present on every card, with high contrast and sharp edges
 export const QR_PLATE = {
   left: 1459,
   top: 53,
   width: 237,
-  // rows and columns that cross the plate however the card has drifted
+  // rows and columns that cross the plate at any accepted card offset
   rows: [120, 170, 220],
   columns: [1500, 1580, 1660],
 } as const
 
-// quarter-size median of fixed card elements; alpha marks unchanged pixels. reference cards score 0.4-6.6, including
-// 1120-wide jpeg copies; other game screenshots score at least 42. scripts/analysis/cardFrameTemplate.cjs builds it
+// quarter-size median of fixed card elements, with alpha marking unchanged pixels, built by
+// scripts/analysis/cardFrameTemplate.cjs. reference cards score 0.4-6.6, including 1120-wide jpeg copies, and other
+// game screenshots at least 42
 export const CARD_FRAME = {
   src: '/assets/app/import/card-frame.png',
   width: 480,
@@ -42,8 +43,8 @@ export const SLOT_SPACING = 374
 export const BUILD_REGIONS = {
   // the name region includes the level badge on the same line
   resonatorName: { x: 68, y: 18, width: 700, height: 62 },
-  // start below the name glyphs to exclude adjacent letters; this is the shortest read, and a longer name
-  // ("TheRealFrank" runs to x 228) widens it to its own last letter (PLAYER_NAME)
+  // start below the name glyphs to exclude adjacent letters. this is the shortest read, extended for a longer name
+  // ("TheRealFrank" runs to x 228) to its last letter (PLAYER_NAME)
   playerId: { x: 18, y: 88, width: 200, height: 25 },
   uid: { x: 18, y: 113, width: 200, height: 25 },
   weaponName: { x: 1600, y: 444, width: 284, height: 46 },
@@ -60,19 +61,18 @@ export const BUILD_REGIONS = {
 // catalog weapon icon bounds measured from reference cards
 export const WEAPON_ICON = { x: 1468, y: 454, size: 116 } as const
 
-// the bot card draws Reminiscence: Kronaclaw in neither of its stored forms (the phantom's antlered framing in the
-// plain form's purple), so neither matches and its panel reads as no echo. its own drawing is a third form
-// (scripts/analysis/echoCardArt.mjs), the median of its panels on the local leaderboard's cards
+// the bot card's drawings of two echoes, matched as extra forms because they differ from both stored ones:
+// Reminiscence: Kronaclaw (the median of its panels on the local leaderboard's cards,
+// scripts/analysis/echoCardArt.mjs) and tempest Mephis (cut from the one card with it)
 export const ECHO_CARD_ART = {
-  ids: ['6000194'],
+  ids: ['6000194', '6000039'],
   src: (id: string) => `/assets/app/import/echo-card/${id}.png`,
 } as const
 
-// the bot card draws three standard weapons with other art than their catalog icon, which then scores like a
-// different weapon (Cosmic Ripples ranked below three other rectifiers). an english card names its weapon anyway; a
-// chinese or japanese one has only the icon. these are matched against the card's own drawing
-// (scripts/analysis/weaponCardIcon.mjs): its median over the local leaderboard's cards, masked to where it differs
-// from an empty panel
+// the bot card's drawings of three standard weapons, which differ from their catalog icons and otherwise match
+// another weapon (Cosmic Ripples ranked below three other rectifiers). a chinese or japanese card identifies its
+// weapon only by this icon. each is the median over the local leaderboard's cards, masked to its difference from an
+// empty panel (scripts/analysis/weaponCardIcon.mjs)
 export const WEAPON_CARD_ICON = {
   ids: ['21020015', '21030015', '21050015'],
   // summed rgb distance from the empty panel that counts as weapon art
@@ -80,41 +80,41 @@ export const WEAPON_CARD_ICON = {
   src: (id: string) => `/assets/app/import/weapon-card/${id}.png`,
 } as const
 
-// the name starts where the fixed "Player ID:" label ends and runs to the first wide gap in its gold ink; bright
+// the name starts at the end of the fixed "Player ID:" label and ends at the first wide gap in its gold ink. bright
 // non-gold pixels inside that span are portrait art behind the letters (rebecca's gun): 12.3% of the span on that
 // card, at most 2.1% on every other bench card at full size and 4.8% through a 1120 wide jpeg
 export const PLAYER_NAME = {
   x: 106,
   // a japanese card's "プレイヤーネーム:" ends by x 168
   jaX: 170,
-  // full-width characters sit 17.75 px apart, their ink from 1 or 2 px into each cell
+  // full-width characters are 17.75 px apart, with ink from 1 or 2 px into each cell
   cellPitch: 17.75,
   cellLead: 2,
   maxX: 348,
   y: 88,
   height: 25,
   endGap: 14,
-  // room past the last ink column for the letter's soft edge
+  // padding past the last ink column for antialiased letter edges
   tail: 6,
   artMinBright: 140,
   maxArtShare: 0.07,
 } as const
 
-// a chinese card's uid label ("特徵碼：") is wider than "UID:", which pushes its last digits over the portrait. on two
-// resonators that art crosses them (rebecca's gun, lucy's gold streak) and both reads lose digits, so their art
-// behind the line is kept as a template (scripts/analysis/uidArtTemplate.mjs, from english cards, whose digits end by
-// x 152) and subtracted. measured on the local leaderboard's nine chinese cards of the two: every read was right or a
-// digit short, never another uid, and three reads agreed on all nine
+// a chinese card's uid label ("特徵碼：") is wider than "UID:", so its last digits overlap the portrait. the art of two
+// resonators (rebecca's gun, lucy's gold streak) crosses the digits, so it is stored as a template
+// (scripts/analysis/uidArtTemplate.mjs, from english cards, whose digits end by x 152) and subtracted. on the local
+// leaderboard's nine chinese cards of the two, every read was right or a digit short, and three reads agreed on all
+// nine
 export const UID_ART = {
-  // the template's columns: the art from here right, clear of an english card's digits
+  // the template's columns: the art from here right, which an english card's digits do not reach
   art: { x: 155, y: 111, width: 63, height: 29 },
   // where the digits start after each label's colon
   digitsFrom: { en: 56, zh: 90 },
-  // a pixel this far (rgb distance) from the template is ink; two cuts, so a threshold slip can't agree with itself
+  // rgb distance from the template at which a pixel is ink; two cuts, so agreeing reads use different thresholds
   cuts: [40, 60],
-  // template pixels at least this bright are art that can share a digit's colour (lucy's streak)
+  // template pixels at least this bright are art that can match a digit's colour
   brightArt: 120,
-  // such a pixel is ink when a digit's ink sits this close on both sides of it in the row
+  // a pixel over the template's bright art is ink when a digit's ink is this close on both sides of it in the row
   bridge: 2,
   src: (resonatorId: string) => `/assets/app/import/uid-art/${resonatorId}.png`,
   resonators: ['1308', '1511'] as readonly string[],
@@ -131,7 +131,7 @@ export const LEVEL_BADGE_BAND = { x: 120, y: 24, width: 648, height: 52 } as con
 export const LEVEL_BADGE_PLATE = {
   // a column counts once this many of its pixels are plate gold
   minRows: 8,
-  // the glyphs break the plate, so columns this far apart still join
+  // gap between plate columns that are joined, because the glyphs split the plate
   maxGap: 16,
   // minimum badge width in pixels
   minWidth: 24,
@@ -152,7 +152,7 @@ export interface EchoSlotRegions {
   sideStat: ImageRegion
   cost: ImageRegion
   mainStatLabel: ImageRegion
-  // the band holding the main stat's printed value, star mark included
+  // the band with the main stat's printed value, star mark included
   mainStatValue: ImageRegion
   // the label half of each substat row, wrapped second line included
   substats: ImageRegion[]
@@ -166,7 +166,7 @@ export interface EchoSlotRegions {
 // compression changes its colour
 export const FILLED_PANEL_MIN_INK = 80
 
-// substat rows sit on a fixed pitch, measured from their bullets
+// substat rows have a fixed pitch, measured from their bullets
 export const SUBSTAT_ROW_CENTERS = [892, 926, 960, 994, 1028] as const
 
 // measured row bounds include the first line and any wrapped second line
@@ -177,9 +177,8 @@ const SUBSTAT_ROW = { above: 6, height: 34 } as const
 const SUBSTAT_LABEL = { x: 64, width: 232 } as const
 const SUBSTAT_VALUE = { x: 296, width: 88, above: 12, height: 24 } as const
 
-// classify short labels by first-line ink width on native and 1120px jpeg cards: HP spans 20-21 pixels, ATK and
-// DEF span 24-31, and other labels span at least 70. DEF begins with a 10-13 pixel stem; ATK begins with a 3-7 pixel
-// stroke
+// classify short labels by first-line ink width on native and 1120px jpeg cards: HP is 20-21 pixels, ATK and DEF
+// 24-31, and other labels at least 70. DEF starts with a 10-13 pixel stem, and ATK with a 3-7 pixel stroke
 export const SHORT_LABEL = {
   band: 15,
   minInk: 2,
@@ -222,7 +221,7 @@ export type CardReadGroup = 'resonator' | 'echoes' | 'weapon' | 'player'
 export interface CardReadArea {
   group: CardReadGroup
   region: ImageRegion
-  // what the reader is looking at, in the parser's own words
+  // the current card region, in the parser's terms
   label: string
   // 1-based echo slot for panel areas
   slot?: number

@@ -1,18 +1,17 @@
 /*
   Author: Runor Ewhro
-  description: loading a copy of a board through the transfer routes, as scripts/leaderboard/tools/transfer.mjs sends
-               it: closed without TRANSFER_OPEN, refused over a board that has builds and under another board's name,
-               and read back as the board it copied.
+  description: checks loading a copy of a board through the transfer routes: closed without TRANSFER_OPEN, refused
+               over a board with builds or under another board's name, and equal to its source after loading.
 */
 
 import { afterEach, describe, expect, it } from 'vitest'
 import type { DatabaseSync } from 'node:sqlite'
-import type { LoadPart } from '../src/board/load.ts'
-import { A, B, boardDb, call, env, seedPlayer, setUpAccountHarness, settle } from './accountHarness'
+import type { LoadPart } from '../src/shared/load.ts'
+import { A, B, boardDb, call, env, seedPlayer, setUpAccountHarness, settle } from './accountHarness.ts'
 
 setUpAccountHarness()
 
-// a board's tables as the tool's load parts
+// a board's tables as the parts the tool loads
 function partsOf(db: DatabaseSync): LoadPart[] {
   const own = (name: string) => !name.startsWith('sqlite_') && !name.startsWith('_cf_')
   const schema = (db.prepare(`SELECT name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL AND type IN ('table', 'index')
@@ -66,7 +65,7 @@ describe('transfer', () => {
     expect(await reads()).toEqual(before)
   })
 
-  it('refuses a copy loaded under another board\'s name', async () => {
+  it('rejects a copy loaded under another board\'s name', async () => {
     await seedPlayer(A, 'Alpha', 120)
     await settle()
     ;(env as { TRANSFER_OPEN?: string }).TRANSFER_OPEN = '1'

@@ -1,39 +1,40 @@
 /*
   Author: Runor Ewhro
-  description: one pointer reader for every leaderboard hover surface (the name previews, the kit cards, the stat
-               panel). a surface opens only once the pointer rests on one of its targets for that surface's delay, so
-               a pointer passing over a list on its way somewhere opens nothing and asks the service for nothing. once
-               a surface shows a card, its next target swaps in at once. a press, a scroll or Escape closes every
-               surface, and opening one closes the others.
+  description: the pointer reader for every leaderboard hover surface (name previews, kit cards, the stat panel).
 */
 
-export interface HoverSurface {
+// a surface opens after the pointer rests on one of its targets for the surface's delay, so crossing a list opens
+//   nothing and sends no request
+// an open surface switches to its next target immediately
+// a press, a scroll or Escape closes every surface, and opening one closes the others
+
+interface HoverSurface {
   // its targets, inside the leaderboard (`.lbs`)
   selector: string
   // how long the pointer rests on a target before a closed surface opens, ms
   delay: number
-  // whether it shows a card now; an open surface takes its next target at once
+  // whether it is open; an open surface switches to its next target immediately
   isOpen(): boolean
-  // the pointer rests on a target (or reached one while open); x and y are the pointer's
+  // called when the pointer rests on a target, or reaches one while open; x and y are the pointer's
   open(el: HTMLElement, x: number, y: number): void
-  // the pointer left a target the surface was opened on or asked about
+  // the pointer left the target the surface was opened on
   leave(el: HTMLElement): void
-  // the pointer moved while the surface is open
+  // called when the pointer moves while the surface is open
   move?(x: number, y: number): void
-  // shut at once: a press, a scroll, Escape, another surface opening
+  // closes immediately: a press, a scroll, Escape, another surface opening
   close(): void
-  // a target reached by keyboard focus; without it, focus opens nothing
+  // a target focused by keyboard; without this handler, focus opens nothing
   focus?(el: HTMLElement): void
 }
 
-// the pointer is passing, not resting, while faster than this (px per ms)
+// pointer speed (px per ms) above which it is moving, not resting
 const PASSING = 0.45
 
 const surfaces = new Set<HoverSurface>()
 let attached = false
 let selector = ''
 
-// the target being rested on, and since when the pointer has been slow over it
+// the target under the pointer, and when the pointer slowed down over it
 let pending: { el: HTMLElement; s: HoverSurface; since: number; timer: number } | null = null
 const last = { x: 0, y: 0, t: 0 }
 
@@ -64,7 +65,7 @@ function arm() {
   if (p.el.isConnected) openNow(p.el, p.s)
 }
 
-export function closeHovers() {
+function closeHovers() {
   cancel()
   for (const s of surfaces) if (s.isOpen()) s.close()
 }
@@ -94,7 +95,7 @@ const move = (e: PointerEvent) => {
   const now = performance.now()
   const speed = Math.hypot(e.clientX - last.x, e.clientY - last.y) / Math.max(1, now - last.t)
   last.x = e.clientX; last.y = e.clientY; last.t = now
-  // a pointer still passing over the target restarts its rest
+  // movement over the target restarts its rest
   if (pending && speed > PASSING) { pending.since = now; arm() }
   for (const s of surfaces) if (s.move && s.isOpen()) s.move(e.clientX, e.clientY)
 }
@@ -136,11 +137,10 @@ export function addHoverSurface(s: HoverSurface): () => void {
   }
 }
 
-// the one read ahead being waited on: a pointer rests on one link at a time
+// the pending prefetch; the pointer rests on one link at a time
 let resting = 0
 
-// a link's props that start `ready` once the pointer rests on it (or focus reaches it), for reads ahead of a visit. a
-// pointer passing over the link asks for nothing
+// props for a link that call `ready` once the pointer rests on it or it gets focus, for preloading its page
 export function restingOn(ready: () => void, delay = 110) {
   const stop = () => { window.clearTimeout(resting); resting = 0 }
   return {

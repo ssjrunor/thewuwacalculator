@@ -1,14 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: a ruleset package as content-hashed units, the one place that says which data a result read. every
-               entity gets one unit gathered from every file that contains a piece of it: resonator:<id>, weapon:<id>,
-               echo:<id>, set:<id>, plan:<team>, teammates:<resonator>, selection:<resonator>, selection-team:<team>
-               and def:<resonator:team:weapon>. whatever no entity owns stays in shared:<path>, which every result
-               reads. the ruleset's own id is taken out of every text, so two rulesets that agree on a unit hash it
-               alike. every tool that scopes work by data reads these: anchorgen records each case's units, a package
-               includes them (units.json), a rollout compares a score's units, and a scenario's data fingerprint is
-               the hash of the units it reads (fingerprint.mjs).
+  description: splits a ruleset package into content-hashed units, the data a result can read.
 */
+
+// one unit per entity, from every file with a part of it: resonator:<id>, weapon:<id>, echo:<id>, set:<id>,
+//   plan:<team>, teammates:<resonator>, selection:<resonator>, selection-team:<team>, def:<resonator:team:weapon>;
+//   the rest is shared:<path>, read by every result
+// the ruleset's own id is removed from every text, so equal units of two rulesets hash the same
+// read by anchorgen (each case's units), packages (units.json), rollouts (a score's units) and data fingerprints
+//   (fingerprint.mjs)
 
 import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
@@ -17,9 +17,8 @@ import { actionPlanForHash } from '../../../../src/domain/rotationActions/timeli
 
 const sha = (text) => createHash('sha256').update(text).digest('hex').slice(0, 24)
 
-// whether JSON.stringify writes a value exactly as canonical does: every object's keys already strictly ascending as
-// listed (an object lists index keys first, so one whose keys sort otherwise fails), no undefined array entries and
-// nothing that converts itself. most package values were read from sorted text and pass
+// whether JSON.stringify writes a value in canonical form: every object's keys in ascending order as listed (index
+// keys are listed first), no undefined array entries and no toJSON. most package values pass
 function sortedAsListed(value) {
   if (value === null || typeof value !== 'object') return true
   if (typeof value.toJSON === 'function') return false
@@ -40,7 +39,7 @@ function sortedAsListed(value) {
   return true
 }
 
-// canonical json: sorted keys, so key order never changes a hash
+// canonical json: sorted keys
 export function canonical(value) {
   if (value !== null && typeof value === 'object' && sortedAsListed(value)) return JSON.stringify(value)
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
@@ -60,8 +59,8 @@ const ENTITY_DIRS = [
 const bySource = (entry) => entry?.source ? [entry.source.type === 'echoSet' ? 'set' : entry.source.type, entry.source.id] : null
 const bySelf = (entry) => entry?.type ? [entry.type === 'echoSet' ? 'set' : entry.type, entry.id] : null
 
-// files whose entries belong to entities: split(value, take) passes each entry to take(entry, kind, id), which stores
-// it when the entity is known, and returns the rest of the file, which stays shared
+// files with entries of several entities: split(value, take) passes each entry to take(entry, kind, id), which stores
+// it for a known entity, and returns the rest of the file for the shared unit
 const SPLIT = {
   'data/resonators/catalog.json': (list, take) => list.filter((e) => !take(e, 'resonator', e.id)),
   'data/resonators/picker-catalog.json': (list, take) => list.filter((e) => !take(e, 'resonator', e.id)),
@@ -92,24 +91,24 @@ const SPLIT = {
     teams: Object.fromEntries(Object.entries(teams ?? {}).filter(([id, e]) => !take(e, 'selection-team', id))) }),
   'actions.json': ({ plans, ...rest }, take) => ({ ...rest,
     plans: Object.fromEntries(Object.entries(plans ?? {}).filter(([id, e]) => !take(e, 'plan', id))) }),
-  // the scenario list is one def per scenario. the id, file hashes and version labels say nothing about a
-  // result: the code a result ran is checked by running it, not by the label a ruleset carries. the result
-  // files (refs, offline anchors, units.json) are outputs: a packaged folder hashes as the one it was packaged from
+  // the scenario list is one def per scenario. excluded are the id, file hashes and version labels, which do not affect
+  // a result, and the derived files (offline anchors, units.json), so a packaged folder hashes as its source. the
+  // null refs entry stays, for equal hashes with published rulesets
   'manifest.json': ({ scenarios, id: _id, hashes: _hashes, gameVer: _gameVer, engineVer: _engineVer, rotationVer: _rotationVer,
     ...rest }, take) => ({ ...rest,
     files: (({ anchors: _anchors, units: _units, ...files }) => files)({ ...rest.files, refs: null,
       ...(rest.files?.recipes?.endsWith('/') ? { recipes: 'actions.json' } : {}) }), scenarios: (scenarios ?? []).filter((def) => !take(def, 'def', def.id.slice(def.id.indexOf(':') + 1))) }),
 }
 
-// kinds whose entities exist only when a catalog names them; the others are whatever the file says
+// kinds with entities only for ids in a catalog; other kinds take every id in the file
 const CATALOGS = { resonator: 'data/resonators/catalog.json', weapon: 'data/weapons/catalog.json',
   echo: 'data/echoes/catalog.json', set: 'data/sonata/sets.json' }
 
-// every unit of a package: Map<unit, hash>. `manifest` is the parsed manifest.json and `files` maps each package path
-// to its text (a Buffer reads as utf8), as readRulesetFolder and assembleRuleset return them
+// every unit of a package: Map<unit, hash>. `manifest` is the parsed manifest.json, and `files` maps each package
+// path to its text (a Buffer is read as utf8), as from readRulesetFolder and assembleRuleset
 export function packageUnits({ manifest, files }) {
   const strip = (text) => text.replaceAll(manifest.id, '<ruleset>')
-  // reference values and offline anchors are results over these inputs, not inputs: never a unit
+  // offline anchors, units and the refs entry are derived from these inputs and are not units
   const results = [manifest.files?.refs, manifest.files?.anchors, manifest.files?.units].filter(Boolean)
   const paths = [...files.keys()].filter((path) => path.endsWith('.json'))
     .filter((path) => !results.some((result) => path === result || path.startsWith(result))).sort()
@@ -125,14 +124,14 @@ export function packageUnits({ manifest, files }) {
 
   const pieces = new Map()
   const add = (unit, part) => { if (!pieces.has(unit)) pieces.set(unit, []); pieces.get(unit).push(part) }
-  // a folder of plans (actions/<team>.json) hashes as a single actions.json would: each plan a plan:<team> piece
-  // under that name, and what is left of the file ({ schema, plans: {} }) shared
+  // a folder of plans (actions/<team>.json) hashes as a single actions.json: each plan is a plan:<team> part, and the
+  // rest of the file ({ schema, plans: {} }) is shared
   const planFolder = manifest.files?.recipes?.endsWith('/') ? manifest.files.recipes : null
   const units = new Map()
   const addPlan = (id, plan) => {
     const unit = `plan:${id}`
     const part = `actions.json ${canonical(actionPlanForHash(plan))}`
-    // a plan is the only piece of its unit; the expanded data is released after hashing
+    // a plan is the only content of its unit; the expanded data is released after hashing
     if (planFolder && files.has('actions.json')) add(unit, part)
     else units.set(unit, sha(part))
   }
@@ -181,7 +180,7 @@ export async function rulesetUnits(folder) {
   return packageUnits({ manifest, files })
 }
 
-// the units two unit maps disagree on, a unit present in only one included
+// the units that differ between two unit maps, including a unit in only one
 export function changedUnits(before, after) {
   const changed = new Set()
   for (const [unit, hash] of after) if (before.get(unit) !== hash) changed.add(unit)
@@ -189,8 +188,5 @@ export function changedUnits(before, after) {
   return changed
 }
 
-// a value's hash, for records that are not files (a policy entry, a set of read units)
+// a value's hash, for records without a file (a policy entry, a set of read units)
 export const hashValue = (value) => sha(canonical(value))
-
-// units every result reads: the ones no entity owns
-export const sharedUnit = (unit) => unit.startsWith('shared:') || unit.startsWith('enemy:')

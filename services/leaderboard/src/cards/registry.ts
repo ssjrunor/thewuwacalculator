@@ -1,18 +1,17 @@
 /*
   Author: Runor Ewhro
-  description: one card registry shard: every card whose link hash starts with
-               the shard's hex digit, its outcome and its reads. a card row is
-               about 120 bytes; its image is in CARDS (cards/<card id>.<ext>), and
-               each read's evidence (snapshot and confidence) is also in CARDS
-               (reads/<card id>/<parser ver>.json). cards are deduped here by link
-               hash, before the resonator is known; an uploaded image's hash is of
-               its bytes (lib/hash.ts uploadHash).
+  description: one card registry shard: the cards whose link hash starts with its hex digit, their outcomes and their
+               reads. images and each read's evidence (snapshot and confidence) are objects in CARDS.
 */
 
-import { formatCardId } from '../lib/ids.ts'
-import type { SqlLike } from '../board/sql.ts'
+// a card is deduped by link hash; an uploaded image's hash is of its bytes (shared/hash.ts uploadHash)
+// objects: cards/<card id>.<ext> and reads/<card id>/<parser ver>.json
 
-// where the card's image is from: kuro served it, or someone uploaded it
+import { formatCardId } from '../shared/ids.ts'
+import type { SqlLike } from '../shared/sql.ts'
+import { cardReadKey } from '../shared/r2.ts'
+
+// the source of the card's image: served by kuro, or uploaded
 export type CardSource = 'kuro' | 'upload'
 
 export type CardStatusCode = 'pending' | 'read' | 'rejected' | 'blocked'
@@ -27,16 +26,16 @@ export interface CardRecord {
   byte_size: number
   image_sha256: string
   source: CardSource
-  // when kuro first drew the card, or when an uploaded image was received
+  // when kuro drew the card, or when an uploaded image was received
   kuro_last_modified: number
   fetched_at: number
   status: CardStatusCode
   reject_reason: string | null
   image_erased_at: number | null
-  // what its accepted read said, once read
+  // its accepted read's result, null before one
   uid: number | null
   resonator: number | null
-  // the build it made, once placed
+  // the build created from it, once placed
   build: string | null
   read_ver: string | null
 }
@@ -56,7 +55,7 @@ export interface RefusedCard {
   reason: string
   // when it was last refused
   at: number
-  // the uid its newest read named, if any
+  // the uid read by its newest read, if any
   uid: number | null
   // the R2 key of its newest read's evidence; null when no read finished (read_failed)
   evidence: string | null
@@ -88,15 +87,14 @@ const SCHEMA = [
 type Row = Omit<CardRecord, 'id'>
 
 const SCHEMA_VERSION = 4
-// the oldest schema a stored shard can be migrated from; every shard was made at or moved to it
+// the oldest schema a stored shard can be migrated from
 const OLDEST_SCHEMA = 4
 // a stored shard's steps to each version; a new shard is created at the latest
 const MIGRATIONS: Record<number, string> = {}
 
-export const cardImageKey = (card: Pick<CardRecord, 'id' | 'ext'>) => `cards/${card.id}.${card.ext}`
-// the date of the player name a card shows. an uploaded image has no drawn date, so any kuro card's name replaces its
+// the date of the player name on a card; an uploaded image has no drawn date, so any kuro card's name replaces its
+// name
 export const cardNameAt = (card: Pick<CardRecord, 'source' | 'kuro_last_modified'>) => card.source === 'kuro' ? card.kuro_last_modified : 0
-export const cardReadKey = (cardId: string, parserVer: string) => `reads/${cardId}/${parserVer}.json`
 
 export class RegistryStore {
   readonly sql: SqlLike
@@ -150,14 +148,14 @@ export class RegistryStore {
 
   setStatus(no: number, status: CardStatusCode, reason: string | null, now: number, actor: string | null = null): void {
     this.sql.transaction(() => {
-      // a blocked card stays blocked: only block() sets that state, and nothing after it changes it
+      // a block is final: only block() sets the state, and later changes are ignored
       this.sql.run(`UPDATE cards SET status = ?, reject_reason = ? WHERE no = ? AND (status <> 'blocked' OR ? = 'blocked')`,
         status, reason, no, status)
       this.event(no, status === 'rejected' ? 'card.reject' : `card.${status}`, actor, reason == null ? null : { reason }, now)
     })
   }
 
-  // a card's image is stored again after it was erased: it returns to pending for a fresh read
+  // store an erased card's image again and return the card to pending for a fresh read
   restoreImage(no: number, now: number): void {
     this.sql.transaction(() => {
       this.sql.run(`UPDATE cards SET status = 'pending', reject_reason = NULL, image_erased_at = NULL WHERE no = ? AND status <> 'blocked'`, no)
@@ -172,7 +170,7 @@ export class RegistryStore {
     })
   }
 
-  // records a read once per parser version (evidence is in R2); an accepted read marks the card read
+  // record a read once per parser version (evidence is in R2); an accepted read marks the card read
   recordRead(no: number, read: ReadSummary, now: number): void {
     this.sql.transaction(() => {
       this.sql.run(`INSERT INTO reads (card, parser_ver, outcome, uid, resonator, at) VALUES (?, ?, ?, ?, ?, ?)
@@ -181,7 +179,7 @@ export class RegistryStore {
     })
   }
 
-  // the card is read as this player's build: it is `read`, and names the build it made
+  // place the card as this player's build: its status is `read` and it names the build
   setPlaced(no: number, uid: number, resonator: number, build: string, now: number): void {
     this.sql.transaction(() => {
       this.sql.run(`UPDATE cards SET status = 'read', reject_reason = NULL, uid = ?, resonator = ?, build = ? WHERE no = ? AND status <> 'blocked'`,
@@ -195,20 +193,20 @@ export class RegistryStore {
     return this.get(no)
   }
 
-  // the uid a card's newest read named, for a card refused before it was placed
+  // the uid from a card's newest read, for a card refused before it was placed
   readUid(no: number): number | null {
     return this.sql.first<{ uid: number | null }>(`SELECT uid FROM reads WHERE card = ? AND uid IS NOT NULL ORDER BY at DESC LIMIT 1`, no)?.uid ?? null
   }
 
 
-  // cards refused for one of `reasons` whose images are kept past `before`: retention erases them
+  // cards refused for one of `reasons` with images stored before `before`, for retention to erase
   refusedImages(before: number, limit: number, reasons: readonly string[]): CardRecord[] {
     return this.sql.all<Row>(`SELECT * FROM cards WHERE status = 'rejected' AND fetched_at < ? AND image_erased_at IS NULL
       AND reject_reason IN (SELECT value FROM json_each(?)) LIMIT ?`, before, JSON.stringify(reasons), limit).map((row) => this.withId(row)!)
   }
 
-  // cards refused for one of `reasons` and last refused at or after `since`: a count per reason, and the newest
-  // `limit`. refused cards are few, so they are walked on the status index and dated by their last refusal
+  // cards refused for one of `reasons` at or after `since`: a count per reason, and the newest `limit`. the query walks
+  // the status index, because refused cards are few
   refusals(since: number, reasons: readonly string[], limit: number): { counts: Record<string, number>; recent: RefusedCard[] } {
     const rows = this.sql.all<Row & { refused_at: number }>(`SELECT * FROM (SELECT c.*,
         (SELECT MAX(e.at) FROM events e WHERE e.card = c.no AND e.kind = 'card.reject') AS refused_at
@@ -224,7 +222,7 @@ export class RegistryStore {
     return { counts, recent }
   }
 
-  // cards still pending a read since `before`: their read message was lost
+  // cards pending a read since `before`, whose read message was lost
   stuckPending(before: number, limit: number): CardRecord[] {
     return this.sql.all<Row>(`SELECT * FROM cards WHERE status = 'pending' AND fetched_at < ? LIMIT ?`, before, limit)
       .map((row) => this.withId(row)!)

@@ -1,10 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: the reader browser stays up only for bulk reads: a bulk batch
-               launches with a keep-alive and leaves its browser up on
-               release, a lone card's launch asks for none and closes it, and
-               a lone card that leased a page a bulk batch left up leaves it
-               up as it was.
+  description: checks that the reader browser stays open only after bulk reads: a bulk batch launches it with a
+               keep-alive, and a lone card closes the one it launched and leaves a bulk batch's open.
 */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,7 +43,7 @@ vi.mock('@cloudflare/puppeteer', () => {
   }
 })
 
-const { browserReader, keepsReaderWarm } = await import('../src/api/read/dispatch')
+const { browserReader, keepsReaderWarm } = await import('../src/clients/reader.ts')
 
 const binding = {} as never
 const readOnce = async (keepWarm: boolean) => {
@@ -70,14 +67,14 @@ describe('reader keep-alive', () => {
     expect(state.disconnected).toBe(1)
   })
 
-  it('closes the browser a lone card launched, with no keep-alive asked', async () => {
+  it('closes the browser launched for a lone card, without a keep-alive', async () => {
     await readOnce(false)
     expect(state.launches).toEqual([undefined])
     expect(state.closed).toBe(1)
     expect(state.disconnected).toBe(0)
   })
 
-  it('leaves a bulk batch\'s running page open after a lone card leases it', async () => {
+  it('leaves a bulk batch\'s running page open after a lone card uses it', async () => {
     state.sessions = [{ sessionId: 'warm' }]
     await readOnce(false)
     expect(state.launches).toEqual([])
@@ -85,7 +82,7 @@ describe('reader keep-alive', () => {
     expect(state.disconnected).toBe(1)
   })
 
-  it('counts several cards, or one of a bulk send, as bulk', () => {
+  it('treats several cards, or one of a bulk send, as bulk', () => {
     expect(keepsReaderWarm([{}])).toBe(false)
     expect(keepsReaderWarm([{ bulk: true }])).toBe(true)
     expect(keepsReaderWarm([{}, {}])).toBe(true)

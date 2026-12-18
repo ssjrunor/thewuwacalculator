@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: configures vite, local google auth parity routes, test setup,
-               worker output, and chunk boundaries for the simulation app.
+  description: vite config for the app: local google auth routes, the test setup, worker output and chunk boundaries.
 */
 
 import path from 'node:path'
@@ -22,15 +21,13 @@ import {
 
 const crossOriginIsolationHeaders = {
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
-  // `credentialless` retains cross-origin isolation (SharedArrayBuffer) while
-  // allowing cross-origin images/backgrounds (e.g. imgbb uploads) to load
-  // without the host sending corp headers, which `require-corp` would block
+  // `credentialless` allows cross-origin images (e.g. imgbb uploads) without corp headers while the page stays
+  // cross-origin isolated (SharedArrayBuffer); `require-corp` blocks them
   'Cross-Origin-Embedder-Policy': 'credentialless',
 }
 
 function buildGoogleAuthEnv(mode: string): GglAuthEnv {
-  // dev and preview use the server route handler and need unprefixed server
-  // environment keys
+  // dev and preview use the server route handler, which reads unprefixed server environment keys
   const env = loadEnv(mode, process.cwd(), '')
   return {
     GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
@@ -144,9 +141,8 @@ function lucideMotionTreeShakingPlugin(): VitePlugin {
     name: 'lucide-motion-tree-shaking',
     transform(source, id) {
       if (!id.replaceAll('\\', '/').endsWith('/node_modules/lucide-react-motion/dist/index.js')) return null
-      // lucide-react-motion 0.5.1 retains unused signatures and components
-      // through their displayName writes. keep those writes inside pure
-      // constructors so used icons keep their names and animation definitions
+      // lucide-react-motion 0.5.1 retains unused signatures and components through their displayName writes; move those
+      // writes into pure constructors, which keeps used icons' names and animation definitions
       const code = source
         .replaceAll('= compose(', '= /* @__PURE__ */ compose(')
         .replace(
@@ -165,20 +161,21 @@ export default defineConfig(({ mode }) => ({
       plugins: [responsivePolicyPostcssPlugin()],
     },
   },
-  // brotli-wasm resolves its .wasm asset through import.meta.url, which dep
-  // pre-bundling would break; excluding it lets vite serve the module as-is
+  // exclude brotli-wasm from dep pre-bundling, because it resolves its .wasm asset through import.meta.url
   optimizeDeps: {
-    exclude: ['brotli-wasm'],
+    // exclude packages that resolve their .wasm through new URL(..., import.meta.url)
+    exclude: ['brotli-wasm', 'wasm-webp'],
   },
   test: {
+    globalSetup: ['vitest.globalSetup.ts'],
     setupFiles: ['vitest.setup.ts'],
     // the leaderboard service's Durable Objects run in-process under test
     // (services/leaderboard/tests/durableObjects.ts)
     alias: { 'cloudflare:workers': path.resolve(__dirname, 'services/leaderboard/tests/cloudflareWorkers.ts') },
-    // calculation suites hydrate large registries; bound concurrent workers
-    // so the full suite does not exhaust memory alongside lint and builds
+    // limit concurrent workers, because calculation suites hydrate large registries and the full suite otherwise exhausts
+    // memory next to lint and builds
     maxWorkers: 4,
-    // local-only archives are not part of the maintained test surface
+    // local-only archives are excluded from the test surface
     exclude: [...configDefaults.exclude, 'legacy/**', 'scripts/**', '**/.wrangler/**'],
   },
   worker: {
@@ -203,8 +200,7 @@ export default defineConfig(({ mode }) => ({
             if (['/motion/', '/framer-motion/', '/motion-dom/', '/motion-utils/'].some((name) => id.includes(name))) {
               return 'motion-vendor'
             }
-            // stable vendor groups keep high-churn simulation code from
-            // invalidating framework and icon chunks on every feature edit
+            // stable vendor groups, so a change in simulation code leaves framework and icon chunks cached
             if (
               id.includes('/react/') ||
               id.includes('/react-dom/') ||
@@ -245,8 +241,8 @@ export default defineConfig(({ mode }) => ({
     host: '0.0.0.0',
     port: 5174,
     headers: crossOriginIsolationHeaders,
-    // the leaderboard service runs on its own worker, locally `wrangler dev` in services/leaderboard (port 8787
-    // unless LB_DEV_ORIGIN is set)
+    // the leaderboard service runs on its own worker, locally as `wrangler dev` in services/leaderboard (port 8787 unless
+    // LB_DEV_ORIGIN is set)
     proxy: {
       '/api/lb': { target: process.env.LB_DEV_ORIGIN ?? 'http://localhost:8787', changeOrigin: true },
       '/api/shares': { target: process.env.LB_DEV_ORIGIN ?? 'http://localhost:8787', changeOrigin: true },
@@ -267,7 +263,7 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
-      // the leaderboard service's only entries into the app (services/leaderboard/tsconfig.json maps the same three)
+      // the leaderboard service's only imports of the app (services/leaderboard/tsconfig.json maps the same three)
       '@lb/contract': path.resolve(__dirname, 'src/domain/leaderboard'),
       '@lb/scoring': path.resolve(__dirname, 'src/engine/leaderboard/index.ts'),
       '@lb/parser-version': path.resolve(__dirname, 'src/engine/echoParser/version.ts'),

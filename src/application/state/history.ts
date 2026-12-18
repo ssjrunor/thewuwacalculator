@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: provides small immutable helpers for app-history snapshots,
-               stack trimming, and user-facing history labels derived from
-               changed runtime or persisted domains.
+  description: immutable helpers for app history: snapshots, stack trimming, and labels from the changed runtime or
+               persisted domains.
 */
 
 import type { HistoryMax, PersistedState } from '@/domain/entities/appState'
@@ -47,6 +46,7 @@ const DOMAIN_ROOTS: Record<PersistKey, readonly string[]> = {
   'ui.layout': ['ui'],
   'ui.showcaseCards': ['ui', 'preferences', 'showcaseCards'],
   'ui.savedRotationPreferences': ['ui', 'savedRotationPreferences'],
+  'ui.leaderboard': ['ui', 'leaderboardPreferences'],
   'combat.workspace': ['combat'],
   'simulation.optimizerSettings': ['simulation'],
   'simulation.suggestions': ['simulation'],
@@ -60,6 +60,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
 }
 
+// an own property without evaluating its getter
 function child(value: unknown, key: string | number): { exists: boolean; value: unknown; descriptor?: PropertyDescriptor } {
   if (!isObject(value)) return { exists: false, value: undefined }
   const descriptor = Object.getOwnPropertyDescriptor(value, key)
@@ -71,8 +72,8 @@ function atPath(value: unknown, path: readonly string[]): unknown {
   return value
 }
 
-/** the action's declared domains identify affected state; reference changes tell
- * persistence which of those domains actually changed in this transaction. */
+// the action's declared domains list the affected state, and reference changes select which of those domains changed
+// in this transaction
 export function changedPersistDomains(before: PersistedState, after: PersistedState, domains: PersistKey[]): PersistKey[] {
   return domains.filter((domain) => !Object.is(
     atPath(before, DOMAIN_ROOTS[domain]),
@@ -80,10 +81,12 @@ export function changedPersistDomains(before: PersistedState, after: PersistedSt
   ))
 }
 
+// append the changes between two values, recursing while both are objects or arrays of equal length
 function addChanges(before: unknown, after: unknown, path: (string | number)[], output: PersistChange[], beforeExists = true, afterExists = true): void {
   if (beforeExists && afterExists && Object.is(before, after)) return
   if (beforeExists && afterExists && isObject(before) && isObject(after)
     && Array.isArray(before) === Array.isArray(after)) {
+    // a reorder of items with ids is one change of the whole array
     if (Array.isArray(before) && Array.isArray(after) && before.length === after.length
       && before.every((item) => isObject(item) && typeof item.id === 'string')
       && after.every((item) => isObject(item) && typeof item.id === 'string')
@@ -92,12 +95,13 @@ function addChanges(before: unknown, after: unknown, path: (string | number)[], 
       return
     }
     const keys = new Set([...Object.keys(before), ...Object.keys(after)])
-    // array length changes are represented by the array itself so restoration
-    // cannot leave holes or an incorrect length after a remove/reorder.
+    // an array length change stores the whole array, so a restore has no holes or incorrect length after a remove or
+    // reorder
     if (!Array.isArray(before) || before.length === after.length) {
       for (const key of keys) {
         const oldChild = child(before, key)
         const newChild = child(after, key)
+        // an unchanged getter means an unchanged lazy value
         if (oldChild.descriptor?.get && oldChild.descriptor.get === newChild.descriptor?.get) continue
         addChanges(oldChild.descriptor?.get ? oldChild.descriptor.get.call(before) : oldChild.value,
           newChild.descriptor?.get ? newChild.descriptor.get.call(after) : newChild.value,
@@ -109,7 +113,7 @@ function addChanges(before: unknown, after: unknown, path: (string | number)[], 
   output.push({ path, before, after, beforeExists, afterExists })
 }
 
-/** walk only changed immutable branches; unchanged lazy scenario getters stay cold. */
+// walk only changed immutable branches, which leaves unchanged lazy scenario getters unevaluated
 export function makeHistoryEntry(before: PersistedState, after: PersistedState, domains: PersistKey[], label: string): PrssHistEnt | null {
   const changes: PersistChange[] = []
   const roots = new Set(domains.map((domain) => DOMAIN_ROOTS[domain].join('\u0000')))
@@ -120,17 +124,19 @@ export function makeHistoryEntry(before: PersistedState, after: PersistedState, 
   return changes.length ? { changes, domains: [...new Set(domains)], label } : null
 }
 
+// compress entries with many changes or long arrays
 function shouldCompact(entry: PrssHistEnt): boolean {
   return entry.changes.length > 100 || entry.changes.some((change) =>
     (Array.isArray(change.before) && change.before.length > 32)
     || (Array.isArray(change.after) && change.after.length > 32))
 }
 
-/** manages queued compression work and the active worker. */
+// the queued compression work and the active worker
 export class HistoryCompactor {
   private readonly queue: PrssHistEnt[] = []
   private compacting = false
 
+  // drop queued entries that are no part of the history
   retain(history: Pick<PrssHistStt, 'past' | 'future'>): void {
     if (this.queue.length === 0) return
     const retained = new Set([...history.past, ...history.future])
@@ -139,6 +145,7 @@ export class HistoryCompactor {
     }
   }
 
+  // compress an entry in a worker while idle, one at a time
   queueEntry(entry: PrssHistEnt): void {
     if (typeof Worker === 'undefined' || !shouldCompact(entry)) return
     this.queue.push(entry)
@@ -152,6 +159,7 @@ export class HistoryCompactor {
         worker = new Worker(new URL('./historyCompression.worker.ts', import.meta.url), { type: 'module' })
       } catch { drain(); return }
       worker.onmessage = (event: MessageEvent<{ packed: string | null }>) => {
+        // replace the changes with their packed form when the entry is unchanged since it was sent
         if (event.data.packed && next.changes === changes) {
           next.packed = event.data.packed
           next.changes = []
@@ -181,11 +189,13 @@ export function queueHistoryCompaction(entry: PrssHistEnt): void {
   historyCompactor.queueEntry(entry)
 }
 
+// a shallow copy that preserves getters
 function cloneBranch(value: unknown): Record<string, unknown> | unknown[] {
   if (Array.isArray(value)) return value.slice()
   return Object.defineProperties({}, Object.getOwnPropertyDescriptors(value ?? {}))
 }
 
+// apply one change, copying each object on its path
 function applyOne(root: PersistedState, change: PersistChange, forward: boolean): PersistedState {
   const { path } = change
   const applyAt = (current: unknown, depth: number): unknown => {
@@ -203,6 +213,7 @@ function applyOne(root: PersistedState, change: PersistChange, forward: boolean)
   return applyAt(root, 0) as PersistedState
 }
 
+// apply an entry's changes forward, or in reverse order to undo them
 export function applyHistoryEntry(state: PersistedState, entry: PrssHistEnt, forward: boolean): PersistedState {
   let next = state
   const unpacked = entry.packed
@@ -233,7 +244,7 @@ function areVlsQl(left: unknown, right: unknown): boolean {
 }
 
 export function resFllbHistL(dirtyDomains: PersistKey[]): string {
-  // prefer the most meaningful domain bucket for history labels.
+  // select the most specific domain for a history label
   const domainSet = new Set(dirtyDomains)
 
   if (domainSet.has('library.echoes')) {
@@ -268,6 +279,10 @@ export function resFllbHistL(dirtyDomains: PersistKey[]): string {
     return 'Updated Saved Rotation Preferences'
   }
 
+  if (domainSet.has('ui.leaderboard')) {
+    return 'Updated Leaderboard Preferences'
+  }
+
   if (domainSet.has('ui.appearance')) {
     return 'Updated Appearance'
   }
@@ -283,7 +298,7 @@ export function mkRtUpdHistL(
   previous: ResRuntime,
   next: ResRuntime,
 ): string {
-  // check visible setup areas first for specific history labels.
+  // check visible setup areas first for specific history labels
   if (!areVlsQl(previous.build.echoes, next.build.echoes)) {
     return 'Updated Equipped Echoes'
   }
@@ -316,8 +331,7 @@ export function mkTeamMemRtU(
   previous: TeamMemRtVie,
   next: TeamMemRtVie,
 ): string {
-  // teammate labels mirror the primary runtime labels, but keep the wording
-  // explicit so undo/redo stays readable when team edits are mixed in.
+  // teammate labels match the primary runtime labels with the teammate named, for undo and redo across team edits
   if (!areVlsQl(previous.build.echoes, next.build.echoes)) {
     return 'Updated Teammate Echoes'
   }

@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: builds grouped summaries of active states and effects across
-               the active resonator, teammates, weapon, main echo, and echo
-               sets for simulation report surfaces.
+  description: grouped summaries of active states and effects from the active resonator, teammates, weapon, main echo
+               and echo sets, for simulation report surfaces.
 */
 
 import type { CombatGraph, CombatPart } from '@/domain/entities/combatGraph'
@@ -37,9 +36,9 @@ import { getResSeedBy } from '@/data/catalog/resonatorSeedService'
 import { getSkillType } from '@/domain/gameData/skillTypes'
 import { getSourceOwnerName } from '@/engine/effects/sourceStateDisplay'
 import { getEchoSetDe } from '@/data/gameData/echoSets/effects'
-import { truncTo } from '@/engine/formulas/truncTo'
+import { truncTo } from '@/shared/lib/truncTo'
 
-// a copy of shared/lib/format's toTitle, since the engine cannot import shared
+// a copy of shared/lib/format's toTitle, because the engine cannot import shared
 function toTitle(value: string): string {
   if (!value) return ''
   return value
@@ -54,10 +53,8 @@ export interface StateNode {
   ownerLabel: string
   ownerScope: string
   ownScpLbl: string
-  /**
-     * the node's source; `ownerScope` groups echo and echo set together, and surfaces use this field for the exact
-     * source and its sonata icon.
-     */
+  // the node's source; `ownerScope` groups echo and echo set together, and surfaces use this field for the exact source
+  // and its sonata icon
   source: DataSrcRef
   stateLabels: string[]
   effectLabels: string[]
@@ -115,13 +112,13 @@ function formatValue(value: number, suffix = ''): string {
   return `${normalized}${suffix}`
 }
 
-// signed number formatting used for buffs/debuffs
+// signed number formatting for buffs and debuffs
 function fmtSgndVl(value: number, suffix = ''): string {
   const sign = value >= 0 ? '+' : ''
   return `${sign}${formatValue(value, suffix)}`
 }
 
-// pretty labels for base stat references
+// display labels for base stat references
 function fmtBaseStatL(stat: string): string {
   if (stat === 'atk') return 'ATK'
   if (stat === 'hp') return 'HP'
@@ -129,7 +126,7 @@ function fmtBaseStatL(stat: string): string {
   return toTitle(stat)
 }
 
-// pretty labels for top-level scalar stats
+// display labels for top-level scalar stats
 function fmtTopStatLb(stat: string): string {
   const labels: Record<string, string> = {
     flatDmg: 'Flat DMG',
@@ -501,7 +498,7 @@ function fmtOwnLbl(owner: SrcOwnDef): string {
   return ownerName
 }
 
-// specialized desc for echo set piece summaries like "Moonlit Clouds 2pc"
+// specialized descriptions for echo set piece summaries like "Moonlit Clouds 2pc"
 function fmtEchoSetPc(owner: SrcOwnDef, effectId: string): string {
   const setId = Number(owner.source.id)
   const setDef = Number.isFinite(setId) ? getEchoSetDe(setId) : undefined
@@ -582,7 +579,7 @@ function isSttAct(state: SourceState, context: EffectContext): boolean {
   return Number.isFinite(numericValue) && numericValue !== defaultValue && numericValue !== 0
 }
 
-// resolve skill labels for readable skill-scoped summaries.
+// resolve skill labels for readable skill-scoped summaries
 function resMtchSkllL(
     effect: EffectDef,
     operation: EffectDef['operations'][number],
@@ -622,14 +619,14 @@ function resMtchSkllL(
   return []
 }
 
-// the rotation when modal derives affected skills from the operation metadata
-// used by the evaluator; runtime and skill operations have no reverse index.
+// the rotation when modal resolves affected skills from the operation metadata the evaluator reads; runtime and skill
+// operations have no reverse index
 function opTargetsSkill(
     operation: EffectOperation,
     target: SkillStateSummaryTarget,
 ): boolean {
-  // the when modal mirrors the selected skill's damage formula over every active state, checking each operation
-  // against the formula bucket that can consume it
+  // the when modal evaluates the selected skill's damage formula over every active state, checking each operation
+  // against its formula bucket
   if (operation.type === 'add_base_stat') {
     return targetUsesBaseStat(target, operation.stat)
   }
@@ -681,9 +678,8 @@ function effectTargetsSkill(effect: EffectDef, target: SkillStateSummaryTarget):
   return effect.operations.some((operation) => opTargetsSkill(operation, target))
 }
 
-/* overview stats cover more than one skill: an element row consumes its own attribute bucket plus `all`, and a
-   damage-type row its own bucket plus `all`; this translation sits beside the skill translation, which keeps every
-   source surface filtering the same effect definitions. */
+// overview stats cover several skills: an element row uses its attribute bucket plus `all`, and a damage-type row its
+// own bucket plus `all`
 function opTargetsStat(
     operation: EffectOperation,
     target: StatStateSummaryTarget,
@@ -785,7 +781,7 @@ function statTermsFor(
   })
 }
 
-// escape html because effect labels are later rendered with span markup
+// escape html, because effect labels are rendered with span markup
 function escapeHtml(value: string): string {
   return String(value)
       .replace(/&/g, '&amp;')
@@ -834,7 +830,7 @@ function fmtOpLbls(
       return withHghl(fmtBaseStatL(operation.stat), 'Set to', value)
     }
 
-    // top-level scalar adders like crit rate, flat damage, healing bonus, etc.
+    // top-level scalar adders like crit rate, flat damage and healing bonus
     if (operation.type === 'add_top_stat') {
       const rawValue = evalForm(operation.value, scope)
       const displayValue = operation.stat === 'offTuneBuildupRate' ? rawValue * 100 : rawValue
@@ -973,7 +969,7 @@ function fmtOpLbls(
       })
     }
 
-    // scalar fields on matched skills like fixed damage, extra crit rate, etc.
+    // scalar fields on matched skills like fixed damage and extra crit rate
     if (operation.type === 'add_skill_scalar') {
       const labels = resMtchSkllL(effect, operation)
       const suffix = /CritRate|CritDmg|Bonus$/.test(operation.field) ? '%' : ''
@@ -1008,7 +1004,7 @@ function ownIsVsbl(owner: SrcOwnDef, context: EffectContext): boolean {
   return evalCond(owner.visibleWhen, scope)
 }
 
-// determine whether a source state should appear in the current summary context
+// whether a source state appears in the current summary context
 function sttIsVsbl(state: SourceState, context: EffectContext): boolean {
   if (!(state.requires ?? state.controlDependencies ?? []).every((controlKey) => Boolean(context.sourceRuntime.state.controls[controlKey]))) {
     return false
@@ -1028,9 +1024,8 @@ function sttIsVsbl(state: SourceState, context: EffectContext): boolean {
   return evalCond(state.enabledWhen, stateScope)
 }
 
-// build an effect runtime context for a source runtime relative to the inspected target runtime, resolving source
-// and target contexts separately: sourceFinalStats describes the effect's owner, and base/final/pool describe the
-// target receiving or previewing the effect
+// build an effect runtime context for a source runtime relative to the inspected target runtime: sourceFinalStats is
+// from the effect's owner, and base/final/pool from the target
 function buildContext(
     srcRt: ResRuntime,
     targetRt: ResRuntime,
@@ -1048,14 +1043,13 @@ function buildContext(
       new Set([activeRt.id, ...activeRt.build.team.filter((memberId): memberId is string => Boolean(memberId))]),
   )
 
-  // try to reuse an existing graph participant if available
+  // reuse an existing graph participant if available
   const srcPart =
       graph ? Object.values(graph.participants).find((participant) => participant.resonatorId === srcRt.id) : null
   const tgtPart =
       graph ? Object.values(graph.participants).find((participant) => participant.resonatorId === targetRt.id) : null
 
-  // build one transient graph for both source and target lookups when a summary renders outside the live simulation
-  // graph path
+  // build one transient graph for source and target lookups when a summary renders outside the live simulation graph
   const trnsGrph = !withoutStats && (!srcPart || !tgtPart)
       ? makeCombatGraph({
         actRt: activeRt,
@@ -1071,13 +1065,13 @@ function buildContext(
       prepCtx: CombatContext | null,
       graphPart: CombatPart | null,
   ): CombatContext | null => {
-    // prepared contexts come from callers that already ran the pipeline, graph contexts preserve live targeting, and
-    // transient contexts are the final fallback for detached teammate summaries
+    // prefer a context from a caller that ran the pipeline, then the live graph's, and build a transient one for detached
+    // teammate summaries
     if (prepCtx) {
       return prepCtx
     }
 
-    // callers checking only which effects are active skip the stats pipeline: no context and no stat-driven values
+    // return early without a context or stat-driven values for callers that only check which effects are active
     if (withoutStats) {
       return null
     }
@@ -1163,9 +1157,9 @@ export function makeStateSummary(
       activeRuntime?: ResRuntime | null
       skillTarget?: SkillStateSummaryTarget | null
       statTarget?: StatStateSummaryTarget | null
-      /** only these resonators as sources (the leaderboard reads teammates alone). */
+      // restrict sources to these resonators (the leaderboard reads teammates alone)
       sourceIds?: readonly string[]
-      /** skip the stats pipeline: which effects are on stays exact, but values a formula reads off stats do not. */
+      // skip the stats pipeline: the list of active effects is exact, and values from formulas that read stats are not
       withoutStats?: boolean
     } = {},
 ): StateGroup[] {
@@ -1176,7 +1170,7 @@ export function makeStateSummary(
   const targetRt = actRt
   const activeRt = options.activeRuntime ?? targetRt
 
-  // use explicit target overrides when given, else read them from the active graph participant
+  // use explicit target overrides when given, else the active graph participant's
   const actPart = graph?.participants[graph.activeSlotId]
   const selTrgtByOwn = selTrgtVrrd
       ? { ...selTrgtVrrd }
@@ -1238,7 +1232,7 @@ export function makeStateSummary(
       ? { ...context, source: { type: 'teamEffect' as const, id: 'unisonBoon' } }
       : null
 
-    // collect all owners that can contribute visible states/effects
+    // collect all owners that can contribute visible states or effects
     const owners = [
       ...listOwnersFor('resonator', sourceId),
       ...(!isNoWeaponId(weaponId) ? listOwnersFor('weapon', weaponId) : []),
@@ -1292,7 +1286,7 @@ export function makeStateSummary(
         return []
       }
 
-      // echo set effects can be broken out by piece desc (2pc / 5pc / 3pc)
+      // split echo set effects by piece description (2pc / 5pc / 3pc)
       if (owner.source.type === 'echoSet' && effects.length > 0) {
         const ffctByPc = new Map<string, { labels: string[]; terms: StatSourceTerm[] }>()
 
@@ -1333,7 +1327,7 @@ export function makeStateSummary(
         }
       }
 
-      // standard owner node combines active state labels plus effect labels
+      // a standard owner node combines active state labels and effect labels
       return [
         {
           id: owner.ownerKey,

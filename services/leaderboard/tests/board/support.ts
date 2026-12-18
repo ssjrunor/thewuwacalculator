@@ -1,15 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: boards on node:sqlite for tests: a store over an in-memory
-               database, a small ruleset (three teams, two weapons), and a
-               deterministic random source.
+  description: test boards on node:sqlite: a store over an in-memory database, a small ruleset (three teams, two
+               weapons) and a seeded random source.
 */
 
 import { DatabaseSync } from 'node:sqlite'
-import { nodeSql } from '../../src/board/sql.ts'
+import { nodeSql } from '../../src/shared/sql.ts'
 import { BoardStore } from '../../src/board/store.ts'
-import type { CellDef, PlayerFacts, RulesetInstall } from '../../src/board/types.ts'
-import { packSnapshot } from '../../src/lib/snapshotPack.ts'
+import type { CellDef, PlayerFacts, RulesetInstall } from '../../src/shared/board.ts'
+import { packSnapshot } from '../../src/shared/snapshotPack.ts'
 import type { BuildSnapshot } from '@lb/contract/snapshot'
 
 export const RESONATOR = 1506

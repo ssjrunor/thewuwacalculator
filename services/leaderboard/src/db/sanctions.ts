@@ -1,14 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: sanctions on a uid or an account. a warning is only recorded; a
-               mute blocks writing (documents, uploads, presets) for a
-               time or until lifted; a suspension blocks every action until it
-               expires; a ban blocks every action until lifted, and banned uids
-               are excluded from every list (the banned_uids view). stop and mute
-               checks are only done here.
+  description: sanctions on a uid or an account, and the only stop and mute checks.
 */
 
-import { uuidv7 } from '../lib/ids.ts'
+// warn: recorded only
+// mute: blocks writing (documents, uploads, presets) until it expires or is lifted
+// suspend: blocks every action until it expires
+// ban: blocks every action until lifted, and excludes the uid from every list (the banned_uids view)
+
+import { uuidv7 } from '../shared/ids.ts'
 
 export type SanctionSubject = 'uid' | 'account'
 export type SanctionKind = 'warn' | 'mute' | 'suspend' | 'ban'
@@ -27,7 +27,7 @@ export interface SanctionRow {
   lifted_by: string | null
 }
 
-// the sql condition that a sanction row `x` stops its subject at time `now` (a bind placeholder)
+// the sql condition for sanction row `x` stopping its subject at time `now` (a bind placeholder)
 export const blocking = (x: string, now: string) =>
   `${x}.lifted_at IS NULL AND (${x}.kind = 'ban' OR (${x}.kind = 'suspend' AND ${x}.expires_at > ${now}))`
 
@@ -53,17 +53,17 @@ export async function sanctionsOf(db: D1Database, kind: SanctionSubject, id: str
   return results
 }
 
-// the sanction stopping a uid or an account now (a ban before a suspension), or null
+// the sanction stopping a uid or an account (a ban before a suspension), or null
 export const stoppedBy = (db: D1Database, kind: SanctionSubject, id: string, now: number) =>
   db.prepare(`SELECT * FROM sanctions x WHERE x.subject_kind = ?1 AND x.subject_id = ?2 AND ${blocking('x', '?3')}
     ORDER BY x.kind = 'ban' DESC, x.expires_at DESC LIMIT 1`).bind(kind, id, now).first<SanctionRow>()
 
-// sql condition for sanction row `x` muting its subject at `now`: a live mute or any blocking sanction
+// the sql condition for sanction row `x` muting its subject at `now`: a live mute or any blocking sanction
 const muting = (x: string, now: string) =>
   `${x}.lifted_at IS NULL AND (${x}.kind = 'ban' OR (${x}.kind IN ('mute', 'suspend') AND (${x}.expires_at IS NULL OR ${x}.expires_at > ${now})))`
 
-// the sanction muting a writer now: on the uid written for, on the account, or on any uid linked to the account (a
-// muted uid mutes its person); null when none applies
+// the sanction muting a writer, on the written uid, the account, or any uid linked to the account; null when none
+// applies
 export const mutedBy = (db: D1Database, writer: { uid?: string | null; accountId: string | null }, now: number) =>
   db.prepare(`SELECT * FROM sanctions x WHERE ((x.subject_kind = 'uid' AND (x.subject_id = ?1
       OR x.subject_id IN (SELECT uid FROM account_uids WHERE account_id = ?2))) OR (x.subject_kind = 'account' AND x.subject_id = ?2))
@@ -74,14 +74,10 @@ export const lastSanctionAt = async (db: D1Database, accountId: string): Promise
   (await db.prepare(`SELECT MAX(created_at) AS at FROM sanctions WHERE kind <> 'warn' AND ((subject_kind = 'account' AND subject_id = ?1)
     OR (subject_kind = 'uid' AND subject_id IN (SELECT uid FROM account_uids WHERE account_id = ?1)))`).bind(accountId).first<{ at: number | null }>())?.at ?? null
 
-// every sanction on an account and on the uids linked to it, newest first: what its owner may appeal
+// every sanction on an account and on the uids linked to it, newest first, which its owner may appeal
 export async function sanctionsOfAccount(db: D1Database, accountId: string): Promise<SanctionRow[]> {
   const { results } = await db.prepare(`SELECT * FROM sanctions WHERE (subject_kind = 'account' AND subject_id = ?1)
     OR (subject_kind = 'uid' AND subject_id IN (SELECT uid FROM account_uids WHERE account_id = ?1)) ORDER BY created_at DESC`)
     .bind(accountId).all<SanctionRow>()
   return results
 }
-
-// whether a uid is banned and so excluded from every list (ending the ban restores it)
-export const isBanned = async (db: D1Database, uid: string): Promise<boolean> =>
-  (await db.prepare('SELECT 1 AS n FROM banned_uids WHERE uid = ?').bind(uid).first()) != null

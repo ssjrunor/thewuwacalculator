@@ -1,16 +1,15 @@
 /*
   Author: Runor Ewhro
-  description: the pointer for the effects that follow it across the page (an angel's namecards turning, the glass
-               over their avatars). one listener feeds them all, and they share one frame: every effect measures
-               first and writes after, so no effect's writes force the next one's measures to lay the page out again.
+  description: the pointer for the page-wide effects that follow it (an angel's namecards and avatar glass), with one
+               listener and one shared frame. every effect measures before any writes, which avoids repeated layouts.
 */
 
 export const pointer = { x: 0, y: 0, on: false }
 
-export interface FrameEffect {
+interface FrameEffect {
   // measures the page; no writes
   read(): void
-  // writes what it measured; true asks for another frame
+  // writes the measured values; returns true for another frame
   write(): boolean
 }
 
@@ -26,7 +25,7 @@ function frame() {
   if (again) wakeFrame()
 }
 
-// asks for a frame of every effect
+// requests a frame for every effect
 export function wakeFrame() {
   if (!raf && effects.size) raf = requestAnimationFrame(frame)
 }

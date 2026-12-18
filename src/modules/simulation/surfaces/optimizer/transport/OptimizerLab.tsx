@@ -13,7 +13,7 @@ import { useWorkspaceEvaluationSummary } from '@/modules/simulation/model/evalua
 import {
   getBuildEvaluationGrade,
   getBuildEvaluationTone,
-} from '@/modules/simulation/model/buildEvaluationDisplay.ts'
+} from '@/domain/evaluation/buildPresentation.ts'
 import { OptimizerEchoPreview } from '@/modules/simulation/surfaces/optimizer/transport/OptimizerEchoPreview.tsx'
 
 export function OptimizerLab({

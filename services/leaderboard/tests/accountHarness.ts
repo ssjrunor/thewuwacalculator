@@ -1,24 +1,22 @@
 /*
   Author: Runor Ewhro
-  description: shared setup for tests running the real routes and sql without
-               a ruleset: an in-memory service with one live ruleset and one
-               scenario, a fake oauth provider, card-claimed sessions, sign-in,
-               and players seeded with one scored build. a test file calls
-               setUpAccountHarness() once, then the helpers.
+  description: shared setup for tests over the real routes and sql: an in-memory service with one live ruleset and
+               scenario, a fake oauth provider, sign-in helpers and seeded players. a test file calls
+               setUpAccountHarness() once.
 */
 
 import { afterAll, beforeAll, beforeEach, expect, vi } from 'vitest'
-import type { ApiEnv, ReadMessage } from '../src/env.ts'
-import { discordProfile, type OAuthProvider } from '../src/api/auth/oauth.ts'
-import type { ScoreMessage } from '../src/scorer/messages.ts'
-import { handle } from '../src/api/worker.ts'
-import type { ApiServices } from '../src/api/router.ts'
-import { cellMessagesOfGroup, cellMessagesOfJob, isGroupMessage, isJobMessage, type CellMessage } from '../src/scorer/messages.ts'
-import { sessionTokenHash } from '../src/lib/session.ts'
-import { packSnapshot } from '../src/lib/snapshotPack.ts'
-import { playerFacts } from '../src/api/players.ts'
-import { boardOf, shardOfLink } from '../src/api/stubs.ts'
-import { formatBuildId } from '../src/lib/ids.ts'
+import type { ApiEnv } from '../src/env.ts'
+import { discordProfile, type OAuthProvider } from '../src/auth/oauth.ts'
+import type { ScoreMessage, ReadMessage } from '../src/shared/messages.ts'
+import { handle } from '../src/entries/apiWorker.ts'
+import type { ApiServices } from '../src/http/router.ts'
+import { isGroupMessage, isJobMessage, type CellRef } from '../src/shared/messages.ts'
+import { sessionTokenHash } from '../src/auth/cookies.ts'
+import { packSnapshot } from '../src/shared/snapshotPack.ts'
+import { playerFacts } from '../src/features/people/players.ts'
+import { boardOf, shardOfLink } from '../src/shared/stubs.ts'
+import { formatBuildId } from '../src/shared/ids.ts'
 import { BoardDO } from '../src/board/BoardDO.ts'
 import { CardRegistryDO } from '../src/cards/CardRegistryDO.ts'
 import type { BuildSnapshot } from '@lb/contract/snapshot'
@@ -41,13 +39,16 @@ export const pngOf = (width: number, height: number) => {
 }
 export const PNG = pngOf(64, 64)
 export const GIF = new Uint8Array([...new TextEncoder().encode('GIF89a'), 64, 0, 64, 0, 0, 0, 0, 0x3b])
+// an animated webp header: RIFF, WEBP, a VP8X chunk with the animation flag and a 64 by 64 canvas, and an ANIM chunk
+export const ANIMATED_WEBP = new Uint8Array([...new TextEncoder().encode('RIFF'), 36, 0, 0, 0, ...new TextEncoder().encode('WEBPVP8X'),
+  10, 0, 0, 0, 0x02, 0, 0, 0, 63, 0, 0, 63, 0, 0, ...new TextEncoder().encode('ANIM'), 6, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
 export let env: ApiEnv & { LB: ReturnType<typeof memoryD1>; CARDS: ReturnType<typeof memoryR2>; SCORE_QUEUE: ReturnType<typeof memoryQueue<ScoreMessage>>
   BOARDS: MemoryNamespace<BoardDO>; CARD_REGISTRY: MemoryNamespace<CardRegistryDO> }
 let issuer: Awaited<ReturnType<typeof accessIssuer>>
 let serial = 0
 
-// a provider that approves any code: the code names the person signing in
+// a provider that approves any code, with the code naming the person signing in
 const fakeDiscord: OAuthProvider = {
   authorizeUrl: ({ state, challenge, redirectUri }) =>
     `https://discord.test/authorize?state=${state}&challenge=${challenge}&redirect=${encodeURIComponent(redirectUri)}`,
@@ -62,7 +63,7 @@ const fakeDiscord: OAuthProvider = {
   },
 }
 
-// `devAdmin` signs in as the local `lb` tool does: the dev token, on a request to this machine
+// `devAdmin` signs in as the local `lb` tool does, with the dev token on a request to this machine
 export async function call(method: string, path: string,
   options: { body?: unknown; raw?: Uint8Array; cookie?: string; admin?: boolean; devAdmin?: boolean; devToken?: string; origin?: string; headers?: Record<string, string>
     services?: ApiServices } = {}) {
@@ -84,7 +85,7 @@ const DEV_TOKEN = 'd'.repeat(40)
 
 export const cookieOf = (headers: Headers) => headers.get('set-cookie')?.split(';')[0] ?? null
 
-// a claim session (no account) holding `uid`, proved with a fresh card
+// a claim session (no account) with `uid`, proved by a fresh card
 export async function claimSession(uid: string): Promise<string> {
   const token = `token-${++serial}`
   const hash = await sessionTokenHash(env.SESSION_KEY, token)
@@ -97,7 +98,7 @@ export async function claimSession(uid: string): Promise<string> {
   return `lb_session=${token}`
 }
 
-// signs in with the fake provider as `person` from the session in `cookie` (if any) and returns the resulting cookie
+// sign in with the fake provider as `person` from the session in `cookie` (if any); returns the resulting cookie
 export async function signIn(person: string, cookie?: string): Promise<{ cookie: string | null; landed: string }> {
   const start = await call('GET', '/auth/oauth/discord/start?return=/leaderboard/me', { cookie })
   expect(start.status).toBe(302)
@@ -112,33 +113,47 @@ const seeded = new Map<string, { build: string; card: string; snapHash: string }
 export const buildOf = (uid: string) => seeded.get(uid)?.build ?? `1108-zz${uid.slice(-3)}`
 export const seededCard = (uid: string) => seeded.get(uid)!
 
-// run the boards' alarms (outbox to D1, detail objects) until none has work left
+// run the boards' alarms (outbox to D1, detail objects) until none has pending work
 export const settle = (soonMs?: number) => runAlarms([env.BOARDS, env.CARD_REGISTRY] as Array<MemoryNamespace<unknown>>, { soonMs })
 
 // a board's sqlite database
 export const boardDb = (resonator = '1108') => env.BOARDS.instances.get(resonator)!.storage.db
 
-// what was queued, a group message (bulk work, many builds) taken apart into one cell message per build
-export const cellsOf = (messages: unknown[]): CellMessage[] =>
-  messages.flatMap((message) => isGroupMessage(message) ? cellMessagesOfGroup(message) : isJobMessage(message) ? cellMessagesOfJob(message)
-    : [message as CellMessage])
+// a queued cell of one build, with its message: 'j' a new build's job, 'g' a group of builds (bulk work)
+export type QueuedCell = CellRef & { rid: string; lane?: 'bulk'; via: 'j' | 'g' }
+
+// the cells of every queued job and group message
+export const cellsOf = (messages: unknown[]): QueuedCell[] => messages.flatMap((message): QueuedCell[] => {
+  if (isGroupMessage(message)) {
+    return message.builds.map((build) => ({ res: message.res, local: build.local, gen: build.gen, rs: message.rs, cell: message.cell,
+      key: message.key, rid: message.rid, lane: message.lane, via: 'g' }))
+  }
+  if (isJobMessage(message)) {
+    return message.cells.map((cell) => ({ res: message.res, local: message.local, gen: message.gen, rs: message.rs, cell: cell.cell,
+      key: cell.key, rid: message.rid, via: 'j' }))
+  }
+  return []
+})
 
 // the queued messages, as cells (cellsOf)
 export const takeCells = () => cellsOf(env.SCORE_QUEUE.take())
 
-// the scorer's part: every cell queued (a group's, each of its builds) scores `score` on its board
-export async function scoreQueued(score: number, weapon = 21020086): Promise<number> {
-  const sent = takeCells()
+// act as the scorer: every queued cell (a group's, for each of its builds) scores `score` on its board
+export const scoreQueued = (score: number, weapon = 21020086, stats: Uint8Array | null = null): Promise<number> =>
+  scoreCells(takeCells(), score, weapon, stats)
+
+// each of `sent` scores `score` on its board
+export async function scoreCells(sent: QueuedCell[], score: number, weapon = 21020086, stats: Uint8Array | null = null): Promise<number> {
   for (const message of sent) {
     await boardOf(env, message.res).recordScores(message.res, [{ rs: message.rs, local: message.local, gen: message.gen, cell: message.cell,
-      status: 'ok' as const, score, damage: score * 100, dpr: null, flags: 0, reason: null, weapon, stats: null, detail: null }])
+      status: 'ok' as const, score, damage: score * 100, dpr: null, flags: 0, reason: null, weapon, stats, detail: null }])
   }
   await settle()
   return sent.length
 }
 
-// a player with one active build, scored and on its board; `at` is the upload time and `hide` hides the uid. repeat
-// calls for a uid store another build (a different weapon level), ranked by its score like an upload
+// a player with one active scored build; `at` is the upload time and `hide` hides the uid. repeat calls for a uid
+// store another build (a different weapon level), ranked by its score
 export async function seedPlayer(uid: string, name: string, score: number,
   { at = 1, hide = false, linkHash }: { at?: number; hide?: boolean; linkHash?: string } = {}) {
   env.LB.sqlite.prepare(`INSERT OR IGNORE INTO players (uid, region, last_name, hide_uid, first_seen_at, last_seen_at) VALUES (?, '5', ?, ?, 1, 1)`)
@@ -146,16 +161,16 @@ export async function seedPlayer(uid: string, name: string, score: number,
   return placeScored(uid, score, { at, linkHash, name })
 }
 
-// a read 1108 card of an existing player, placed on its board and scored `score` (null leaves its job scoring);
-// each call creates a new build: its one echo's crit rate differs (levels alone are the same build)
+// a read 1108 card of an existing player, placed on its board and scored `score` (null leaves its job scoring). each
+// call is a new build, because its one echo's crit rate differs (levels alone are the same build)
 export async function placeScored(uid: string, score: number | null, { at = 1, drawnAt = 1, seq = 0, weapon = '21020086', owner = false,
-  linkHash, name = null }: { at?: number; drawnAt?: number; seq?: number; weapon?: string; owner?: boolean; linkHash?: string
-  name?: string | null } = {}): Promise<string> {
+  linkHash, name = null, stats = null }: { at?: number; drawnAt?: number; seq?: number; weapon?: string; owner?: boolean; linkHash?: string
+  name?: string | null; stats?: Uint8Array | null } = {}): Promise<string> {
   const n = ++serial
   const snapshot: BuildSnapshot = { v: 1, gameVer: 'test', uid, name, resonator: { id: '1108', level: 90, sequence: seq, skillLevels: {} },
     weapon: { id: weapon, level: 90 - (n % 10) }, echoes: [{ slot: 0, id: '6000000', set: 0, mainEcho: true,
       main: { primary: { key: 'critDmg', value: 44 }, secondary: { key: 'atkFlat', value: 150 } }, substats: { critRate: n / 10 } }] }
-  // its card, read and placed in the registry as ingest leaves one
+  // its card, read and placed in the registry as ingest does
   const hash = linkHash ?? n.toString(16).padStart(64, '0')
   const registry = shardOfLink(env, hash)
   const { card } = await registry.stub.record(registry.shard, { linkHash: hash, contentType: 'image/jpeg', byteSize: 1,
@@ -165,7 +180,7 @@ export async function placeScored(uid: string, score: number | null, { at = 1, d
   const { placement } = await board.place(1108, { uid: Number(uid), player: (await playerFacts(env.LB, uid))!, card: card.id,
     snap: packSnapshot(snapshot), snapHash, seq, drawnAt, owner, verified: true, now: at })
   expect(env.SCORE_QUEUE.sent).toHaveLength(1)
-  if (score != null) await scoreQueued(score, Number(weapon))
+  if (score != null) await scoreQueued(score, Number(weapon), stats)
   await settle()
   const id = formatBuildId({ resonator: 1108, local: placement.local })
   await registry.stub.setPlaced(registry.shard, card.no, Number(uid), 1108, id)
@@ -186,11 +201,23 @@ export function setUpAccountHarness(): void {
     issuer = await accessIssuer(TEAM, AUD)
     const realFetch = globalThis.fetch
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      // workerd has no redirect 'error'
+      if (init?.redirect === 'error') throw new TypeError('Invalid redirect value, must be one of "follow" or "manual"')
       if (String(input) === `https://${TEAM}/cdn-cgi/access/certs`) return Response.json(issuer.certs)
       if (String(input) === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') return Response.json({ success: true })
-      // the discord image cdn returns the same png for every avatar and banner, and a gif for an animated avatar only
-      if (/^https:\/\/cdn\.discordapp\.com\/avatars\/.*\.gif\?/.test(String(input))) return new Response(GIF, { headers: { 'content-type': 'image/gif' } })
-      if (/^https:\/\/cdn\.discordapp\.com\/.*\.gif\?/.test(String(input))) return new Response(null, { status: 415 })
+      // the discord image cdn: one png for every still avatar and banner, an animated webp for an animated avatar, and for
+      // an animated banner a webp over the store's 6 MB at 1024 and under it at 512
+      const address = String(input)
+      if (/^https:\/\/cdn\.discordapp\.com\/avatars\/.*\.webp\?size=\d+&animated=true$/.test(address)) {
+        return new Response(ANIMATED_WEBP, { headers: { 'content-type': 'image/webp' } })
+      }
+      if (/^https:\/\/cdn\.discordapp\.com\/banners\/.*\.webp\?size=1024&animated=true$/.test(address)) {
+        return new Response(ANIMATED_WEBP, { headers: { 'content-type': 'image/webp', 'content-length': String(7 << 20) } })
+      }
+      if (/^https:\/\/cdn\.discordapp\.com\/banners\/.*\.webp\?size=512&animated=true$/.test(address)) {
+        return new Response(ANIMATED_WEBP, { headers: { 'content-type': 'image/webp' } })
+      }
+      if (/^https:\/\/cdn\.discordapp\.com\/.*\.(gif|webp)\?/.test(address)) return new Response(null, { status: 415 })
       if (String(input).startsWith('https://cdn.discordapp.com/')) return new Response(PNG, { headers: { 'content-type': 'image/png' } })
       return realFetch(input as RequestInfo, init)
     })
@@ -203,7 +230,7 @@ export function setUpAccountHarness(): void {
     env = {
       LB: memoryD1(), CARDS: memoryR2(), LB_DATA: memoryR2(), READ_QUEUE: memoryQueue<ReadMessage>(), SCORE_QUEUE: memoryQueue<ScoreMessage>(),
       BROWSER: {} as never, SUBMIT_LIMIT: allowAll, REPORT_LIMIT: allowAll,
-      APP_ORIGIN: APP, KURO_CARD_HOST: 'kuro.example.test', KURO_CARD_PATH_PREFIX: '/back/', CARD_MAX_BYTES: '4194304',
+      APP_ORIGIN: APP, CARD_UPLOADS_OPEN: '1', KURO_CARD_HOST: 'kuro.example.test', KURO_CARD_PATH_PREFIX: '/back/', CARD_MAX_BYTES: '4194304',
       FRESH_CARD_MAX_AGE_S: '900', SESSION_TTL_S: '2592000', ACCOUNT_SESSION_TTL_S: '15552000', READER_URL: 'https://app.example.test/reader',
       READ_MODE: 'beta', REFUSED_IMAGE_KEEP_DAYS: '30', ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, GROUP_WAIT_MS: '0',
       LINK_HASH_KEY: 'link-key', SESSION_KEY: 'session-key', TURNSTILE_SECRET: 'secret', DEV_ADMIN_TOKEN: DEV_TOKEN,

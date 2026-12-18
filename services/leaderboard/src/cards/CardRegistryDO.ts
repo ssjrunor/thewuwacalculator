@@ -1,13 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: a card registry shard as a Durable Object (idFromName of its hex
-               digit). each method is one call into registry.ts, and every call
-               passes the shard number, which the object reads on its first call.
+  description: a card registry shard as a Durable Object (idFromName of its hex digit): each method is one call into
+               registry.ts with the shard number.
 */
 
 import { DurableObject } from 'cloudflare:workers'
-import { durableSql } from '../board/sql.ts'
-import { loadPart, type LoadPart } from '../board/load.ts'
+import { durableSql } from '../shared/sql.ts'
+import { loadPart, type LoadPart } from '../shared/load.ts'
 import { RegistryStore, type CardStatusCode, type NewCard, type ReadSummary } from './registry.ts'
 
 export class CardRegistryDO extends DurableObject {
@@ -41,7 +40,7 @@ export class CardRegistryDO extends DurableObject {
   async refusals(shard: number, since: number, reasons: readonly string[], limit: number) {
     return this.shard(shard).refusals(since, reasons, limit)
   }
-  // a copy of another deployment's shard, a part at a time (api/moderation/transfer.ts)
+  // copies another deployment's shard, one part at a time (features/devdata/transfer.ts)
   async loadPart(shard: number, part: LoadPart) {
     this.store = null
     return loadPart(this.ctx.storage, part, 'cards', { key: 'shard', value: shard })

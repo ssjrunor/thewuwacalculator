@@ -1,16 +1,13 @@
 /*
   Author: Runor Ewhro
-  description: tests the stored program cache. programs are keyed by the running generator (a ruleset packaged with
-               another generator gets no program made by that generator's code) and by the scenario with the scored
-               seat's echoes reduced to the generator's reads: builds differing only in substats or echo stats share
-               one program, a different main echo, set count or tune break boost gets its own, and an unshared key
-               includes the full echoes. with the scenario's reads, game data moves the key only through units the
-               scenario reads.
+  description: checks the stored program cache: programs are keyed by the running generator, the scenario's data
+               units, and the scored seat's echoes reduced to the generator's reads, or the full echoes for an
+               unshared key.
 */
 
 import { describe, expect, it } from 'vitest'
 import { programShelf, type RotationStore } from '@/engine/leaderboard'
-import type { OpenedRuleset } from '@/engine/leaderboard/rulesetReader'
+import type { OpenedRuleset } from '@/engine/leaderboard/ruleset'
 import type { InterpretedProgram } from '@/engine/rotationGen'
 
 const PACKAGED = 'packaged-generator'
@@ -61,27 +58,27 @@ describe('the program shelf', () => {
     expect(await programShelf(store, none, null).keyOf(plan, scenario, true)).toBeNull()
   })
 
-  it('shares a key across builds that differ only in what the generator does not read', async () => {
+  it('shares a key across builds that differ only in values the generator does not read', async () => {
     const shelf = programShelf(memoryStore(), ruleset, 'gen')
     const key = (seat: Echo[], share = true, id?: string) => shelf.keyOf(plan, scenarioOf(seat, id), share)
     const base = await key(echoes())
-    // substats, echo main stats, a repeated echo's slot order and another ruleset's scenario id: the same program
+    // substats, echo main stats, a repeated echo's slot order and another ruleset's scenario id give the same program
     expect(await key(echoes((list) => { list[1].substats = { critDmg: 21 } }))).toBe(base)
     expect(await key(echoes((list) => { list[2].mainStats.primary = { key: 'atkPercent', value: 33 } }))).toBe(base)
     expect(await key(echoes((list) => { [list[3], list[4]] = [list[4], list[3]] }))).toBe(base)
     expect(await key(echoes(), true, 'ruleset-b:1506:t1:21050046')).toBe(base)
-    // what it reads: the main echo, a set's distinct pieces, tune break boost
+    // the key's inputs: the main echo, a set's distinct pieces, tune break boost
     expect(await key(echoes((list) => { list[0].mainEcho = false; list[1].mainEcho = true }))).not.toBe(base)
     expect(await key(echoes((list) => { list[2].id = list[1].id }))).not.toBe(base)
     expect(await key(echoes((list) => { list[4].set = 7 }))).not.toBe(base)
     expect(await key(echoes((list) => { list[3].substats = { tuneBreakBoost: 4 } }))).not.toBe(base)
-    // unshared, any echo change is another key
+    // without sharing, any echo change gives another key
     const whole = await key(echoes(), false)
     expect(whole).not.toBe(base)
     expect(await key(echoes((list) => { list[1].substats = { critDmg: 21 } }), false)).not.toBe(whole)
   })
 
-  it('with reads, keys on the units the scenario reads and the gear the key includes, and on none of the rest of the catalog', async () => {
+  it('keys with reads on the scenario\'s units and the key\'s gear, excluding the rest of the catalog', async () => {
     const units = {
       'shared:a.json': 'a1', 'enemy:1': 'e1', 'resonator:1506': 'r1', 'def:1506:t1:21050046': 'd1',
       'echo:6000038': 'm1', 'echo:6000040': 'x1', 'echo:6000099': 'u1', 'set:7': 's7', 'set:9': 's9', 'set:12': 's12',
@@ -90,24 +87,24 @@ describe('the program shelf', () => {
       { units: async () => new Map(Object.entries({ ...units, ...patch })), generatorSha: async () => PACKAGED } as unknown as OpenedRuleset, 'gen')
       .keyOf(plan, scenarioOf(seat), true, ['def:1506:t1:21050046', 'resonator:1506', 'shared'])
     const base = await keyWith()
-    // an echo nobody wears, an unworn set and a worn echo the key does not include (not the main echo): the same key
+    // unchanged key: an echo not worn, a set not worn, and a worn echo outside the key (not the main echo)
     expect(await keyWith({ 'echo:6000099': 'u2' })).toBe(base)
     expect(await keyWith({ 'set:12': 's12b' })).toBe(base)
     expect(await keyWith({ 'echo:6000040': 'x2' })).toBe(base)
     expect(await keyWith({ 'echo:6000100': 'new' })).toBe(base)
-    // the main echo, a worn set, a shared or enemy unit and the scenario's own reads move it
+    // changed key: the main echo, a worn set, a shared or enemy unit and the scenario's own reads
     expect(await keyWith({ 'echo:6000038': 'm2' })).not.toBe(base)
     expect(await keyWith({ 'set:9': 's9b' })).not.toBe(base)
     expect(await keyWith({ 'shared:a.json': 'a2' })).not.toBe(base)
     expect(await keyWith({ 'enemy:1': 'e2' })).not.toBe(base)
     expect(await keyWith({ 'def:1506:t1:21050046': 'd2' })).not.toBe(base)
-    // keys without reads cover the catalog, so they differ from keys with them
+    // keys without reads include the whole catalog, so they differ from keys with them
     const catalog = await programShelf(memoryStore(), { units: async () => new Map(Object.entries(units)), generatorSha: async () => PACKAGED } as
       unknown as OpenedRuleset, 'gen').keyOf(plan, scenarioOf(echoes()), true)
     expect(catalog).not.toBe(base)
   })
 
-  it('puts and gets a program, and caches it in the isolate for the next shelf', async () => {
+  it('stores and returns a program, and caches it in the isolate for the next instance', async () => {
     const store = memoryStore()
     const first = programShelf(store, ruleset, 'cached-gen')
     const key = (await first.keyOf(plan, scenarioOf(echoes()), true))!
@@ -115,7 +112,7 @@ describe('the program shelf', () => {
     expect(first.stats).toEqual({ hits: 0, misses: 1 })
     await first.put(key, program('first'))
     expect(store.keys()).toEqual([key])
-    // a later message's cache reads it from the isolate, skipping the store
+    // a later message's cache reads it from the isolate and skips the store
     const reads = store.reads
     const second = programShelf(store, ruleset, 'cached-gen')
     expect(await second.get(key)).toEqual(program('first'))

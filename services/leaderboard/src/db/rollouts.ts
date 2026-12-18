@@ -1,14 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: rollout records. a rollout names a published ruleset to score
-               every kept build into; each board reads it from the catalog,
-               installs the ruleset as rolling and fans its builds out on the
-               bulk lane (BoardDO.syncCatalog, rollOut). the ruleset goes live
-               once every board has scored it (moderation/rollouts.ts).
+  description: rollout records: each names a published ruleset that every board installs as rolling and scores its
+               stored builds into on the bulk lane, and that goes live when all boards finish
+               (features/rulesets/rollouts.ts).
 */
 
-// reuse: an old score stands where its reads are unchanged and the scorer is the same code or its scenario's check
-// confirms the new one (BoardDO.cellsOf); none: every build scores again
+// reuse: an old score is reused when its reads are unchanged and the scorer is the same code or its scenario's check
+// confirms the new one (BoardDO.cellsOf); none: every build is scored again
 export type RolloutKeep = 'reuse' | 'none'
 
 export interface RolloutRow {

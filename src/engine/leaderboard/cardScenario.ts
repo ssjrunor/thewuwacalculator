@@ -1,10 +1,8 @@
 /*
   Author: Runor Ewhro
-  description: the submitted build alone: the card's resonator, sequence, echoes
-               and its own weapon, with no teammates. an unscored build shows this
-               (its card and stats) while its scenarios score, and it is never
-               scored itself. cards omit refinement, so the weapon uses the
-               leaderboard's assumed rank.
+  description: the submitted build alone: the card's resonator, sequence, echoes and weapon without teammates, shown
+               as the card and stats while its scenarios are scored. the weapon has the leaderboard's assumed rank,
+               because cards omit refinement.
 */
 
 import type { BuildStats } from '@/domain/leaderboard/api'
@@ -18,10 +16,10 @@ import { scenarioBuildStats } from './buildStats'
 import { snapshotEchoes } from './scenarioInput'
 import { leaderboardWeaponRank } from './weaponRank'
 
-export const CARD_SCENARIO_ID = 'card'
+const CARD_SCENARIO_ID = 'card'
 
-// the submitted build as a one-seat scenario input: what the card shows before any scenario scores it. `fallback`
-// is the weapon used when the card drew none (a scenario's), and without one such a build has no card input
+// the submitted build as a one-seat scenario input. `fallback` is the weapon for a card that shows none (a
+// scenario's); without one such a build has no card input
 export function cardScenarioInput(snapshot: BuildSnapshot, fallback?: string | null): ScenarioInput {
   const resonatorId = snapshot.resonator.id
   const weaponId = snapshot.weapon.id ?? fallback

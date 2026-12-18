@@ -7,14 +7,14 @@ import type { RuntimeValue } from '../types.ts'
 import type { ActionPlan, ActionTimeline } from '../../../domain/rotationActions/types'
 import { PlanTranslationError } from '../planCoverage'
 import { advanceEffectState, createEffectState, findAction, holdEffect, holdStatus,
-  playCast, playHpCost, playInfliction, playSupport, playSwap, playTick } from './execute.ts'
+  playCast, playHpCost, playInfliction, playSupport, playSwap, playTick, setTuneStrainInterfered } from './execute.ts'
 import { echoAction, equippedEchoActionId } from '../gear/echo.ts'
 import { readTimeline } from '../../../domain/rotationActions/timelines.ts'
 import { omit } from '../omissions'
 
-// the statuses whose damage the calculator has a feature for
+// the statuses whose damage has a calculator feature
 const TICKED = new Set(['spectroFrazzle', 'aeroErosion', 'fusionBurst', 'glacioChafe', 'electroFlare'])
-// negative statuses whose stacks come from the reference timeline
+// negative statuses with stacks from the reference timeline
 const HELD = new Set([...TICKED, 'havocBane', 'electroRage', 'heliacalEmber'])
 // Shifting is active on the reference timeline until the break; equipment responds to each reapplication, including
 // Glint of Clouds, as a separate event
@@ -24,10 +24,10 @@ const shiftingOf = (name?: string): string | undefined => {
   return match ? `tune${match[1]}Shifting` : undefined
 }
 
-// kit operations the timeline already accounts for: what was cast, inflicted, healed or shared
+// kit operations covered by the timeline: casts, inflictions, heals and shares
 const TIMELINE_OPS = new Set(['queueAction', 'cancelPendingAction', 'heal', 'shield', 'applyStatus', 'emitHit',
   'grantUnisonBoon', 'takeUnisonBoon', 'sendOthersOff', 'translationGap'])
-// kit operations on one effect: kept only for effects the timeline does not govern
+// kit operations on one effect, used only for effects outside the timeline
 const EFFECT_OPS = new Set(['grantEffect', 'removeEffect', 'setEffectStacks', 'decrementEffectStacks', 'consumeEffect',
   'increaseEffectCap', 'endEffectOnSwap', 'extendEffect', 'queueHandoffEffect'])
 
@@ -67,8 +67,8 @@ export function timelineFor(plan: ActionPlan, seat: number, sequence: number, po
   return null
 }
 
-// each kit as the timeline replays it: effects the timeline governs (and every negative status) become plain holders
-// the timeline sets, and only rules on the rest run
+// each kit for the timeline replay: the timeline's effects (and every negative status) become plain holders that it
+// sets, and only rules on the rest run
 export function timelineKits(rulesets: RuntimeValue, plan: ActionPlan, timeline?: ActionTimeline): RuntimeValue {
   const observed = new Map<string, Set<string>>()
   for (const event of timeline?.events ?? []) if (event[1] === 'infliction' && event[5] != null) {
@@ -91,24 +91,24 @@ export function timelineKits(rulesets: RuntimeValue, plan: ActionPlan, timeline?
     const effects = Object.fromEntries(Object.entries(rules.effects as Record<string, RuntimeValue>).map(([effectId, effect]) =>
       [effectId, governed.has(Number(effectId)) ? { name: effect.name, recipient: effect.recipient,
         endsOn: effect.endsOn,
-        // another kit can grant this same shared effect natively, so its signal stays intrinsic even when this
-        // owner's holder follows the timeline
+        // another kit can grant this same shared effect natively, so its signal remains intrinsic when this seat's stacks
+        // follow the timeline
         responseKind: effect.responseKind,
-        // retain trigger modifiers for timeline-governed stacks; equipment reads trigger inputs that scale with the
-        // source's stats
+        // apply trigger modifiers to timeline-governed stacks; equipment reads trigger inputs that scale with the source's
+        // stats
         triggerModifiers: effect.triggerModifiers,
         triggerModifiersPerStack: effect.triggerModifiersPerStack,
         triggerModifiersAtMax: effect.triggerModifiersAtMax,
         maxStacks: effect.maxStacks, ...(refreshableEffect(effectId) ? { duration: effect.duration } : {}) } : effect]))
-    // the timeline sets a status's stacks, but only the kit records each application (a reapplication at the cap
-    // changes no stacks), so an inflicting operation stays as a signal
+    // an inflicting operation stays as a signal, because the timeline sets a status's stacks and only the kit records
+    // each application (one at the cap changes no stacks)
     const inflicts = new Set<string>()
     const statusOf = (operation: RuntimeValue): string | undefined => operation.op === 'applyStatus' ? operation.status
       : operation.op === 'grantEffect' ? rules.effects[operation.effect]?.status?.key ??
         (rules.effects[operation.effect]?.name === 'Heliacal Ember' ? 'heliacalEmber' : shiftingOf(rules.effects[operation.effect]?.name)) : undefined
     const signal = (operation: RuntimeValue): RuntimeValue => {
-      // recorded casts already encode cancelled hits. native effect lifecycles
-      // still need their sentOff callbacks, without cancelling those casts again
+      // recorded casts encode cancelled hits, so run the native effect lifecycles' sentOff callbacks without cancelling the
+      // casts again
       if (operation.op === 'sendOthersOff') return { op: 'signalSentOff' }
       const status = statusOf(operation)
       if (!status || !HELD.has(status) && !SHIFTING.has(status)) return operation
@@ -116,8 +116,8 @@ export function timelineKits(rulesets: RuntimeValue, plan: ActionPlan, timeline?
       return { op: 'signalStatus', status, ...SHIFTING.has(status) ? { negative: false } : {},
         ...operation.op === 'grantEffect' ? { effect: operation.effect, stacks: operation.stacks ?? 1 } : {} }
     }
-    // a single-stack buff can be granted again without changing its snapshot; retain the kit trigger for duration
-    // refreshes, and timeline snapshots set stacks
+    // retain the kit trigger for duration refreshes, because a single-stack buff can be granted again without changing
+    // its snapshot; timeline snapshots set stacks
     const refreshable = (operation: RuntimeValue): boolean => operation.op === 'grantEffect' &&
       refreshableEffect(String(operation.effect))
     const kept = (operation: RuntimeValue) => operation.op === 'signalStatus' || operation.op === 'signalSentOff' || operation.refreshOnly === true ||
@@ -147,7 +147,7 @@ function resolveActionId(member: RuntimeValue, name: string, landed: number): nu
   }
   const found = Object.entries(member.ruleset.actions as Record<string, RuntimeValue>)
     .filter(([, action]) => normalizeName(action.name) === normalizeName(name))
-  // a name two forms share: the one with room for every hit that landed
+  // for a name two forms share, select the one with room for every landed hit
   if (found.length > 1) {
     const exact = found.filter(([, action]) => action.name === name)
     const candidates = exact.length ? exact : found
@@ -161,9 +161,9 @@ function resolveActionId(member: RuntimeValue, name: string, landed: number): nu
   }
 }
 
-// replays the reference's solve: its casts, landed hits, swaps, breaks and the kit states it held, frame for frame.
-// equipment rules and the effects the timeline does not govern still run. `writable` names the enemy and team paths
-// the rotation editor can write
+// replays the reference's solve: its casts, landed hits, swaps, breaks and held kit states, frame by frame, with
+// equipment rules and the effects outside the timeline. `writable` lists the enemy and team paths the rotation editor
+// can write
 export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline: ActionTimeline, writable: Set<string>, fixedStatuses: Set<string>): RuntimeValue {
   const seat = (slot: number): number => combat.members[slot].resonatorId
   const first = (timeline.events as RuntimeValue[]).find((event) => event[1] === 'swap')
@@ -178,16 +178,16 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
     member.initialEffectGrants = (member.initialEffectGrants ?? []).filter((grant: RuntimeValue) => !governed.has(Number(grant.effect)))
   }
   const fight = createEffectState(kits, combat)
-  // recorded heals refresh their equipment windows normally; a periodic heal supplies its next event and does not
-  // make every on-heal buff permanent
+  // recorded heals refresh their equipment windows; a periodic heal supplies its next event, so on-heal buffs still
+  // expire
   const effectIds = (owner: number): Map<string, number> => new Map(Object.entries(kits[owner].effects as Record<string, RuntimeValue>)
     .map(([id, effect]) => [effect.name, Number(id)]))
   const ids = Object.fromEntries(combat.members.map((member: RuntimeValue) => [member.resonatorId, effectIds(member.resonatorId)]))
   const responseKinds = (owner: number, effectId: number): string | undefined => kits[owner].sourceEffects?.[effectId]?.responseKind
   const skipped: RuntimeValue[] = []
   const events = timeline.events as RuntimeValue[]
-  // the reference lists a Flare tick and its Rage component as separate rows: pair only same-frame, same-inflictor
-  // rows, where the Rage row may follow the Flare damage after its stacks were cleared from held state
+  // the reference lists a Flare tick and its Rage component as separate rows: pair only rows of the same frame and
+  // inflictor, where the Rage row can follow the Flare damage after its stacks were cleared from held state
   const rageValues = new Map<number, number>()
   const flareTicks = new Map<string, number[]>()
   const rageTicks = new Map<string, number[]>()
@@ -235,9 +235,9 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
       consumed: event[4], stacks: event[4] })
     consumptions.set(key, values)
   }
-  // the reference reads a cast's held state at its hits, so a state its own cast spends (Unison, spent by the Unison
-  // Outro) comes just ahead of the cast. the condition stays there, and `spentBy[cast index]` restores what the cast
-  // spent around its own rules
+  // the reference reads a cast's held state at its hits, so a state spent by its own cast (Unison, by the Unison Outro)
+  // comes just before the cast. the condition stays there, and `spentBy[cast index]` restores the spent state around
+  // the cast's own rules
   const spentBy = new Map<number, RuntimeValue[]>()
   const ownCast = (index: number): number | undefined => {
     const [frame, , slot] = events[index]
@@ -259,8 +259,8 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
     if (action?.timing?.timeStop)
       lastCastAt.set(event[0], index)
   })
-  // a folded roster can see the new Marker on the hit that caused the same-frame Tune Break: apply that grant after
-  // the break, with the source indices used by editor exports
+  // a folded roster can include the new Marker on the hit that caused the same-frame Tune Break, so apply that grant
+  // after the break, with the source indices used by editor exports
   for (const [index, event] of breaksAt.size ? withMarkerAfterBreak(events, breaksAt) : events.entries()) {
     const [frame, kind] = event
     const lastCast = lastCastAt.get(frame)
@@ -268,7 +268,7 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
     const waitingForStop = lastCast != null && index <= lastCast
     advanceEffectState(fight, Math.min(Math.max(frame, fight.frame), fight.frameLimit),
       (kind === 'heal' || kind === 'shield' || kind === 'hpCost') && event[3] !== 1 ? true : !waitingForStop && !swap ? false : (pending: RuntimeValue) => {
-        // an observed handoff settles whether this hit pays before or after swap expiry
+        // an observed handoff determines whether this hit is paid before or after swap expiry
         if (swap && pending.onFieldAtHit != null) return pending.onFieldAtHit === swap.incoming && index <= swap.index
         return waitingForStop && pending.capturedTimingShift === true
       })
@@ -291,8 +291,8 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
         })
         // the cast trace stores consumed inputs and sparse hit controls used when building the final editor features
         const consumptionKey = `${event[0]}|${event[2]}|${event[3]}`
-        // a resource-dependent cast can spend only part of its opening stacks: snapshot the live stacks before the
-        // cast's own operations change them, and mark them as an observed spend separate from availability
+        // a resource-dependent cast can spend part of its opening stacks: snapshot the live stacks before the cast's
+        // operations change them, and mark them as an observed spend, separate from availability
         const recordedConsumptions = (consumptions.get(consumptionKey) ?? []).map((recorded: RuntimeValue) => ({
           ...recorded,
           observedSpend: true,
@@ -302,7 +302,7 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
         const castId = resolveActionId(member, event[3], landed)
         if (castId < 0) break
         let incoming: number | undefined
-        // an Outro recipient comes from the current incoming member or a later swap in this same frame
+        // an Outro's recipient is the current incoming member, or a later swap in this frame
         if (member.ruleset.actions[castId]?.cast === member.ruleset.codes.cast.outro) {
           if (fight.active !== owner) incoming = fight.active
           else for (let next = index + 1; next < events.length && events[next][0] === frame; next++) {
@@ -345,23 +345,23 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
       }
       case 'state': {
         const owner = seat(event[2]), name = event[3], target = event[5]
-        // a nameless state names no kit effect
+        // skip a state without a kit effect name
         if (!name) { skipped.push(event); break }
-        // a shared effect, such as a break debuff, resolves through the kit defining it
+        // a shared effect, such as a break debuff, resolves through the kit that defines it
         const holder = ids[owner].has(name) ? owner : combat.members.map((member: RuntimeValue) => member.resonatorId)
           .find((id: number) => ids[id].has(name))
         if (holder == null) { skipped.push(event); break }
         const effectId = ids[holder].get(name)!
-        // a reviewed native lifecycle takes precedence over an intermediate held snapshot; its original cast triggers
-        // and expiry stay active
+        // a reviewed native lifecycle takes precedence over an intermediate held snapshot, with its original cast triggers
+        // and expiry
         if (kits[holder].effects[effectId]?.replayLifecycle) break
         const where = target === -1 ? 'team' : target === -2 ? 'enemy' : seat(target)
         const prior = held(effectId, where)
         const spender = prior && event[4] < prior.stacks ? ownCast(index) : undefined
         if (spender != null) spentBy.set(spender, [...(spentBy.get(spender) ?? []), { ...prior }])
-        // the reference reads a state its seat's cast changed in the same frame as that cast's outcome, including
-        // long casts (a field); a buff held on another seat is observed on its recipient and is not tied to the
-        // source's same-frame cast, because tying it could move a later clear before intervening hits
+        // the reference reads a state changed by its seat's cast in the same frame as that cast's outcome, including long
+        // casts (a field). a buff on another seat is observed on its recipient and is not tied to the source's
+        // same-frame cast, because that can move a later clear before intervening hits
         const cast = target >= 0 && seat(target) !== holder ? undefined : fight.members[seat(event[2])].timelineCast
         holdEffect(fight, holder, effectId, where, event[4],
           responseKinds(holder, effectId), cast?.frame === fight.frame && cast.span <= 60 ? cast : undefined)
@@ -369,7 +369,7 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
       }
       case 'status': {
         const key = event[3], path = `enemy.combat.${key}`
-        // a kit that signals its own applications is their only source; a rise here would count one twice
+        // a kit that signals its own applications is their only source, so a rise here is not counted again
         holdStatus(fight, seat(event[2]), key, event[4], writable.has(path) || fixedStatuses.has(key), !kits[seat(event[2])].inflicts?.has(key))
         // some status damage inputs use resonator controls, including Zani's Heliacal Ember count
         for (const member of combat.members) for (const [effectId, definition] of Object.entries(kits[member.resonatorId].effects) as [string, RuntimeValue][]) {
@@ -397,6 +397,7 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
       }
       case 'control': {
         if (event[2] === 'teamEffects.unisonBoon') fight.unisonBoon.stacks = event[3]
+        if (event[2] === 'enemy.status.tuneStrain') setTuneStrainInterfered(fight.enemy, Number(event[3]))
         if (writable.has(event[2])) fight.trace.push({ type: 'control', frame: fight.frame, path: event[2], value: event[3] })
         else skipped.push(event)
         break
@@ -404,8 +405,8 @@ export function playTimeline(kits: RuntimeValue, combat: RuntimeValue, timeline:
     }
     if (index === lastCast) advanceEffectState(fight, fight.frame)
   }
-  // every hit still owed lands (the reference credits a field's ticks past its end), but the
-  // rotation lasts as long as the reference's; a long field's closing marker is not a hit
+  // every pending hit lands (the reference counts a field's ticks past its end), and the rotation has the reference's
+  // length; a long field's closing marker is not a hit
   const end = Math.max(fight.frame, Math.round(timeline.seconds * 60),
     ...fight.pending.filter((pending: RuntimeValue) => pending.event?.damage).map((pending: RuntimeValue) => pending.frame))
   advanceEffectState(fight, Math.min(end, fight.frameLimit))

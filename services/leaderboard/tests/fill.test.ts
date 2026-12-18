@@ -1,37 +1,36 @@
 /*
   Author: Runor Ewhro
-  description: lean scores and fills. a lean score (bulk, or a new build's
-               cell off the weapons it ranks on) has no breakdown, and on the
-               replay no DPR, which its fill brings; a
-               board page read requests its lean rows' breakdowns from the scorer
-               (SCORER, POST /fill) in the alarm, and a build or cell read fills
-               its own cell at once. each fill is written once into the build's
-               detail object and clears the lean mark.
+  description: checks lean scores and their fills: a board page requests its rows' breakdowns in the alarm, a build or
+               cell read fills its own cell at once, and each fill is written once into the detail object and clears
+               the lean flag.
 */
 
 import { describe, expect, it } from 'vitest'
-import { boardOf } from '../src/api/stubs.ts'
-import { detailKey, gunzipJson, type CellDetail, type DetailObject, type GroupMessage } from '../src/scorer/messages.ts'
-import { LEAN } from '../src/board/store.ts'
-import type { CellResult } from '../src/board/types.ts'
+import { boardOf } from '../src/shared/stubs.ts'
+import type { GroupMessage } from '../src/shared/messages.ts'
+import type { CellResult } from '../src/shared/board.ts'
 import { A, B, call, env, placeScored, SCENARIO, settle, setUpAccountHarness, takeCells } from './accountHarness.ts'
+import { gunzipJson } from '../src/shared/codec.ts'
+import type { CellDetail, DetailObject } from '../src/shared/detail.ts'
+import { detailKey } from '../src/shared/r2.ts'
+import { SCORE_FLAGS } from '../src/shared/score.ts'
 
 setUpAccountHarness()
 
 const KEY = SCENARIO.slice('ruleset:'.length)
 
-// a lean score for every queued cell, as a bulk group leaves it
+// a lean score for every queued cell, as a bulk group returns
 async function scoreLean(score: number, dpr: number | null = score * 10) {
   for (const message of takeCells()) {
     const detail: CellDetail = { contribution: null, input: null, anchors: null, deps: null, program: 'sha', lean: true }
     await boardOf(env, message.res).recordScores(message.res, [{ rs: message.rs, local: message.local, gen: message.gen, cell: message.cell,
-      status: 'ok', score, damage: score * 100, dpr, flags: LEAN, reason: null, weapon: 21020086, stats: null,
+      status: 'ok', score, damage: score * 100, dpr, flags: SCORE_FLAGS.lean, reason: null, weapon: 21020086, stats: null,
       detail: JSON.stringify(detail) }])
   }
   await settle()
 }
 
-// a fake scorer: each fill returns every build of the group with its breakdown; `hold` delays the response
+// a fake scorer whose fills return every build of the group with its breakdown; `hold` delays the response
 function fakeScorer() {
   const fills: GroupMessage[] = []
   let release: () => void = () => undefined
@@ -61,7 +60,7 @@ const objectOf = async (buildId: string) => {
 }
 
 describe('lean scores', () => {
-  it('fills the lean rows a board page shows, once, in the build\'s detail object', async () => {
+  it('fills a board page\'s lean rows once, in the build\'s detail object', async () => {
     const scorer = fakeScorer()
     const first = await leanBuild(A, 'Alpha', 120)
     const second = await leanBuild(B, 'Beta', 110)
@@ -72,15 +71,15 @@ describe('lean scores', () => {
     // one fill for the page: both rows' cell, as one group
     expect(scorer.fills.map((fill) => fill.builds.length)).toEqual([2])
     for (const id of [first, second]) expect((await objectOf(id))!.cells[KEY].contribution).toEqual({ damage: 1200, features: [] })
-    // filled cells are not lean, so another read requests nothing
+    // filled cells are not lean, so another read requests no fill
     await call('GET', '/boards/1108?limit=50')
     await settle()
     expect(scorer.fills).toHaveLength(1)
-    // the cell's score is what the lean score said
+    // the cell's score equals the lean score
     expect((await call('GET', `/builds/${first}`)).body.cells[0]).toMatchObject({ score: 120, dpr: 1200 })
   })
 
-  it('fills a lean cell a build page or cell read requests at once, and a read during a fill waits on it', async () => {
+  it('fills a lean cell immediately for a build page or cell read, and shares a running fill', async () => {
     const scorer = fakeScorer()
     const id = await leanBuild(A, 'Alpha', 120)
     scorer.hold()
@@ -94,7 +93,7 @@ describe('lean scores', () => {
     expect((await objectOf(id))!.cells[KEY].lean).toBeUndefined()
   })
 
-  it('takes the fill\'s DPR for a cell scored lean without one (off the weapons its build ranks on)', async () => {
+  it('sets the DPR from the fill for a cell scored lean without one (off the build\'s ranked weapons)', async () => {
     const scorer = fakeScorer()
     const id = await leanBuild(A, 'Alpha', 120, null)
     expect((await call('GET', `/builds/${id}`)).body.cells[0]).toMatchObject({ score: 120, dpr: null })
@@ -103,7 +102,7 @@ describe('lean scores', () => {
     expect((await call('GET', `/builds/${id}`)).body.cells[0]).toMatchObject({ score: 120, dpr: 1 })
   })
 
-  it('leaves a cell lean when its fill fails, and requests it again on the next read', async () => {
+  it('leaves a cell lean after a failed fill, and requests it again on the next read', async () => {
     let calls = 0
     env.SCORER = { fetch: async () => { calls += 1; return new Response('down', { status: 500 }) } } as unknown as Fetcher
     const id = await leanBuild(A, 'Alpha', 120)

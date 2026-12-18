@@ -1,28 +1,23 @@
 /*
   Author: Runor Ewhro
-  description: which board weapons a build is ranked on. a build ranks on the
-               weapon its card shows when the board scores that weapon. a
-               weapon the board does not score ranks on the board weapons whose
-               stat matches its own: the same stat at the same max level value
-               first, else the same stat. with no match, or no weapon read,
-               the build ranks on every weapon. its best cell among those
-               weapons is its board score.
+  description: the board weapons a build is ranked on: the card's weapon when the board scores it, else the board
+               weapons with the same stat (first at the same max level value), else every weapon. the build's best
+               cell among them is its board score.
 */
 
-// a catalog weapon's stat at max level, as the ruleset's game data has it (data/weapons/catalog.json)
+import type { WeaponMatch } from '../shared/board.ts'
+
+// a catalog weapon's stat at max level, from the ruleset's game data (data/weapons/catalog.json)
 export interface WeaponStat {
   id: string
   statKey: string
   statValue: number
 }
 
-// off-board weapon id to the board weapons it ranks on; weapons with no match are left out
-export type WeaponMatch = Record<string, number[]>
-
-// catalog values are copied from one source, so equal stats are equal numbers; this only absorbs float noise
+// tolerance for float noise; equal stats have equal catalog values
 const SAME_VALUE = 1e-9
 
-// the board weapons each catalog weapon off the board ranks on: same stat and value, else same stat
+// the board weapons each off-board catalog weapon ranks on: same stat and value, else same stat
 export function matchWeapons(catalog: readonly WeaponStat[], boardWeapons: Iterable<number>): WeaponMatch {
   const byId = new Map(catalog.map((weapon) => [Number(weapon.id), weapon]))
   const board = [...new Set(boardWeapons)].sort((a, b) => a - b).flatMap((id) => {
@@ -41,8 +36,8 @@ export function matchWeapons(catalog: readonly WeaponStat[], boardWeapons: Itera
   return match
 }
 
-// the board weapons a build with this card weapon ranks on, or null for every weapon: no weapon read, a weapon with
-// no matching stat, or a board whose match is not known yet
+// the board weapons a build with this card weapon ranks on, or null for every weapon: no weapon read, no matching
+// stat, or no match read yet
 export function rankedWeapons(boardWeapons: ReadonlyMap<number, unknown>, match: WeaponMatch | null,
   cardWeapon: string | null): ReadonlySet<number> | null {
   if (cardWeapon == null || cardWeapon === '') return null
@@ -52,8 +47,7 @@ export function rankedWeapons(boardWeapons: ReadonlyMap<number, unknown>, match:
   return matched?.length ? new Set(matched) : null
 }
 
-// a build's board cell: its best scored cell on the weapons it ranks on, by `better`. when none of those weapons
-// scored, its best cell on any weapon, so a build that scored somewhere is always ranked
+// a build's board cell: its best scored cell by `better` on its ranked weapons, else on any weapon
 export function pickRanked<T extends { cell: number }>(candidates: Iterable<T>, weaponOf: (cell: number) => number,
   allowed: ReadonlySet<number> | null, better: (a: T, b: T) => boolean): T | null {
   let ranked: T | null = null

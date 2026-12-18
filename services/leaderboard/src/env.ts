@@ -1,21 +1,20 @@
 /*
   Author: Runor Ewhro
-  description: binding and secret types for the api and scorer workers. the
-               names match wrangler.jsonc and wrangler.scorer.jsonc.
+  description: binding and secret types for the api and scorer workers, with the names in wrangler.jsonc and
+               wrangler.scorer.jsonc.
 */
 
 import type { BrowserWorker } from '@cloudflare/puppeteer'
-import type { ScoreMessage } from './scorer/messages.ts'
-import type { ObjectBindings } from './api/stubs.ts'
+import type { ReadMessage, ScoreMessage } from './shared/messages.ts'
+import type { ScorePool } from './scorer/pool.ts'
+import type { BoardDO } from './board/BoardDO.ts'
+import type { CardRegistryDO } from './cards/CardRegistryDO.ts'
 
-// lb-read: one card to read
-export interface ReadMessage {
-  // the registry card's public id
-  cardId: string
-  // every uid the submitter's session has; any of them read from the card makes it the owner's submission
-  ownerUids?: string[]
-  // sent with other cards (a bulk submit, a requeue): the reader browser stays up for the rest of them
-  bulk?: boolean
+
+// the Durable Object namespaces: one board per resonator, one card registry shard per hex digit (shared/stubs.ts)
+export interface ObjectBindings {
+  BOARDS: DurableObjectNamespace<BoardDO>
+  CARD_REGISTRY: DurableObjectNamespace<CardRegistryDO>
 }
 
 export interface ApiVars {
@@ -29,36 +28,40 @@ export interface ApiVars {
   // a signed-in account session's lifetime, extended while it is used
   ACCOUNT_SESSION_TTL_S: string
   READER_URL: string
-  // game data mode the reader page resolves ids against: 'live' or 'beta'
+  // game data mode for the reader page: 'live' or 'beta'
   READ_MODE: string
   ACCESS_TEAM_DOMAIN: string
   ACCESS_AUD: string
-  // days a refused card's image is kept for a re-read after a parser update, then erased
+  // days before a refused card's image is erased, during which a newer parser can read it again
   REFUSED_IMAGE_KEEP_DAYS: string
-  // seconds a public read's version (a board's counter, a profile's, the live ruleset) is reused before it is asked
-  // again (lib/cache.ts cachedVersion); unset or 0 asks on every read
+  // seconds a public read's version (a board's counter, a profile's, the live ruleset) is reused (http/cache.ts
+  // cachedVersion); unset or 0 reads the source every time
   VERSION_CACHE_S?: string
-  // "1" opens the routes that load a copy of another deployment (api/moderation/transfer.ts)
+  // "1" opens the routes that load a copy of another deployment (features/devdata/transfer.ts)
   TRANSFER_OPEN?: string
+  // "1" or "0" opens or closes card image uploads (POST /cards/image), overriding the contract's CARD_UPLOADS_OPEN
+  CARD_UPLOADS_OPEN?: string
 }
 
 export interface ApiSecrets {
   LINK_HASH_KEY: string
   SESSION_KEY: string
   TURNSTILE_SECRET: string
-  // oauth clients; a provider without both is not offered
+  // oauth clients; a provider is offered when both its values are set
   DISCORD_CLIENT_ID?: string
   DISCORD_CLIENT_SECRET?: string
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string
+  // the discord app's bot token, read only by PUT /admin/discord/metadata to register the linked roles metadata
+  DISCORD_BOT_TOKEN?: string
   // local dev only (.dev.vars): admin token for tools/lb.mjs requests to localhost; unset in deployments
   DEV_ADMIN_TOKEN?: string
   // local dev only (dev:full): the node scorer url for scenarios; the job sweep pauses while it is down
   LOCAL_SCORER_URL?: string
-  // local dev only (.dev.vars): log every d1 statement slower than this many ms (src/lib/slowSql.ts)
+  // local dev only (.dev.vars): log every d1 statement slower than this many ms (src/http/slowSql.ts)
   SLOW_SQL_MS?: string
   // ms staged bulk cells wait for more builds of their program before a smaller group is sent (board/store.ts
-  // GROUP_WAIT_MS); tests set 0 to send groups at once
+  // GROUP_WAIT_MS); tests set 0, which sends groups immediately
   GROUP_WAIT_MS?: string
 }
 
@@ -70,8 +73,8 @@ export interface ApiEnv extends ApiVars, ApiSecrets, ObjectBindings {
   SCORE_QUEUE: Queue<ScoreMessage>
   // lb-score-bulk: rescores and rollouts, queued apart from new builds; without it (tests) SCORE_QUEUE takes them
   SCORE_BULK_QUEUE?: Queue<ScoreMessage>
-  // the scorer worker (its fetch: POST /fill), for breakdowns omitted by lean scores (BoardDO.fill); without it
-  // (tests) lean cells stay lean
+  // the scorer worker (its fetch: POST /fill), for breakdowns of lean scores (BoardDO.fill); when absent (tests), lean
+  // cells stay lean
   SCORER?: Fetcher
   BROWSER: BrowserWorker
   SUBMIT_LIMIT: RateLimit
@@ -79,7 +82,7 @@ export interface ApiEnv extends ApiVars, ApiSecrets, ObjectBindings {
 }
 
 export interface ScorerEnv extends Pick<ObjectBindings, 'BOARDS'> {
-  // the ruleset catalog only (a package's manifest hash); the scorer reads and writes no build
+  // the ruleset catalog only (a package's manifest hash); the scorer has no access to build rows
   LB: D1Database
   LB_DATA: R2Bucket
   SCORE_QUEUE: Queue<ScoreMessage>
@@ -87,12 +90,16 @@ export interface ScorerEnv extends Pick<ObjectBindings, 'BOARDS'> {
   SCORE_BULK_QUEUE?: Queue<ScoreMessage>
   // local dev only (dev:full): url of tools/local-scorer.mjs, which scores scenarios outside the worker
   LOCAL_SCORER_URL?: string
-  // share (0 to 1) of builds given a shared program that generate their own to check it; 0.02 when unset (job.ts)
+  // the scoring pool (scorer/pool.ts), whose objects score a new build's cells in parallel; when absent (tests), the
+  // consumer scores them in sequence
+  SCORE_POOL?: DurableObjectNamespace<ScorePool>
+  // share (0 to 1) of builds with a shared program that also generate their own for comparison; 0.02 when unset
+  // (scorer/score.ts)
   LB_PROGRAM_CHECK?: string
-  // the share (0 to 1) of builds measured by a group's compiled program also replayed to check it; 0.02 when unset
-  // (job.ts)
+  // the share (0 to 1) of builds measured by a group's compiled program that are also replayed to check it; 0.02 when
+  // unset (scorer/score.ts)
   LB_DAMAGE_CHECK?: string
-  // '0' scores bulk groups with full breakdowns (job.ts leanOf)
+  // '0' scores bulk groups with full breakdowns (scorer/jobs.ts bulkDetail)
   LB_LEAN_BULK?: string
 }
 

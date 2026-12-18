@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: fills editor controls bound to a build stat (StatControlBinding)
-               on their stat-snapshot conditions, with the stat's value at each
-               bound cast read from a run of the generated program.
+  description: fills editor controls bound to a build stat (StatControlBinding) with the stat's value at each bound
+               cast, read from a run of the generated program.
 */
 
 import type { CombatScenario } from '../../../domain/entities/combatScenario'
@@ -19,10 +18,19 @@ export interface StatControlBinding {
   max?: number
 }
 
-/** fills existing editor inputs from app stats at the exact cast marker. bindings read a stat that does not depend on
- * the control being filled, and run before section packing, preserving each cast's literal snapshot and timing. */
+export interface StatControlSnapshot {
+  resonatorId: string
+  controlKey: string
+  stat: StatControlBinding['stat']
+  raw: number
+  min: number | null
+  max: number | null
+}
+
+// fills editor inputs from app stats at the exact cast marker. bindings read a stat independent of the filled control
+// and run before section packing, which preserves each cast's literal snapshot and timing
 export function materializeStatControls(scenario: CombatScenario, items: RotationNode[], bindings: StatControlBinding[],
-  authorable: ReadonlySet<string>): RotationNode[] {
+  authorable: ReadonlySet<string>, onSnapshot?: (nodeId: string, snapshot: StatControlSnapshot) => void): RotationNode[] {
   if (!bindings.length) return items
   const matched = new Map<string, StatControlBinding>()
   for (const binding of bindings) {
@@ -43,6 +51,8 @@ export function materializeStatControls(scenario: CombatScenario, items: Rotatio
       if (!binding) return
       const snapshot = readSourceStats(binding.resonatorId)?.[binding.stat]
       if (typeof snapshot !== 'number' || !Number.isFinite(snapshot)) throw new Error(`Missing source stat at ${node.id}`)
+      onSnapshot?.(node.id, { resonatorId: binding.resonatorId, controlKey: binding.controlKey, stat: binding.stat,
+        raw: snapshot, min: binding.min ?? null, max: binding.max ?? null })
       values.set(node.id, Math.min(binding.max ?? Infinity, Math.max(binding.min ?? -Infinity, snapshot)))
     },
   })

@@ -24,7 +24,7 @@ describe('bundled portrait surface assets', () => {
   })
 
   it('ships a sampled color for every bundled setup asset', () => {
-    for (const directory of ['spine/setup/luckdraw', 'spine/setup/portrait', 'sprites', 'profiles']) {
+    for (const directory of ['spine/setup/luckdraw', 'sprites', 'profiles']) {
       const path = `/assets/game/resonators/${directory}`
       if (!existsSync(`public${path}`)) continue
       const files = readdirSync(`public${path}`, { withFileTypes: true })

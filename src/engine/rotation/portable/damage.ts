@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: lowers skill matching and damage operations into portable scalar
-               arithmetic used by rotation candidate scoring.
+  description: compiles skill matching and damage operations into portable scalar arithmetic for rotation candidate
+               scoring.
 */
 
 import { isNoEnemy } from '@/domain/entities/appState'
@@ -26,6 +26,7 @@ export interface PortableSkill {
 function isSkillOperation(operation: EffectOp): boolean {
   return operation.type === 'add_skill_mod' || operation.type === 'add_skill_scalar' || operation.type === 'add_skill_multiplier' || operation.type === 'add_skill_hit_multiplier' || operation.type === 'scale_skill_multiplier'
 }
+// whether a skill meets every filter the rule lists
 export function matchesSkill(skill: SkillDef, match: SkllMtchRule | undefined): boolean {
   if (!match) return true
   return (!match.skillIds?.length || match.skillIds.includes(skill.id))
@@ -54,12 +55,14 @@ export function lowerSkill(team: PortableTeam, lane: number, definition: SkillDe
     for (const operation of effect.operations) {
       if (!isSkillOperation(operation) || !('value' in operation) || !matchesSkill(definition, 'match' in operation ? operation.match : undefined)) continue
       const value = team.effectAmount(row, effect, lane, operation)
+      // an inactive effect selects the unmodified value
       if (operation.type === 'add_skill_mod') skill.buffs[operation.mod] = ir.select(gate, ir.add(skill.buffs[operation.mod] ?? ir.zero, value), skill.buffs[operation.mod] ?? ir.zero)
       else if (operation.type === 'add_skill_scalar') {
         skill.scalars[operation.field] = ir.select(gate, ir.add(skill.scalars[operation.field] ?? ir.zero, value), skill.scalars[operation.field] ?? ir.zero)
         scalarWrites.set(operation.field, ir.or(scalarWrites.get(operation.field) ?? ir.zero, ir.and(gate, ir.not(ir.eq(value, ir.zero)))))
       }
       else if (operation.type === 'add_skill_multiplier') {
+        // distribute an added multiplier over the hits in proportion to their share
         const applied = ir.and(gate, ir.operation(ScalarOp.lt, ir.zero, skill.multiplier))
         if (skill.hits.length === 0) skill.multiplier = ir.select(applied, ir.add(skill.multiplier, value), skill.multiplier)
         else {
@@ -75,13 +78,16 @@ export function lowerSkill(team: PortableTeam, lane: number, definition: SkillDe
         const scaleReader = team.scaleReader(row.lane, lane)
         const scale = ir.min(team.dsl.scale(effect.condition, read, scaleReader), team.dsl.formulaScale(operation.value, scaleReader))
         const raw = team.dsl.formula(operation.value, read)
+        // partial uptime scales the multiplier's distance from 1
         const ratio = ir.select(gate, ir.add(ir.one, ir.mul(ir.sub(raw, ir.one), scale)), ir.one)
         if (skill.hits.length === 0) skill.multiplier = ir.mul(skill.multiplier, ratio)
         else { skill.hits = skill.hits.map((hit) => ({ ...hit, multiplier: ir.mul(hit.multiplier, ratio) })); skill.multiplier = sumHits() }
       }
     }
   }
+  // crit damage without a definition or an active write defaults to 1
   for (const key of ['tuneRuptureCritDmg', 'negativeEffectCritDmg'] as const) if (definition[key] === undefined) skill.scalars[key] = ir.select(scalarWrites.get(key) ?? ir.zero, skill.scalars[key]!, ir.one)
+  // a sub-hit feature deals its one hit, with the damage entry's type, element and scaling
   if (feature.variant === 'subHit' && feature.hitIndex !== undefined) {
     const entry = feature.damageEntryId ? definition.damageEntries?.find((entry) => entry.id === feature.damageEntryId || entry.replacesEntryId === feature.damageEntryId) : undefined
     const hit = skill.hits[entry?.hitIndex ?? feature.hitIndex]
@@ -93,11 +99,33 @@ export function lowerSkill(team: PortableTeam, lane: number, definition: SkillDe
   return skill
 }
 
+export interface SkillDamageTerms {
+  resShred: Scalar
+  defIgnore: Scalar
+  defShred: Scalar
+  vulnerability: Scalar
+  bonus: Scalar
+  amplify: Scalar
+  critRate: Scalar
+  critDamage: Scalar
+  resIgnore: Scalar
+  finalDamage: Scalar
+  power: Scalar
+  flat: Scalar
+  level: Scalar
+  immune: Scalar
+  fixedDamage: Scalar
+  baseResistance: number
+}
+
+export type DamageMeasurement = (team: PortableTeam, lane: number, skill: PortableSkill,
+  multiplier: Scalar, damage: Scalar, terms?: SkillDamageTerms) => Scalar
+
 // damage arithmetic is lowered once; candidate scoring executes only scalar
 // instructions, including caps, immunity and each archetype's distinct factors
 export function lowerDamage(
   team: PortableTeam, lane: number, skill: PortableSkill, plane: readonly Scalar[],
-  combat: Readonly<Record<string, Scalar>>, multiplier: Scalar,
+  combat: Readonly<Record<string, Scalar>>, multiplier: Scalar, measure?: DamageMeasurement,
 ): Scalar {
   const { ir } = team, definition = skill.definition, enemy = team.enemy
   const c = (value: number) => ir.constant(value)
@@ -108,8 +136,8 @@ export function lowerDamage(
   const layer = (field: keyof ModBuff) => ir.sum([attribute('all', field), attribute(definition.element, field), types(field), skill.buffs[field] ?? ir.zero])
   const scalar = (key: string) => skill.scalars[key] ?? ir.zero
   const percent = (value: Scalar) => ir.add(ir.one, ir.div(value, c(100)))
-  // absent scaling terms are dropped before liveness analysis: ATK * 0 would make ATK a Theory search dependency of
-  // an HP skill, multiplying the candidate space without changing damage
+  // drop absent scaling terms before liveness analysis, because ATK * 0 makes ATK a Theory search dependency of an HP
+  // skill and multiplies the candidate space
   const scaling = [
     [definition.scaling.atk, plane[finalCoreCell('atk', 'final')]!],
     [definition.scaling.hp, plane[finalCoreCell('hp', 'final')]!],
@@ -120,12 +148,15 @@ export function lowerDamage(
   const level = team.dsl.number(team.runtime(lane, 'base.level'))
   const knownLevel = ir.value(level)
   const levelDefense = ir.add(c(800), ir.mul(c(8), level))
+  // below 0: 1 - res/200; below 75: 1 - res/100; otherwise 1 / (1 + 5 res/100)
   const resistance = (res: Scalar) => ir.select(ir.operation(ScalarOp.lt, res, ir.zero), ir.sub(ir.one, ir.div(res, c(200))), ir.select(ir.operation(ScalarOp.lt, res, c(75)), ir.sub(ir.one, ir.div(res, c(100))), ir.div(ir.one, ir.add(ir.one, ir.mul(c(5), ir.div(res, c(100)))))))
+  // attacker level factor / (attacker level factor + enemy defense after shred and ignore)
   const defense = (ignore: Scalar, shred: Scalar, noEnemy = isNoEnemy(enemy)) => {
     if (noEnemy) return ir.one
     const reduction = ir.mul(ir.sub(ir.one, ir.div(shred, c(100))), ir.sub(ir.one, ir.div(ignore, c(100))))
     return ir.div(levelDefense, ir.add(levelDefense, ir.max(ir.zero, ir.mul(c(8 * enemy.level + 792), reduction))))
   }
+  // expected damage over crits, with the crit rate capped at 1
   const average = (normal: Scalar, rate: Scalar, damage: Scalar) => {
     const crit = ir.mul(normal, damage)
     return ir.select(ir.operation(ScalarOp.le, ir.one, rate), crit, ir.add(ir.mul(crit, rate), ir.mul(normal, ir.sub(ir.one, rate))))
@@ -133,8 +164,10 @@ export function lowerDamage(
   const hitSum = (fn: (hit: PortableSkill['hits'][number]) => Scalar, fallback?: Scalar) => ir.sum((skill.hits.length ? skill.hits : fallback !== undefined ? [{ count: 1, multiplier: fallback }] : []).map((hit) => ir.mul(fn(hit), c(hit.count))))
   if (definition.archetype === 'healing' || definition.archetype === 'shield') {
     const bonus = definition.archetype === 'healing' ? ir.add(top('healingBonus'), scalar('skillHealingBonus')) : ir.add(top('shieldBonus'), scalar('skillShieldBonus'))
-    return ir.max(ir.one, ir.mul(ir.add(ir.mul(ir.mul(basePower, skill.multiplier), multiplier), skill.flat), percent(bonus)))
+    const result = ir.max(ir.one, ir.mul(ir.add(ir.mul(ir.mul(basePower, skill.multiplier), multiplier), skill.flat), percent(bonus)))
+    return measure?.(team, lane, skill, multiplier, result) ?? result
   }
+  // the immunities active on this lane that match the skill
   let immune = ir.zero
   for (const entry of team.immunities[lane] ?? []) {
     const scope = entry.scope
@@ -146,24 +179,31 @@ export function lowerDamage(
   let result = ir.zero
   if (definition.archetype === 'skillDamage') {
     const res = getEnemyRes(enemy, definition.element)
+    const resShred = layer('resShred'), resIgnore = layer('resIgnore')
+    const defIgnore = ir.add(top('defIgnore'), layer('defIgnore')), defShred = ir.add(top('defShred'), layer('defShred'))
+    const vulnerability = ir.add(top('dmgVuln'), layer('dmgVuln')), bonus = ir.add(top('dmgBonus'), layer('dmgBonus'))
+    const amplify = ir.add(top('amplify'), layer('amplify')), finalDamage = ir.add(top('finalDmg'), scalar('skillFinalDmg'))
     const total = ir.product([
-      isNoEnemy(enemy) ? ir.one : resistance(ir.sub(ir.sub(c(res), layer('resShred')), layer('resIgnore'))),
-      defense(ir.add(top('defIgnore'), layer('defIgnore')), ir.add(top('defShred'), layer('defShred'))),
-      percent(ir.add(top('dmgVuln'), layer('dmgVuln'))), percent(ir.add(top('dmgBonus'), layer('dmgBonus'))),
-      percent(ir.add(top('amplify'), layer('amplify'))), percent(ir.add(top('finalDmg'), scalar('skillFinalDmg'))),
+      isNoEnemy(enemy) ? ir.one : resistance(ir.sub(ir.sub(c(res), resShred), resIgnore)),
+      defense(defIgnore, defShred), percent(vulnerability), percent(bonus), percent(amplify), percent(finalDamage),
     ])
-    const rate = ir.div(ir.add(top('critRate'), layer('critRate')), c(100)), critDamage = ir.div(ir.add(top('critDmg'), layer('critDmg')), c(100))
-    result = hitSum((hit) => average(ir.mul(ir.add(ir.mul(ir.mul(basePower, hit.multiplier), multiplier), ir.add(top('flatDmg'), skill.flat)), total), rate, critDamage))
+    const critRate = ir.add(top('critRate'), layer('critRate')), critDamage = ir.add(top('critDmg'), layer('critDmg'))
+    const rate = ir.div(critRate, c(100)), crit = ir.div(critDamage, c(100))
+    const flat = ir.add(top('flatDmg'), skill.flat), fixedDamage = scalar('fixedDmg')
+    result = hitSum((hit) => average(ir.mul(ir.add(ir.mul(ir.mul(basePower, hit.multiplier), multiplier), flat), total), rate, crit))
     const totalScale = hitSum((hit) => ir.mul(hit.multiplier, multiplier), ir.one)
-    const fixedValue = ir.mul(ir.max(ir.one, scalar('fixedDmg')), multiplier)
+    const fixedValue = ir.mul(ir.max(ir.one, fixedDamage), multiplier)
+    // fixed damage is split over the hits by multiplier and ignores every other factor except immunity
     const fixed = hitSum((hit) => ir.select(ir.operation(ScalarOp.lt, ir.zero, totalScale),
       ir.div(ir.mul(fixedValue, ir.mul(hit.multiplier, multiplier)), totalScale), fixedValue), ir.one)
-    result = ir.select(ir.operation(ScalarOp.lt, ir.zero, scalar('fixedDmg')), fixed, res === 100 ? ir.zero : result)
+    result = ir.select(immune, ir.zero, ir.select(ir.operation(ScalarOp.lt, ir.zero, fixedDamage), fixed, res === 100 ? ir.zero : result))
+    return measure?.(team, lane, skill, multiplier, result, { resShred, defIgnore, defShred, vulnerability, bonus, amplify,
+      critRate, critDamage, resIgnore, finalDamage, power: basePower, flat, level, immune, fixedDamage, baseResistance: res }) ?? result
   } else if (definition.archetype === 'tuneRupture' || definition.archetype === 'hack' || definition.archetype === 'tuneConcord') {
     const kind = definition.archetype
     const concord = kind === 'tuneConcord'
     const res = getEnemyRes(enemy, definition.element)
-    if (!concord && res === 100) return ir.zero
+    if (!concord && res === 100) return measure?.(team, lane, skill, multiplier, ir.zero) ?? ir.zero
     const perHit = ir.product([
       concord ? ir.one : resistance(ir.sub(ir.sub(c(res), layer('resShred')), layer('resIgnore'))),
       concord ? ir.one : defense(ir.add(top('defIgnore'), layer('defIgnore')), ir.add(top('defShred'), layer('defShred')), false),
@@ -171,6 +211,7 @@ export function lowerDamage(
       concord ? ir.one : percent(type(kind, 'dmgBonus')),
       percent(top('tuneBreakBoost')), percent(top('finalDmg')),
     ])
+    // tabulate the level factor when the level is only known at run time
     const tuneLevel = knownLevel === undefined
       ? ir.table(ir.clamp(ir.operation(ScalarOp.round, level), 1, 90), Array.from({ length: 91 }, (_, index) => getTuneLevel(index)))
       : c(getTuneLevel(knownLevel))
@@ -187,6 +228,7 @@ export function lowerDamage(
     const additional = kind === 'electroFlare' ? combat.electroRage ?? ir.zero : ir.zero
     let levelUnit = knownLevel === undefined ? ir.zero : c(getNegBase(kind, knownLevel, 1, { fixedMv: 1 }))
     if (knownLevel === undefined) {
+      // interpolate the base damage geometrically between level anchors when the level is only known at run time
       const anchors = [1, 20, 40, 50, 60, 70, 80, 90]
       for (let index = anchors.length - 2; index >= 0; index--) {
         const low = anchors[index]!, high = anchors[index + 1]!
@@ -197,6 +239,8 @@ export function lowerDamage(
         levelUnit = ir.select(matches, curve, levelUnit)
       }
     }
+    // base damage of a negative status at `value` stacks: spectro frazzle and aero erosion use their formulas, and
+    // the others a table
     const negativeBase = (value: Scalar) => {
       const ordinary = kind === 'spectroFrazzle'
         ? ir.select(ir.operation(ScalarOp.le, value, c(10)),
@@ -211,7 +255,7 @@ export function lowerDamage(
       return ir.select(ir.operation(ScalarOp.lt, ir.zero, value), definition.fixedMv !== undefined ? fixed : ordinary, ir.zero)
     }
     const res = getEnemyRes(enemy, element)
-    if (res === 100) return ir.zero
+    if (res === 100) return measure?.(team, lane, skill, multiplier, ir.zero) ?? ir.zero
     const multiplierValue = ir.product([
       ir.add(negativeBase(stacks), negativeBase(additional)), percent(ir.add(type(kind, 'amplify'), skill.buffs.amplify ?? ir.zero)), percent(types('dmgBonus')), percent(top('finalDmg')),
       isNoEnemy(enemy) ? ir.one : resistance(ir.sub(ir.sub(ir.sub(c(res), attribute('all', 'resShred')), attribute(element, 'resShred')), types('resShred'))),
@@ -222,5 +266,6 @@ export function lowerDamage(
     const damage = ir.add(scalar('negativeEffectCritDmg'), ir.div(plane[finalNegativeCell(kind, 'critDmg')]!, c(100)))
     result = hitSum((hit) => average(ir.product([hit.multiplier, multiplier, multiplierValue]), rate, damage), ir.one)
   }
-  return ir.select(immune, ir.zero, result)
+  result = ir.select(immune, ir.zero, result)
+  return measure?.(team, lane, skill, multiplier, result) ?? result
 }

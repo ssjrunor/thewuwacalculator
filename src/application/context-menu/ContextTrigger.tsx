@@ -42,6 +42,9 @@ interface CtxTrggPrps {
   disabled?: boolean
   touchLongPress?: boolean
   llwDtblTgt?: boolean
+  // the trigger's menu has its own open and copy-link entries, so it also opens on links inside it; shift+right-click
+  // opens the browser's menu
+  ownsLinks?: boolean
   asChild?: boolean
   children: ReactNode
 }
@@ -69,7 +72,7 @@ function resolveItems(
   return items ?? []
 }
 
-// centralizes right-click wiring so feature features only supply menu content.
+// shared right-click handling for features that supply menu content
 export function ContextTrigger({
   ariaLabel,
   location,
@@ -80,6 +83,7 @@ export function ContextTrigger({
   disabled = false,
   touchLongPress = true,
   llwDtblTgt: llwDtblTrgt = false,
+  ownsLinks = false,
   asChild = false,
   children,
 }: CtxTrggPrps) {
@@ -146,7 +150,7 @@ export function ContextTrigger({
     }
 
     const target = event.target
-    if (target instanceof Element && target.closest('a[href]')) return false
+    if (ownsLinks ? 'shiftKey' in event && event.shiftKey : target instanceof Element && target.closest('a[href]')) return false
     if (location === 'app.background' && target instanceof Element
       && target.closest('button, input, select, textarea, [role="button"], [role="menuitem"]')) return false
     if (window.getSelection()?.toString()) return false
@@ -202,8 +206,7 @@ export function ContextTrigger({
       return
     }
 
-    // a nested target handles its hold gesture; the parent must not open another
-    // menu when the same timer expires.
+    // a nested target handles its own hold gesture, so the parent skips opening a menu on the same timer
     if (location || getItems || items?.length) event.stopPropagation()
 
     touchHoldRef.current = {
@@ -355,8 +358,7 @@ export function ContextTrigger({
       onClickCapture: hndlClckCp,
     }
 
-    // cloneelement receives event handlers, not values read for rendering; the
-    // handlers are allowed to touch refs later when the browser fires events.
+    // cloneElement receives event handlers that read refs only when the browser fires events
     // eslint-disable-next-line react-hooks/refs
     return cloneElement(childElement, injectedProps)
   }

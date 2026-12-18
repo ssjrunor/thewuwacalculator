@@ -1,17 +1,15 @@
 /*
   Author: Runor Ewhro
-  description: protects the collect step: only kuro card addresses (direct or
-               through discord's proxy) pass, the fetch refuses anything that
-               is not a dated jpeg or png under the size cap, and freshness and
-               hashes behave as the ownership rules need.
+  description: checks card collection: accepted addresses (direct or through discord's proxy), refused responses (not
+               a dated jpeg or png under the size cap), freshness and hashes.
 */
 
 import { describe, expect, it } from 'vitest'
-import { cardUrlFromName, parseCardInput } from '../src/api/cards/link'
-import { CardFetchError, fetchCard, sniffImageType } from '../src/api/cards/fetch'
-import { CLOCK_SKEW_MS, isFreshCard } from '../src/api/cards/freshness'
-import { collectCard } from '../src/api/cards/collect'
-import { hmacSha256Hex, sha256Hex } from '../src/lib/hash'
+import { cardUrlFromName, parseCardInput } from '../src/cards/link.ts'
+import { CardFetchError, fetchCard, sniffImageType } from '../src/cards/fetch.ts'
+import { CLOCK_SKEW_MS, isFreshCard } from '../src/cards/freshness.ts'
+import { collectCard } from '../src/cards/collect.ts'
+import { hmacSha256Hex, sha256Hex } from '../src/shared/hash.ts'
 
 const HOST = 'wutheringwaves-dc.kurogames-global.com'
 const FILE = '81/81f231791761f1a9d169850c220bd16c7bbf1c7c.jpeg'
@@ -46,14 +44,14 @@ describe('card links', () => {
     expect(parseCardInput(KURO.toUpperCase().replace('HTTPS://', 'https://').replace(/\/BACK\/.*/, `/back/${FILE}`)).ok).toBe(true)
   })
 
-  it('refuses malformed and non-https links', () => {
+  it('rejects malformed and non-https links', () => {
     for (const link of ['', 'not a url', KURO.replace('https', 'http'), `https://user:pw@${HOST}/back/${FILE}`,
       `https://${HOST}:8443/back/${FILE}`, 'x'.repeat(3000)]) {
       expect(parseCardInput(link)).toEqual({ ok: false, code: 'bad_link' })
     }
   })
 
-  it('refuses anything that is not a kuro card path', () => {
+  it('rejects any link that is not a kuro card path', () => {
     for (const link of [
       `https://${HOST}.evil.example/back/${FILE}`,
       `https://evil.example/back/${FILE}`,
@@ -71,9 +69,9 @@ describe('card links', () => {
     }
   })
 
-  it('finds the card from its file name alone', () => {
+  it('resolves the card from its file name', () => {
     const hash = '81f231791761f1a9d169850c220bd16c7bbf1c7c'
-    // the shapes saved copies were found in (ref/import-cards), all resolving on kuro
+    // address shapes of saved card copies (ref/import-cards), all of which resolve on kuro
     for (const name of [
       hash,
       `${hash}.jpeg`,
@@ -90,13 +88,13 @@ describe('card links', () => {
     expect(cardUrlFromName(`${hash}.webp`)).toBe(KURO)
   })
 
-  it('refuses names that are not a kuro card name', () => {
+  it('rejects names that are not a kuro card name', () => {
     for (const name of [
       'card.jpeg',
       'image.webp',
       '81f231791761f1a9d169850c220bd16c7bbf1c7',           // 39 characters
       '81f231791761f1a9d169850c220bd16c7bbf1c7c0.jpeg',    // 41 characters
-      '81f231791761f1a9d169850c220bd16c7bbf1c7g.jpeg',     // not hex
+      '81f231791761f1a9d169850c220bd16c7bbf1c7g.jpeg',     // non-hex characters
       '81f231791761f1a9d169850c220bd16c7bbf1c7c.gif',
       '81f231791761f1a9d169850c220bd16c7bbf1c7c.jpeg.exe',
       'cards/../81f231791761f1a9d169850c220bd16c7bbf1c7c.svg',
@@ -121,7 +119,7 @@ describe('card fetch', () => {
     expect(png.contentType).toBe('image/png')
   })
 
-  it('refuses redirects, errors and undated answers', async () => {
+  it('rejects redirects, errors and undated responses', async () => {
     expect(await fetchError(fetchCard(KURO, { maxBytes: 100, fetchImpl: respond(null, { status: 302, headers: { location: 'https://evil.example/' } }) }))).toBe('fetch_failed')
     expect(await fetchError(fetchCard(KURO, { maxBytes: 100, fetchImpl: respond(null, { status: 404 }) }))).toBe('fetch_failed')
     expect(await fetchError(fetchCard(KURO, { maxBytes: 100, fetchImpl: respond(JPEG, { headers: { 'last-modified': '' } }) }))).toBe('fetch_failed')
@@ -134,7 +132,7 @@ describe('card fetch', () => {
     expect(await fetchError(fetchCard(KURO, { maxBytes: 4, fetchImpl: respond(JPEG) }))).toBe('too_large')
   })
 
-  it('judges the image by its bytes, not its header', async () => {
+  it('detects the image type from its bytes and ignores its header', async () => {
     const html = new TextEncoder().encode('<html>not a card</html>')
     expect(await fetchError(fetchCard(KURO, { maxBytes: 100, fetchImpl: respond(html) }))).toBe('bad_image')
     expect(sniffImageType(new Uint8Array([0x47, 0x49, 0x46]))).toBeNull()
@@ -147,7 +145,7 @@ describe('freshness', () => {
     expect(isFreshCard(now - 899_000, now, 900)).toBe(true)
     expect(isFreshCard(now + CLOCK_SKEW_MS - 1, now, 900)).toBe(true)
   })
-  it('refuses old cards and cards dated well in the future', () => {
+  it('rejects old cards and cards dated well in the future', () => {
     expect(isFreshCard(now - 901_000, now, 900)).toBe(false)
     expect(isFreshCard(now + CLOCK_SKEW_MS + 1, now, 900)).toBe(false)
   })
@@ -166,7 +164,7 @@ describe('hashes', () => {
 describe('collect', () => {
   const options = { linkHashKey: 'k', maxBytes: 100, freshMaxAgeSeconds: 900, now: Date.parse(MODIFIED) + 60_000 }
 
-  it('collects the same card the same way from a link, the proxy or its file name', async () => {
+  it('collects the same card from a link, the proxy and its file name', async () => {
     const urls: string[] = []
     const recording = (async (url: string) => {
       urls.push(url)
@@ -185,12 +183,11 @@ describe('collect', () => {
       contentType: 'image/jpeg',
       ageMs: 60_000,
       fresh: true,
-      r2Key: `cards/${direct.card.imageSha256}.jpg`,
     })
     expect(direct.card.linkHash).toBe(await hmacSha256Hex('k', KURO))
   })
 
-  it('reports link and fetch failures as codes, never fetching a refused link', async () => {
+  it('returns link and fetch failures as codes, without fetching a refused link', async () => {
     let called = false
     const spy = (async () => { called = true; return new Response(JPEG) }) as typeof fetch
     expect(await collectCard('https://evil.example/x.jpeg', { ...options, fetchImpl: spy })).toMatchObject({ ok: false, code: 'not_kuro' })

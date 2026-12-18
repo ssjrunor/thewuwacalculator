@@ -15,7 +15,7 @@ import { mergeControlValues, projectControlStacks } from '../controlProjection'
 // timeline effects provide current stacks; "consumed" controls are the stacks spent by one cast and apply to that
 // cast's feature nodes
 
-// the replay needs a write the rotation editor does not offer
+// the replay requires a write the rotation editor does not support
 export class UnauthorablePath extends Error {
   readonly path: string
   constructor(path: string) {
@@ -30,8 +30,8 @@ function resolvePathOwner(path?: RuntimeValue, members?: RuntimeValue): RuntimeV
   const match: RuntimeValue = path.match(/^runtime\.state\.controls\.(?:resonator|sequence|inherent|team|introSkill|outroSkill):(\d+):/)
   if (match && members.some((member?: RuntimeValue): RuntimeValue => String(member.resonatorId) === match[1])) return match[1]
   for (const member of members) {
-    if (path.includes(`weapon:${member.weapon.id}:`) ||
-      path.includes(`echo:${member.echoes.main.id}:`) ||
+    if ((member.weapon.variantIds ?? [member.weapon.id]).some((id: string) => path.includes(`weapon:${id}:`)) ||
+      (member.echoes.main.variantIds ?? [member.echoes.main.id]).some((id: string) => path.includes(`echo:${id}:`)) ||
       (member.sonata.sets ?? [member.sonata]).some((set?: RuntimeValue): RuntimeValue =>
         path.includes(`echoSet:${set.id}:`))) return String(member.resonatorId)
   }
@@ -48,8 +48,8 @@ function findHitFeature(features?: RuntimeValue, skillId?: RuntimeValue, action?
   if (index < 0) return null
   const variants: RuntimeValue = features.filter((entry?: RuntimeValue): RuntimeValue => entry.skillId === skillId &&
     entry.variant === 'subHit').sort((a?: RuntimeValue, b?: RuntimeValue): RuntimeValue => a.hitIndex - b.hitIndex)
-  // a hit-table row can repeat one hit `count` times, so expand rows into one ordinal per hit; when the expanded
-  // count matches the action's damage events, each event maps to the row at its ordinal
+  // expand hit-table rows into one ordinal per hit, because a row can repeat one hit `count` times; when the count
+  // matches the action's damage events, each event maps to the row at its ordinal
   const rows = skill?.hitTable ?? skill?.hits ?? []
   const ordinals = rows.flatMap((row: RuntimeValue, hitIndex: number) =>
     Array.from({ length: Math.max(1, row.count ?? 1) }, () => hitIndex))
@@ -72,8 +72,7 @@ function readSkillBindings(action?: RuntimeValue, member?: RuntimeValue, ruleset
 
 // translate an ordered replay trace into editor-authorable controls and features, reporting any incomplete bindings
 export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue, report?: RuntimeValue, editor?: RuntimeValue): RuntimeValue {
-  // a consumed count can also describe a held buff's captured input; such counts
-  // follow the binding's lifetime
+  // a consumed count can also describe a held buff's captured input, with the binding's lifetime
   const heldStackPaths = new Set(Object.values(rulesets).flatMap((kit: RuntimeValue) =>
     Object.values(kit.effectControls ?? {}).flatMap((specs: RuntimeValue) =>
       specs.filter(([, kind]: RuntimeValue) => kind?.held).map(([path]: RuntimeValue) => path))))
@@ -110,8 +109,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
   ].map(([path]: RuntimeValue) => path))]
   const valueKey = (path?: RuntimeValue, owner?: RuntimeValue): RuntimeValue => path.startsWith('runtime.state.controls.')
     ? `${owner ?? resolvePathOwner(path, combat.members)}|${path}` : path
-  // use the reference's opening value for controls without a named buff, including Shattered Hours in Tune Strain
-  // mode
+  // use the reference's opening value for controls without a named buff, including Shattered Hours in Tune Strain mode
   const opening = (choice?: RuntimeValue): RuntimeValue => editor.preambleValues?.(choice)
   const standingValue = (choice?: RuntimeValue): RuntimeValue => {
     const standing = (rulesets[choice.resonatorId]?.standingControls ?? [] as RuntimeValue[])
@@ -174,7 +172,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     .filter(([, value]) => value === true).map(([key]) => key))
   const castFeatureNodes: RuntimeValue = new Map()
   const castConditionTails: RuntimeValue = new Map()
-  // post-cast condition updates are inserted after that cast's last feature and after its earlier inserted updates
+  // insert post-cast condition updates after the cast's last feature and its earlier inserted updates
   const insertForCast = (node?: RuntimeValue, sourceKey?: RuntimeValue): RuntimeValue => {
     const featureNodes: RuntimeValue = castFeatureNodes.get(sourceKey)
     if (!featureNodes?.length) {
@@ -187,13 +185,13 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       items.push(node)
       return
     }
-    // the source's whole feature group may already include its future tail, so a later hit's grant goes after any
-    // intervening cast's damage
+    // place a later hit's grant after any intervening cast's damage, because the source's feature group may include its
+    // future tail
     if (items.slice(anchorIndex + 1).some((item: RuntimeValue) => item.type === 'feature')) {
       anchorIndex = items.length - 1
     }
-    // a later grant can belong to an earlier cast: move the anchor past any enabled condition already writing one of
-    // the same controls, so an expired window's clear never overwrites its renewed activation
+    // a later grant can belong to an earlier cast: move the anchor past any enabled condition that writes one of the same
+    // controls, so an expired window's clear stays before its renewed activation
     const writes = new Set((node.changes ?? []).map((change: RuntimeValue) =>
       valueKey(change.path, change.resonatorId ?? node.resonatorId)))
     for (let index = anchorIndex + 1; index < items.length; index++) {
@@ -204,11 +202,11 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     items.splice(anchorIndex + 1, 0, node)
     castConditionTails.set(sourceKey, node.id)
   }
-  // an Active Other buff turning on pins whoever is active as it is written, so one that turns on at a handoff waits
-  // for the swap in its frame and is written just after it
+  // an Active Other buff pins the member active when it is written, so one that turns on at a handoff is written just
+  // after the swap in its frame
   const heldForSwap: RuntimeValue = new Map()
-  // a recipient snapshot can precede the actual handoff when an overlapping action is reported at its press frame, so
-  // incoming-only buffs stay queued across frame boundaries and are not pinned to the outgoing member
+  // a recipient snapshot can precede the handoff when an overlapping action is reported at its press frame, so
+  // incoming-only buffs stay queued across frame boundaries
   const heldForRecipient = new Map<string, { target: string, path: string, value: RuntimeValue, owner: RuntimeValue }>()
   const releaseRecipients = (): void => {
     const active = String(values.get('runtime.rotation.activeResonatorId'))
@@ -218,8 +216,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       writeCondition(held.path, held.value, null, null, held.owner)
     }
   }
-  // frames with a swap or a cast handing off to the next member; only controls written in these frames wait for the
-  // swap
+  // frames with a swap or a cast that hands off to the next member, whose control writes wait for the swap
   const handoffFrames = new Set(report.trace.filter((entry: RuntimeValue) =>
     entry.type === 'swap' || entry.type === 'cast' && entry.next != null).map((entry: RuntimeValue) => entry.frame))
   let entryFrame = -1
@@ -229,15 +226,15 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     heldForSwap.clear()
     for (const args of held) writeCondition(...args)
   }
-  // a control the calculator reads off one feature: attached to the hit that spends its effect and not written on the
-  // timeline (Denia's Shifting Applied, on the team's first Shifting hit)
+  // a control read by one feature: attached to the hit that spends its effect, and left off the timeline (Denia's
+  // Shifting Applied, on the team's first Shifting hit)
   const attachedControls = new Set<string>(combat.members.flatMap((member: RuntimeValue) =>
     (rulesets[member.resonatorId]?.attachedControls ?? []).map((path: string) => `${member.resonatorId}|runtime.state.controls.${path}`)))
   const emitCondition = (path?: RuntimeValue, value?: RuntimeValue, section?: RuntimeValue, sourceKey: RuntimeValue = null, sourceOwner: RuntimeValue = null, recipient: RuntimeValue = null): RuntimeValue => {
     if (!section && isConsumedStackControl(path)) return
     const owner = sourceOwner == null ? resolvePathOwner(path, combat.members) : String(sourceOwner)
-    // some sequences have timed editor windows written by effect holds; derived sequence flags without an authorable
-    // control are skipped
+    // skip derived sequence flags without an authorable control; some sequences have timed editor windows written by
+    // effect holds
     if (!section && /^runtime\.state\.controls\.sequence:\d+:s\d+:active$/.test(path) &&
       !authorablePaths.has(valueKey(path, owner))) return
     const key: RuntimeValue = `${owner}|${path}`
@@ -250,8 +247,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       return
     }
     if (!section && handoffFrames.has(entryFrame) && !swappedThisFrame && value && editor.activeOtherControls?.has(key) && values.get(valueKey(path, owner)) !== value) {
-      // repeated observations before the same handoff update the pending write without releasing it while the
-      // outgoing member is active
+      // repeated observations before the same handoff update the pending write, which is released after the outgoing member
+      // leaves
       heldForSwap.set(key, [path, value, section, null, sourceOwner])
       return
     }
@@ -272,7 +269,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     const key: RuntimeValue = valueKey(path, owner)
     if (path.startsWith('enemy.combat.') && editor.fixedStatuses?.has(path.slice('enemy.combat.'.length))) return
     if (!authorablePaths.has(key)) {
-      // a different sequence's observations cannot enable a locked sequence control
+      // a different sequence's observations leave a locked sequence control off
       const sequence = /^runtime\.state\.controls\.sequence:(\d+):s([1-6])(?:[:_])/.exec(path)
       const member = sequence && combat.members.find((entry: RuntimeValue) => String(entry.resonatorId) === owner)
       if (!section && sequence && sequence[1] === owner && member?.build?.sequence < Number(sequence[2])) return
@@ -295,7 +292,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     if (values.get(key) === value && !uncertainStatusInputs.has(key)) return
     uncertainStatusInputs.delete(key)
     // a cap change can clamp the executor's stored stacks without a separate setter, so the next recorded status
-    // observation restores that input even when its last emitted source value is unchanged
+    // observation restores that input even when its last emitted value is equal
     if (editor.negativeCapControls?.has(key)) {
       for (const candidate of authorablePaths as Set<string>) if (candidate.startsWith('enemy.combat.')) uncertainStatusInputs.add(candidate)
     }
@@ -337,8 +334,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       minimumStacks: condition.minimumStacks,
       appEffects: (source?.effects ?? []).filter((effect: RuntimeValue) =>
         readsPath(effect.condition, condition.path.replace(/^runtime\./, ''))) })
-    // earned equipment bonuses can have several simultaneous recipients, so every generated feature, gear-triggered
-    // damage included, is restricted to its actual holder
+    // restrict every generated feature, gear-triggered damage included, to its holder, because earned equipment bonuses
+    // can have several simultaneous recipients
     for (const gear of [member.weapon, member.echoes.main, member.sonata]) {
       for (const [effect, definition] of Object.entries(gear.effects ?? {}) as [string, RuntimeValue][]) {
         if (definition.recipient !== 'actorMember') continue
@@ -354,8 +351,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
   const effectValue = (path?: RuntimeValue, owner?: RuntimeValue, holders = activeEffects, recipient: RuntimeValue = null,
     activeOwner = values.get('runtime.rotation.activeResonatorId')): RuntimeValue => {
     let result = null
-    // a holder adds only to a path its controls name, and never to a consumed stack's: both are checked first, since
-    // every other check below only skips a holder (most holders control none of the path)
+    // a holder adds only to a path in its controls, and not to a consumed stack's; check both first, because most holders
+    // control none of the path
     if (!isConsumedStackControl(path)) for (const active of holders.values()) {
       if (owner != null && active.owner !== owner && String(active.owner) !== String(owner)) continue
       const specs = specsFor(active)
@@ -384,11 +381,11 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     }
     const opening = values.get(valueKey(path, owner))
     result ??= typeof opening === 'boolean' ? false : 0
-    // a count held in a select (Dark Cores) is written as the option id the editor stores
+    // a count stored in a select (Dark Cores) is written as the editor's option id
     return typeof opening === 'string' && typeof result === 'number' ? String(result) : result
   }
-  // equipment uses its actual state at every hit, including overlapping short attacks; attach those states locally
-  // without importing reference gear stats
+  // equipment uses its actual state at every hit, including overlapping short attacks; attach those states per hit
+  // without reference gear stats
   const resolvedHitControls = new Map<string, RuntimeValue[]>()
   const resolvedHitRecipientRestrictions = new Map<string, Set<RuntimeValue>>()
   const resolvedHitRecipientRoutes = new Map<string, Map<string, RuntimeValue>>()
@@ -407,8 +404,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     const effects = { ...gearEffects, ...Object.fromEntries(Object.entries(rulesets[owner].effects)
       .filter(([, effect]: RuntimeValue) => effect.replayLifecycle || effect.duration != null && effect.maxStacks === 1)) }
     for (const effectId of Object.keys(effects)) {
-      // handoff toggles select a recipient when activated; later hits stay on the existing handoff path, which
-      // preserves that recipient
+      // handoff toggles select a recipient when activated, and later hits reuse the handoff's recipient
       const recipientOnly = effects[effectId].recipient === 'actorMember'
       const handoff = effects[effectId].recipient === 'incomingMember' &&
         (effects[effectId].replayLifecycle === true || Boolean(gearEffects[effectId]))
@@ -435,8 +431,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
   for (const entry of report.trace) {
     if (entry.type === 'swap') replayActiveOwner = entry.to
     if (entry.type === 'cast' && entry.next != null) replayActiveOwner = entry.next
-    // queued hits resolve at the endpoint of a held window; a new input on that frame expires it first, and the
-    // explicit clears below take precedence
+    // queued hits resolve at the end of a held window; a new input on that frame expires it first, and the explicit
+    // clears below take precedence
     for (const [key, holder] of replayHolders) if (holder.until < entry.frame ||
       holder.until === entry.frame && (entry.type === 'cast' || entry.type === 'swap')) replayHolders.delete(key)
     if (entry.type === 'effect' && replayEffects.has(`${entry.owner}|${entry.effectId}`)) {
@@ -477,23 +473,22 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
         }
       }
       if (routes.size) resolvedHitRecipientRoutes.set(hitKey, routes)
-      // a cast's own earlier hits can enable its later hits without using a future cast's activation, even when the
-      // attack has a short tail
+      // a cast's earlier hits can enable its later hits without a future cast's activation, also for an attack with a short
+      // tail
       const activatedByCast = new Set([...replayHolders.values()].filter((holder: RuntimeValue) =>
         (holder.sourceOwner ?? holder.owner) === entry.owner && holder.sourceActionId === entry.actionId &&
         holder.sourceInstance === entry.instance && (holder.sourceSupport || findAction(rulesets, combat, entry.owner, entry.actionId)
           ?.events.some((event: RuntimeValue) => event.damage && String(event.id) === String(holder.sourceEventId))))
         .flatMap((holder: RuntimeValue) => (specsFor(holder) ?? []).map(([path]: RuntimeValue) => valueKey(path, holder.owner))))
-      // another real cast can enable a buff while this attack's remaining hits are pending; skip activations inferred
-      // from an unrelated event id on the current cast or from a later native-field projection
+      // another real cast can enable a buff while this attack's remaining hits are pending; skip activations inferred from
+      // an unrelated event id on the current cast or from a later native-field projection
       const activatedByOtherCast = new Set([...replayHolders.values()].filter((holder: RuntimeValue) => {
         if (holder.sourceActionId == null || holder.sourceInstance == null) return false
         const sourceKey = castKey({ owner: holder.sourceOwner ?? holder.owner, actionId: holder.sourceActionId, instance: holder.sourceInstance })
         const sourceFrame = replayCastFrames.get(sourceKey)
         return sourceKey !== castKey(entry) && sourceFrame != null && sourceFrame <= entry.frame
       }).flatMap((holder: RuntimeValue) => (specsFor(holder) ?? []).map(([path]: RuntimeValue) => valueKey(path, holder.owner))))
-      // a projected grant tied to an unknown event on this cast is not an observed hit-time activation, so the
-      // provenance guard skips it
+      // skip a projected grant tied to an unknown event on this cast, which is not an observed hit-time activation
       const unprovenCastPaths = new Set([...replayHolders.values()].filter((holder: RuntimeValue) =>
         (holder.sourceOwner ?? holder.owner) === entry.owner && holder.sourceActionId === entry.actionId &&
         holder.sourceInstance === entry.instance && holder.sourceEventId != null &&
@@ -511,10 +506,9 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
         { owner: entry.owner, path: 'runtime.rotation.activeResonatorId', value: String(replayActiveOwner), fieldState: true }])
     }
   }
-  // numerical payout controls belong to the hit that evaluated them. casts can overlap on one frame, so a
-  // neighbouring hit's persistent write is not that hit's input, even when both share the same calculator feature. a
-  // held effect's window is tracked separately, so a numerical callback reusing that UI toggle leaves the effect's
-  // lifetime to the effect
+  // a numerical payout control applies to the hit that evaluated it. casts can overlap on one frame, so a neighbouring
+  // hit's persistent write is excluded, even for the same calculator feature. a held effect's window is tracked
+  // separately, so a numerical callback that writes the same UI toggle leaves the effect's lifetime unchanged
   const windowControls = new Set([...definitions.keys()].flatMap(key => {
     const [owner, effectId] = key.split('|')
     return (specsFor({ owner, effectId }) ?? []).map(([path]: RuntimeValue) => valueKey(path, owner))
@@ -563,7 +557,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     unattachedConsumedEffects: [],
     // the replay frame each feature node was cast at, for audits that line the program up with it
     featureFrames: {} as Record<string, number>,
-    // and, on a reference timeline, the index of the cast event it came from
+    // on a reference timeline, the index of the cast event the feature node was emitted for
     featureCasts: {} as Record<string, number>,
     omittedEffects: [], unmappedActions: [], omittedMechanics: ['world frames',
       'simultaneous hit timing', 'outgoing hit tails'] }
@@ -592,8 +586,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       if (!control.appEffects.some((effect: RuntimeValue) => effect.operations.some((operation: RuntimeValue) =>
         (!operation.attribute || operation.attribute === 'all' || !skill || operation.attribute === skill.element) &&
         (!operation.match?.skillIds || operation.match.skillIds.includes(feature?.skillId)) &&
-        // negative Status, Tune Rupture, and Hack ignore general amplification; resistance changes still require
-        // recipient checks
+        // negative Status, Tune Rupture, and Hack ignore general amplification, and resistance changes require recipient
+        // checks
         !(operation.type === 'add_top_stat' && operation.stat === 'amplify' &&
           (skill?.tab === 'negativeEffect' || ['tuneRupture', 'hack'].includes(skill?.archetype))) &&
         !(operation.type === 'add_attribute_mod' && operation.mod === 'amplify' &&
@@ -670,8 +664,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       const hitOffset = resolvedFrame == null ? Math.min(...damageEvents.map((event: RuntimeValue) => event.at ?? 0))
         : resolvedFrame - entry.frame
       const longFollowup = hitOffset > LATE_HIT_FRAMES
-      // outro trace markers precede their swap while editor damage follows the handoff, so use the resulting standing
-      // state over a pre-swap buff that the handoff or incoming Intro just ended
+      // use the standing state after the handoff, because outro trace markers precede their swap and editor damage follows
+      // it; a pre-swap buff ended by the handoff or incoming Intro is off
       const handoffHit = action.cast === rulesets[owner].codes.cast.outro &&
         (resolvedFrame ?? entry.frame) <= entry.frame
       const replayControls = handoffHit ? [] :
@@ -686,28 +680,28 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
           ...change, exactPayout: replayControls.some((prior: RuntimeValue) => prior.exactPayout && prior.path === change.path &&
             String(prior.owner) === String(change.owner)),
         }))]
-        // outros execute after the handoff, so the trace's pre-swap hit marker leaves the departing member's
-        // active-only bonuses off
+        // outros execute after the handoff, so the trace's pre-swap hit marker excludes the departing member's active-only
+        // bonuses
         .filter((change: RuntimeValue) => action.cast !== rulesets[owner].codes.cast.outro ||
           change.path !== 'runtime.rotation.activeResonatorId')
         .filter((change: RuntimeValue) => (!change.selfOnly || String(change.owner) === String(owner)) &&
           (!change.handoff || canApplyHandoff(change) || change.value === false || change.value === 0 || change.value === '0') &&
           !isConsumedStackControl(change.path) && authorablePaths.has(valueKey(change.path, change.owner)))
-      // exact authored hit observations override the replay's coarse same-frame ordering; keep one write per
-      // source-qualified control, with the last value
+      // exact authored hit observations override the replay's coarse same-frame ordering, with one write per
+      // source-qualified control at its last value
       const byPath = new Map(changes.map((change: RuntimeValue) =>
         [valueKey(change.path, change.owner), change]))
-      // captured numeric toggles do not identify the buff's recipient: a positive snapshot grants no incoming-only
-      // bonus to a third member's delayed hit, even before the standing toggle is enabled
+      // captured numeric toggles do not identify the buff's recipient, so a positive snapshot grants no incoming-only bonus
+      // to a third member's delayed hit
       const restricted = resolvedHitRecipientRestrictions.get(`${key}|${eventId}`)
       for (const control of restricted ?? []) {
-        // an owner's own cast can consume its enabling marker before damage; its exact hit snapshot takes precedence
-        // for that personal state
+        // an owner's cast can consume its enabling marker before damage, so its exact hit snapshot takes precedence for that
+        // personal state
         if (String(control.owner) === String(owner)) continue
         const controlKey = valueKey(control.path, control.owner)
         if (byPath.get(controlKey)?.value !== true) continue
-        // these captures record an actual payout for this exact recipient's hit; a later press's folded roster can
-        // clear the marker while these hits are pending
+        // these captures record an actual payout for this recipient's hit; a later press's folded roster can clear the marker
+        // while these hits are pending
         if (control.observedHitPayout && capturedControls.some((change: RuntimeValue) =>
           valueKey(change.path, change.owner) === controlKey && change.value === true)) continue
         if (control.whenControl) {
@@ -742,7 +736,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       const skill = source?.skills?.find((candidate: RuntimeValue) => candidate.id === feature?.skillId)
       const gates = new Set<string>()
       const availabilityGates = new Set<string>()
-      // controls read by this skill's own trigger-skill modifiers, collected apart from the boolean feature gates
+      // controls read by this skill's own trigger-skill modifiers, separate from the boolean feature gates
       const modifierReads = new Set<string>()
       const visit = (condition: RuntimeValue, reads = gates): void => {
         if (!condition || typeof condition !== 'object') return
@@ -763,8 +757,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
           operation.match?.skillIds?.includes(feature?.skillId))
         if (!operations.length) continue
         visit(effect.condition)
-        // a cast can spend the resource its skill modifier reads, even when that
-        // resource is not a boolean availability gate
+        // a cast can spend the resource read by its skill modifier, also when that resource is not a boolean availability
+        // gate
         if (effect.trigger === 'skill') for (const operation of operations) visit(operation.value, modifierReads)
       }
       for (const spent of entry.spentEffects ?? []) for (const [path, kind] of specsFor(spent) ?? []) {
@@ -780,15 +774,15 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
           type: 'condition', enabled: true, resonatorId: String(spent.owner),
           changes: [{ type: 'set', path, value, resonatorId: String(spent.owner) }] })
       }
-      // a timed numerical bonus is not a cast availability requirement: only actual consumption above preserves it
-      // past its lifetime, and each other hit uses its current state, including natural expiry mid-cast
+      // a timed numerical bonus is not a cast availability requirement: only the consumption above extends it past its
+      // lifetime, and every other hit uses its current state, including natural expiry mid-cast
       for (const path of availabilityGates) {
         const pathKey = valueKey(path, owner)
         const snapshot = castControlSnapshots.get(key)
         if (!snapshot?.has(pathKey) || !authorablePaths.has(pathKey)) continue
         const value = snapshot.get(pathKey)
-        // attach a consumed enabling stance when it was active at cast time; false cast-time values stay unset
-        // because hit-time effects can enable the control before damage, as with Qingxiao's Ephemeral multiplier
+        // attach a consumed enabling stance when it was active at cast time, and leave false cast-time values unset, because
+        // hit-time effects can enable the control before damage, as with Qingxiao's Ephemeral multiplier
         if (value === false) continue
         if (value === values.get(pathKey) || node.attached?.conditions.some((condition: RuntimeValue) =>
           condition.changes?.some((change: RuntimeValue) => change.path === path))) continue
@@ -798,8 +792,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
           changes: [{ type: 'set', path, value, resonatorId: String(owner) }] })
       }
       for (const change of hitControlsFor(eventId)) {
-        // an exact hit observation outranks a recipient clear inferred from the folded cast roster; consumed
-        // availability inputs stay pinned
+        // an exact hit observation overrides a recipient clear inferred from the folded cast roster; consumed availability
+        // inputs are pinned
         if (node.attached) node.attached.conditions = node.attached.conditions.filter((condition: RuntimeValue) => {
           const observedSelfRecipient = condition.id?.includes(':recipient:') && recipientControls.some(control =>
             control.includeOwner && control.path === change.path && String(control.owner) === String(change.owner))
@@ -809,7 +803,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
             String(prior.resonatorId ?? condition.resonatorId) !== String(change.owner))
           return condition.changes.length > 0
         })
-        // cast-time availability stays valid when a finisher consumes its stance
+        // cast-time availability remains valid when a finisher consumes its stance
         if (node.attached?.conditions.some((condition: RuntimeValue) => condition.changes?.some((prior: RuntimeValue) =>
           prior.path === change.path && String(prior.resonatorId ?? condition.resonatorId) === String(change.owner)))) continue
         const current = values.get(valueKey(change.path, change.owner))
@@ -842,7 +836,7 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       emittedCasts.add(key)
       return
     }
-    // a split press lists one skill per hit, so each skill is written once over its own hits
+    // a split press lists one skill per hit, so write each skill once over its own hits
     for (const skillId of new Set<string>(ids)) {
       const expected: RuntimeValue = damageEvents.filter((event?: RuntimeValue): RuntimeValue =>
         ids.length === 1 || ids[damageEvents.indexOf(event)] === skillId)
@@ -857,8 +851,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       // all hits landed: emit the parent feature once, unless per-hit controls on a multi-hit cast need the hits
       // emitted one by one
       if (resolvedHits.length === expected.length && !hitStatesVary(resolvedHits, skillId)) {
-        // uniform hits still need their shared hit-time state, including a bonus enabled by an earlier skill group in
-        // the same press
+        // uniform hits include their shared hit-time state, such as a bonus enabled by an earlier skill group in the same
+        // press
         recordBoundFeature(parent, 1, expected[0].id)
         diagnostics.foldedHits += Math.max(0, resolvedHits.length - 1)
       } else {
@@ -894,10 +888,10 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
 
   const emitCast = (cast: RuntimeValue, frame: number): void => {
     const key = castKey(cast)
-    // an Outro is the visit's last press: what its owner pressed before it comes first
+    // an Outro is the visit's last press, after everything its owner pressed before it
     if (findAction(rulesets, combat, cast.owner, cast.actionId)?.cast === rulesets[cast.owner].codes.cast.outro) flushOutgoing(cast.owner, frame, cast)
     addCastFeatures(cast, null, frame)
-    // the cast's first feature node anchors its Tune Break responses, found only for a cast that has some
+    // the cast's first feature node is the anchor for its Tune Break responses, searched only for casts that have some
     const responses = tuneBreakResponses.get(key)
     if (responses?.length) {
       const first = castFeatureNodes.get(key)?.[0]
@@ -906,8 +900,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     }
     tuneBreakResponses.delete(key)
   }
-  // a short outgoing tail is written ahead of the Outro, after the handoff's active-member change, and a long
-  // follow-up at its own hit frame
+  // write a short outgoing tail ahead of the Outro, after the handoff's active-member change, and a long follow-up at
+  // its own hit frame
   const LATE_HIT_FRAMES = 120
   const castsSoFar: RuntimeValue[] = []
   const handoffOutros = new Map<string, { cast: RuntimeValue, frame: number }>()
@@ -939,9 +933,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
     owners.add(entry.owner)
     prescribedCastsByFrame.set(entry.frame, owners)
   }
-  // a rule that resets a control and evaluates it again ahead of the same hit (a catalog condition read on every hit)
-  // leaves only its net value, because the reset never reaches any damage: within one frame, control writes before
-  // the next hit collapse to their final value, and a hit ends that collapse window
+  // a rule that resets a control and evaluates it again before the same hit (a catalog condition read on every hit)
+  // leaves only its net value: control writes in one frame before the next hit collapse to their final value
   const superseded = new Set<RuntimeValue>()
   const lastControl = new Map<string, RuntimeValue>()
   for (const entry of report.trace) {
@@ -999,16 +992,16 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       refreshFieldConditions()
       releaseHeld()
       releaseRecipients()
-      // write Active Other now; later effects in this frame use the incoming member
+      // write Active Other at this point, so later effects in this frame use the incoming member
       swappedThisFrame = true
       // write handoff field changes before resolving late outgoing hits
       if (entry.from != null) flushOutgoing(entry.from, entry.frame)
       continue
     }
     if (entry.type === 'control') {
-      // catalog-backed sequence conditions can depend on each hit's target state, and emitCondition filters flags
-      // without an authorable control; standing source flags describe sequence ownership, separate from the catalog's
-      // conditional activation (for example Sanhua's enemy HP threshold)
+      // catalog-backed sequence conditions can depend on each hit's target state, and emitCondition filters flags without
+      // an authorable control; standing source flags describe the sequence, separate from the catalog's conditional
+      // activation (for example Sanhua's enemy HP threshold)
       if (/^runtime\.state\.controls\.sequence:\d+:s\d+:active$/.test(entry.path) &&
         (entry.sourceWhen == null || entry.sourceWhen === 'combatStart')) continue
       if (!superseded.has(entry)) {
@@ -1079,8 +1072,8 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       if (!specs) { omittedEffects.add(entry.effectId); continue }
       const effectKey = `${entry.owner}|${entry.effectId}|${entry.target}`
       const previous = activeEffects.get(effectKey)
-      // a consumption event sets the current holder to zero and stamps its `until` at this frame; natural expiry is
-      // removed from activeEffects above before this branch, so the previous holder is the lifetime check
+      // a consumption event sets the current holder to zero with its `until` at this frame; naturally expired holders are
+      // removed from activeEffects above, so the earlier holder is the lifetime check
       const consumed = previous
         ? Math.max(0, previous.stacks - entry.stacks) : 0
       if (consumed > 0) {
@@ -1090,9 +1083,9 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
         for (const [path] of specs) {
           if (!isConsumedStackControl(path)) continue
           const featureIds = consumedFeatureIdsByPath.get(`${entry.owner}|${path}`)
-          // a stack can also be spent by unrelated teammate mechanics, so the delta is attached only when this source
-          // hit emitted a feature whose authored formula reads the control. a nonmatching hit leaves the plan valid,
-          // because the corresponding damage feature may be a separate delayed action in the supplied timeline
+          // attach the delta only when this source hit emitted a feature whose authored formula reads the control, because
+          // unrelated teammate mechanics can also spend a stack. a nonmatching hit leaves the plan valid, because the
+          // damage feature may be a separate delayed action in the supplied timeline
           if (featureIds && hit) attachConsumedToHit(hit, path, entry.owner, consumed, featureIds)
         }
       }
@@ -1122,13 +1115,12 @@ export function emitEditorProgram(rulesets?: RuntimeValue, combat?: RuntimeValue
       const node = addFeature(owner, `damage:${owner}:negative-effect:${name}`, entry.frame)
       if (!node) continue
       if (Number.isFinite(entry.negativeEffectStacks)) node.negativeEffectStacks = entry.negativeEffectStacks
-      // Rage is an input of the existing Flare feature: keep the recorded component local and require a real editor
-      // control
+      // Rage is an input of the Flare feature, so write the recorded component locally and require an editor control
       const ragePath = 'enemy.combat.electroRage'
       if (entry.hitKind === 'electroFlare' && authorablePaths.has(ragePath)) {
         const rage = Number.isFinite(entry.negativeEffectAdditionalStacks) ? entry.negativeEffectAdditionalStacks : 0
-        // stored status stacks are not a payout: only the paired Rage row belongs to this tick, and an unpaired tick
-        // skips the persistent stacks
+        // only the paired Rage row is this tick's payout, and an unpaired tick skips the persistent stacks, because stored
+        // status stacks are not a payout
         if (rage !== (values.get(ragePath) ?? 0)) pendingAttachments.push({ nodeId: node.id, path: ragePath, owner: String(owner), value: rage })
       }
       continue

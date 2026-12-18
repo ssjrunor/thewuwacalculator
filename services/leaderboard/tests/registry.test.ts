@@ -1,13 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the card registry's refusal summary for the health report: cards
-               refused at their read in a window, counted per reason, the
-               newest named with the uid read and where the read evidence is.
+  description: checks the card registry's refusal summary: refusals in a window counted per reason, the newest with
+               the read uid and the evidence key.
 */
 
 import { describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { nodeSql } from '../src/board/sql.ts'
+import { nodeSql } from '../src/shared/sql.ts'
 import { RegistryStore } from '../src/cards/registry.ts'
 
 const READ_REFUSALS = ['uid_unreadable', 'unreadable', 'incomplete_build', 'read_failed']
@@ -17,7 +16,7 @@ function card(store: RegistryStore, n: number, now: number) {
 }
 
 describe('card registry refusals', () => {
-  it('counts refused reads per reason since a time and names the newest', () => {
+  it('counts refused reads per reason since a time, with the newest ones', () => {
     const store = new RegistryStore(nodeSql(new DatabaseSync(':memory:')), 3)
     const old = card(store, 1, 10)
     store.setStatus(old.no, 'rejected', 'unreadable', 10)
@@ -26,12 +25,12 @@ describe('card registry refusals', () => {
     store.setStatus(misread.no, 'rejected', 'uid_unreadable', 101)
     const failed = card(store, 3, 120)
     store.setStatus(failed.no, 'rejected', 'read_failed', 130)
-    // refused for something other than its read, and a card that was read: neither is counted
+    // neither a card refused for another reason nor a card that was read is counted
     const suspended = card(store, 4, 140)
     store.setStatus(suspended.no, 'rejected', 'suspended', 140)
     const read = card(store, 5, 150)
     store.setPlaced(read.no, 500000002, 1108, '1108-1', 150)
-    // an earlier refusal read again and refused again counts at its newest refusal
+    // a card read and refused again counts at its newest refusal
     store.setStatus(old.no, 'pending', null, 160)
     store.setStatus(old.no, 'rejected', 'unreadable', 170)
 

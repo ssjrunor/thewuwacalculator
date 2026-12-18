@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: caches route-module promises and resolved components, preloads
-               page dependencies, and retries rejected chunk requests.
+  description: caches route-module promises and resolved components, preloads page dependencies, and retries rejected
+               chunk requests.
 */
 
 import { APP_ROUTES, resolveLegacyRoute, surfaceAt } from '@/shared/lib/appRoutes'
@@ -23,8 +23,8 @@ export const calibrationChunk = createRouteChunk(async () => (
   (await import('@/modules/calibration/pages/CalibrationPage')).CalibrationPage
 ))
 export const leaderboardChunk = createRouteChunk(async () => {
-  // the page's code is fetched while the game data loads; nothing in it reads game data before it renders.
-  const page = import('@/modules/leaderboard/views/LeaderboardPage')
+  // load the page's code in parallel with the game data, which it reads only on render
+  const page = import('@/modules/leaderboard/api/page')
   const { initGameData, getGameDataMode } = await import('@/data/gameData')
   await initGameData({ mode: getGameDataMode(), resonatorIds: [] })
   return (await page).LeaderboardPage
@@ -59,7 +59,7 @@ interface Warmable {
   isWarm: () => boolean
 }
 
-// every surface mounts the simulation page, then its own pane
+// every surface loads the simulation page, then its own pane
 const PAGE_CHUNKS: Array<[string, Warmable[]]> = [
   [APP_ROUTES.calibration, [calibrationChunk]],
   [APP_ROUTES.leaderboard, [leaderboardChunk]],
@@ -84,7 +84,7 @@ function chunksFor(pathname: string): Warmable[] {
   return entry ? entry[1] : [notFoundChunk]
 }
 
-// repeated preload requests reuse resolved modules and in-flight promises.
+// repeated preload requests reuse loaded modules and in-flight promises
 export function warmPath(pathname: string): Promise<void> {
   return Promise.all(chunksFor(pathname).map((page) => page.warm())).then(() => undefined)
 }

@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: defines persisted preferences and transient interface mutations,
-               including history bounds and inventory visibility delegation.
+  description: persisted preferences and transient interface mutations, with history bounds and inventory visibility.
 */
 
 import type { AppStore } from './store'
@@ -15,6 +14,7 @@ import { convertLibraryRoverGender, convertSimulationRoverGender, convertUiRover
 import { cancelOptimizerRequest } from './optimizerSlice'
 import { resetOptimizerRun } from './optimizerRunStore'
 
+// limit the undo and redo lists to their `max` nearest entries
 function trimHistStt(history: PrssHistStt, max: HistoryMax): PrssHistStt {
   return {
     ...history,
@@ -23,7 +23,7 @@ function trimHistStt(history: PrssHistStt, max: HistoryMax): PrssHistStt {
   }
 }
 
-export type UiActionNames = 'setTheme' | 'setThemePref' | 'syncTheme' | 'setLightVar' | 'setDarkVar' | 'setBgVar' | 'setBgImgKey' | 'setBgTxtMode' | 'setBodyFont' | 'setBlurMode' | 'setEntrAnim' | 'setCtxMenu' | 'setUpdToast' | 'setGameBetaData' | 'setRoverGender' | 'setRecMenus' | 'setMaxResInit' | 'setAnimatedRailPortraits' | 'commitAppearanceConfig' | 'patchShowcaseCardStyle' | 'toggleShowcaseHide' | 'patchShowcaseCardHidden' | 'resetShowcaseCard' | 'setShowcaseLayout' | 'setUploadPersist' | 'setImgbbApiKey' | 'setPlayerIdentity' | 'setEchoImportBands' | 'setRotationImportPick' | 'setSugView' | 'setSubHits' | 'setCmpInv' | 'setGrpInv' | 'setSeeEqp' | 'setHistOn' | 'setHistMax' | 'setOptHint' | 'setCmprXprts' | 'setRotEditorPrefs' | 'setRotPrefs' | 'setInvOpen' | 'setInvEchoQ'
+export type UiActionNames = 'setTheme' | 'setThemePref' | 'syncTheme' | 'setLightVar' | 'setDarkVar' | 'setBgVar' | 'setBgImgKey' | 'setBgTxtMode' | 'setBodyFont' | 'setBlurMode' | 'setEntrAnim' | 'setCtxMenu' | 'setUpdToast' | 'setGameBetaData' | 'setRoverGender' | 'setRecMenus' | 'setMaxResInit' | 'setAnimatedRailPortraits' | 'commitAppearanceConfig' | 'patchShowcaseCardStyle' | 'toggleShowcaseHide' | 'patchShowcaseCardHidden' | 'resetShowcaseCard' | 'setShowcaseLayout' | 'setUploadPersist' | 'setImgbbApiKey' | 'setPlayerIdentity' | 'setEchoImportBands' | 'setRotationImportPick' | 'setSugView' | 'setSubHits' | 'setCmpInv' | 'setGrpInv' | 'setSeeEqp' | 'setHistOn' | 'setHistMax' | 'setOptHint' | 'setCmprXprts' | 'setRotEditorPrefs' | 'setRotPrefs' | 'setLbPrefs' | 'setInvOpen' | 'setInvEchoQ'
 
 export function createUiActions({ get, persistedSet }: Pick<StoreSliceContext, 'get' | 'persistedSet'>): Pick<AppStore, UiActionNames> {
   return {
@@ -525,6 +525,13 @@ export function createUiActions({ get, persistedSet }: Pick<StoreSliceContext, '
         savedRotationPreferences: updater(state.ui.savedRotationPreferences),
       },
     }), { historyLabel: 'Updated Saved Rotation Preferences' })
+  },
+
+  setLbPrefs: (updater) => {
+    persistedSet(['ui.leaderboard'], (state) => {
+      const next = updater(state.ui.leaderboardPreferences)
+      return next === state.ui.leaderboardPreferences ? state : { ...state, ui: { ...state.ui, leaderboardPreferences: next } }
+    }, { recHist: false })
   },
 
   setInvOpen: (invOpen) => {

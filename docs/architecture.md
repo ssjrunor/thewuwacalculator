@@ -239,7 +239,7 @@ Persistence is granular by domain.
 
 See [state-and-persistence.md](./state-and-persistence.md) for detail.
 
-## Simulation and Optimizer Model
+## Simulation, Optimizer, and Leaderboard
 
 Primary files:
 
@@ -256,6 +256,10 @@ The shared execution model is:
 3. resolve effects and final stats
 4. resolve skills, rows, and rotation outputs
 5. return results to the UI or use them for ranking
+
+[Scenario preparation](../src/engine/pipeline/combatScenario.ts) passes the initial on-field member, effect recipients, and encounter modifiers to the shared [combat graph setup](../src/engine/pipeline/rotationSetup.ts). Detailed runs and leaderboard candidate evaluation use that same setup. Offline anchor extraction consumes the scoring evaluator's prepared program and reads stat snapshots and damage terms through per-run options.
+
+The rotation editor runs authored programs and reconciles drafts in [its execution hook](../src/modules/simulation/surfaces/rotation/program-editor/simulation/useProgramExecution.ts). [Saved-rotation comparisons](../src/modules/simulation/surfaces/rotation/program-editor/simulation/useSavedRotationRuns.ts) and [archive operations](../src/modules/simulation/surfaces/rotation/program-editor/saved/useSavedRotationActions.ts) are separate hooks with their own state.
 
 Optimizer extends the same model by:
 

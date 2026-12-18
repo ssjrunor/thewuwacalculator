@@ -1,3 +1,8 @@
+/*
+  Author: Runor Ewhro
+  description: checks that each scenario member's manual buffs apply in direct, rotation and leaderboard calculations.
+*/
+
 import { describe, expect, it } from 'vitest'
 import { makeScenarioTeam, type CombatScenario } from '@/domain/entities/combatScenario'
 import type { RotationNode } from '@/domain/gameData/contracts'
@@ -6,6 +11,7 @@ import { makeResProfile, makeScenarioFromProfiles, makeScenarioMemberFromProfile
 import { makeEmptyManualBuffs } from '@/engine/runtime/scenarioEnvironment'
 import { projectScenarioUiRuntimes } from '@/engine/runtime/scenarioRuntime'
 import { runResSmlt } from '@/engine/pipeline'
+import { evaluationInputs } from '@/engine/leaderboard/run'
 import {
   executeCombatScenarioProgram,
   prepareCombatScenario,
@@ -42,8 +48,8 @@ function makeScenario(): CombatScenario {
   }
 }
 
-describe('scenario manual buff calculation ownership', () => {
-  it('applies quick buffs and every pool modifier once to each member while retaining editor values', () => {
+describe('scenario manual buffs', () => {
+  it('applies quick buffs and every pool modifier once to each member and preserves editor values', () => {
     const scenario = makeScenario()
     const before = structuredClone(scenario)
     const baseline = prepareCombatScenarioForUi({ ...scenario, environment: { ...scenario.environment, manualEffects: [] } })
@@ -114,7 +120,17 @@ describe('scenario manual buff calculation ownership', () => {
     expect(detailed.entries[0].avg).toBe(standalone.rotation.program.entries[0].avg)
   })
 
-  it('keeps skill-specific bonuses and multiplier edits applied once in direct and advanced calculations', () => {
+  it('includes scenario manual effects in the leaderboard program evaluation inputs', () => {
+    const scenario = makeScenario()
+    const canonical = simulateCombatScenario(prepareCombatScenario(scenario))!
+    const { input, program } = evaluationInputs(scenario)
+    const result = runResSmlt(input.runtime, getResSeedBy(input.runtime.id)!, input.enemy, input.runtimesById, {}, {
+      program: program.items, combatSetup: program.combatSetup,
+    })
+    expect(result.rotation.program.total).toEqual(canonical.rotation.program.total)
+  })
+
+  it('applies skill-specific bonuses and multiplier edits once in direct and advanced calculations', () => {
     const scenario = makeScenario()
     const baseline = prepareCombatScenarioForUi(scenario)
     const buffs = structuredClone(scenario.environment.manualEffects[0].buffs)

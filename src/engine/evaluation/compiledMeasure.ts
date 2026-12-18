@@ -1,14 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: measures builds on a prepared program evaluation with the
-               program compiled once (rotation/portable/compiler.ts), skipping
-               the per-build replay (rotationScoring.ts). the compile reads which
-               echoes may be worn, so it is built for a known set of (echo, set)
-               pairs, and builds wearing others are replayed. it matches the
-               replay to the last bits of a double for nearly every program, with
-               a few weapon kits off by parts in ten thousand, so callers compare
-               it against the replay before use (sameMeasure).
+  description: measures builds on a program evaluation compiled once (rotation/portable/compiler.ts), without a replay
+               per build (rotationScoring.ts).
 */
+
+// a compile covers a known set of (echo, set) pairs, and builds wearing others are replayed
+// it equals the replay to the last bits of a double for nearly every program, and a few weapon kits differ by parts
+//   in ten thousand, so callers compare the two before use (sameMeasure)
 
 import type { EchoInstance } from '@/domain/entities/runtime'
 import { exportRotationCandidateCompilation } from '@/engine/rotation/candidateScorer'
@@ -21,22 +19,20 @@ import { canonicalResonatorId } from '@/domain/rotationActions/identities'
 import { ignoresEr } from './energyRegenPolicy'
 import type { ProgramEvaluation, ProgramMeasure, ProgramMeasurement } from './report'
 
-/** the display program's outputs: total damage, then the subject's sheet at rest (ATK, HP, DEF, CR, CD, ER, ...). */
+// the display program's outputs: total damage, then the subject's sheet at rest (ATK, HP, DEF, CR, CD, ER, ...)
 const OUT_DAMAGE = 0
 const OUT_ENERGY_REGEN = 6
 
-/** maximum relative difference between compiled and replayed measurements for a match: rounding only. */
+// maximum relative difference between compiled and replayed measurements for a match: rounding only
 const DAMAGE_TOLERANCE = 1e-12
 const ENERGY_REGEN_TOLERANCE = 1e-9
 
-/** an echo as the compiler takes a candidate: its identity and set, no stats. */
+// an echo in the compiler's candidate form: its identity and set, no stats
 const candidate = (id: string, set: number): EchoInstance => ({ uid: `compiled:${id}:${set}`, id, set, mainEcho: false,
   mainStats: { primary: { key: 'atkFlat', value: 0 }, secondary: { key: 'hpFlat', value: 0 } }, substats: {} })
 
-/**
- * the program compiled for builds wearing only `worn` (echo id and set pairs); null when the context has no compiled
- * form (not a rotation context). builds wearing anything else, or nothing, are measured by `replay`.
- */
+// the program compiled for builds wearing only `worn` (echo id and set pairs); null when the context has no compiled
+// form (not a rotation context). any other build is measured by `replay`
 export function compileProgramMeasure(prepared: ProgramEvaluation, worn: Iterable<readonly [string, number]>,
   replay: ProgramMeasure): ProgramMeasure | null {
   const ctx = prepared.evaluationContext
@@ -51,13 +47,13 @@ export function compileProgramMeasure(prepared: ProgramEvaluation, worn: Iterabl
   const scratch = new Float64Array(display.registers)
   const output = new Float64Array(display.outputs.length)
   const noEr = ignoresEr(ctx.runtime.id)
-  // the subject's damage as its run's breakdown states it: the leaderboard's DPR (leaderboard/execute.ts).
+  // the subject's damage from its run's breakdown: the leaderboard's DPR (leaderboard/measure.ts)
   const subject = program.participantIds.findIndex((id) => canonicalResonatorId(id) === canonicalResonatorId(ctx.runtime.id))
 
   return (equipped) => {
     const echoes = equipped.filter((echo): echo is EchoInstance => echo != null)
     if (!echoes.length || echoes.some((echo) => !pairs.has(`${echo.id}|${echo.set}`))) return replay(equipped)
-    // the replay's encoding (evaluation/echoDiscovery.ts buildEvaluationFrame), the main echo's row first.
+    // the replay's encoding (evaluation/echoDiscovery.ts buildEvaluationFrame), with the main echo's row first
     const { stats, sets, kinds } = encEchoRows(echoes, ctx.selectedSkill, 'self')
     const combo = Int32Array.from(echoes, (_, row) => row)
     const main = Math.max(0, echoes.findIndex((echo) => echo.mainEcho))
@@ -79,7 +75,7 @@ export function compileProgramMeasure(prepared: ProgramEvaluation, worn: Iterabl
   }
 }
 
-/** two measurements of one build agree: the compiled model may stand in for the replay. */
+// whether two measurements of one build match closely enough for the compiled model to replace the replay
 export function sameMeasure(a: ProgramMeasurement, b: ProgramMeasurement): boolean {
   const scale = Math.max(Math.abs(a.damage), Math.abs(b.damage))
   return Number.isFinite(a.damage) && Number.isFinite(b.damage)

@@ -1,13 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the automatic staff report a card read opens: a name only when
-               it would change what the boards show, the build's own doubts
-               only for a new build, and nothing for a clean read.
+  description: checks the automatic staff report of a card read: a name that would change the boards, a new build's
+               doubts, and no report for a clean read.
 */
 
 import { describe, expect, it } from 'vitest'
 import type { CardReadFlag, CardReadResult } from '@lb/contract/read'
-import { readCheckDetails } from '../src/api/read/ingest'
+import { readCheckDetails } from '../src/features/read/ingest.ts'
 
 function readWith(name: string | null, flags: CardReadFlag[] = [], review: CardReadResult['confidence']['review'] = undefined): CardReadResult {
   return {
@@ -34,11 +33,11 @@ describe('read check reports', () => {
     expect(readCheckDetails(readWith('xuri'), { name: 'xuri', nameAt: null }, 0, true)).toBeNull()
   })
 
-  it('reports a missing name only while the player has none on record', () => {
+  it('reports a missing name only for a player without a stored one', () => {
     expect(readCheckDetails(readWith(null, ['name_blank']), { name: null, nameAt: null }, 0, true)).toContain('the card prints no player name, so the player shows as Unnamed')
     expect(readCheckDetails(readWith(null, ['name_obscured']), { name: null, nameAt: null }, 0, true)).toContain('art behind the player name')
     expect(readCheckDetails(readWith(null, ['name_blank']), { name: 'xuri', nameAt: null }, 0, true)).toBeNull()
-    // a repeat of a stored build adds nothing new to the boards
+    // a repeat of a stored build reports no doubts
     expect(readCheckDetails(readWith(null, ['name_blank']), { name: null, nameAt: null }, 0, false)).toBeNull()
   })
 
@@ -47,25 +46,25 @@ describe('read check reports', () => {
     expect(readCheckDetails(readWith('Marmalade'), { name: '~Marmalade~', nameAt: 100 }, 100, false)).toContain('changed from')
   })
 
-  it('does not report the name on a card older than the source of the stored name', () => {
+  it('ignores the name on a card older than the stored name\'s card', () => {
     expect(readCheckDetails(readWith('Marmalade'), { name: '~Marmalade~', nameAt: 100 }, 50, false)).toBeNull()
   })
 
-  it('reports edge punctuation only on a name new to the record', () => {
+  it('reports edge punctuation only on a new name', () => {
     const edge = readWith('Marmalade-', ['name_edge'])
     expect(readCheckDetails(edge, { name: null, nameAt: null }, 0, true)).toContain('read as "Marmalade-"')
     expect(readCheckDetails(edge, { name: 'Marmalade', nameAt: null }, 0, true)).toContain('may be a misread decoration')
     expect(readCheckDetails(edge, { name: 'Marmalade-', nameAt: null }, 0, true)).toBeNull()
   })
 
-  it('reports a name no second read confirmed whenever it would show', () => {
+  it('reports an unconfirmed name whenever it would be shown', () => {
     const unsure = readWith('Λξεα', ['name_unconfirmed'])
     expect(readCheckDetails(unsure, { name: null, nameAt: null }, 0, true)).toContain('read as "Λξεα", but no second read confirmed it')
     expect(readCheckDetails(unsure, { name: 'Λæα', nameAt: null }, 0, false)).toContain('changed from "Λæα" to "Λξεα", but no second read')
     expect(readCheckDetails(unsure, { name: 'Λξεα', nameAt: null }, 0, true)).toBeNull()
   })
 
-  it('lists corrections and build doubts in one report for a new build only', () => {
+  it('reports corrections and build doubts once, for a new build only', () => {
     const read = readWith('xuri', ['level_unread', 'weapon_disagrees'], [{ slot: 2, key: 'critDmg' }])
     const details = readCheckDetails(read, { name: 'xuri', nameAt: null }, 0, true)!
     expect(details).toMatch(/^Automatic: /)

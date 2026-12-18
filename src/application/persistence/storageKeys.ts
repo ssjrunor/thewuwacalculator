@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: defines versioned storage identifiers without importing state
-               hydration or schema construction.
+  description: defines versioned storage identifiers, independent of state hydration and schema construction.
 */
 
 import { APP_STATE_VER } from '@/domain/entities/appStateVersion'
@@ -10,10 +9,11 @@ export const APP_STORAGE_KEY = `wwcalc.app.v${APP_STATE_VER}`
 export const APPSTOREUIPP = `${APP_STORAGE_KEY}.ui.appearance`
 export const APPSTOREUILY = `${APP_STORAGE_KEY}.ui.layout`
 export const APPSTOREUISV = `${APP_STORAGE_KEY}.ui.saved-rotation-preferences`
+export const APPSTOREUILB = `${APP_STORAGE_KEY}.ui.leaderboard-preferences`
 export const APPSTORECMBT = `${APP_STORAGE_KEY}.combat.workspace`
 export const APPSTORECMBTINDEX = `${APPSTORECMBT}.index`
 export const APPSTORECMBTREC = `${APPSTORECMBT}.scenario.`
-/** retired v25 key retained only for cleanup and migration assertions. */
+// the v25 key, read only by cleanup and migration assertions
 export const APPSTOREPRFL = `${APP_STORAGE_KEY}.profiles`
 export const APPSTOREOPTS = `${APP_STORAGE_KEY}.optimizer-settings`
 export const SUGG_STORE_KEY = `${APP_STORAGE_KEY}.suggestions`

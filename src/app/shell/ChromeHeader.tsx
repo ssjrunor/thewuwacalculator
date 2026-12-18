@@ -16,15 +16,15 @@ import { AxLink } from '@/shared/navigation/useNavX'
 import { LinkGlyph } from '@/app/shell/linkGlyphs'
 import { AppDrawer } from '@/app/shell/AppDrawer'
 import { Tooltip } from '@/shared/ui/Tooltip'
-import { LbHeadTools } from '@/modules/leaderboard/chrome/HeadTools'
+import { LbHeadTools } from '@/modules/leaderboard/api/head'
 
-// header stops: the simulation surfaces, then the leaderboard as its own stop
+// header stops: the simulation surfaces, then the leaderboard
 const HEAD_STOPS: GoStop[] = [
   ...SIMULATION_PAGES.map((page) => ({ key: page.id, name: page.name, to: page.to })),
   { key: 'leaderboard', name: APP_NAVIGATION.leaderboard.name, to: APP_NAVIGATION.leaderboard.to },
 ]
 
-// a single discriminator makes drawer and theme popups mutually exclusive.
+// one state field for both popups makes the drawer and the theme menu mutually exclusive
 type HeadPop = 'drawer' | 'theme' | null
 
 interface ChromeHeaderProps {

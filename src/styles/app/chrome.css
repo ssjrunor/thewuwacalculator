@@ -159,7 +159,7 @@ body,
 
 .ax:not(:has(.hm)) .ax-head:not(:hover, :focus-within) .ax-w:not(.is-at) { opacity: 0.2 }
 .ax:not(:has(.hm)) .ax-head:not(:hover, :focus-within) :is(.ax-sep, .ax-mark, .ax-stamp, .ax-drop-holder:not(:has(> .tooltip-trigger))) { opacity: 0.4; }
-.ax-chrome:has(.lbs) .ax-head {
+.ax-chrome:has(.lbs) .ax-head[data-stuck] {
   background: color-mix(in srgb, var(--bg) 96%, transparent);
 }
 

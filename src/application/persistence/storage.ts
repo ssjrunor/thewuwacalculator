@@ -29,6 +29,7 @@ import {
   prssUiPprnSl,
   prssUiLytSlc,
   prssUiSvdRoh,
+  prssUiLbSlc,
 } from '@/engine/runtime/schema'
 
 import {
@@ -36,6 +37,7 @@ import {
   APPSTOREUIPP,
   APPSTOREUILY,
   APPSTOREUISV,
+  APPSTOREUILB,
   APPSTORECMBT,
   APPSTORECMBTINDEX,
   APPSTOREPRFL,
@@ -53,6 +55,7 @@ export {
   APPSTOREUIPP,
   APPSTOREUILY,
   APPSTOREUISV,
+  APPSTOREUILB,
   APPSTORECMBT,
   APPSTORECMBTINDEX,
   APPSTOREPRFL,
@@ -71,6 +74,7 @@ export type PersistKey =
   | 'ui.layout'
   | 'ui.showcaseCards'
   | 'ui.savedRotationPreferences'
+  | 'ui.leaderboard'
   | 'combat.workspace'
   | 'simulation.optimizerSettings'
   | 'simulation.suggestions'
@@ -84,6 +88,7 @@ const NONINVDMNKEY: PersistKey[] = [
   'ui.layout',
   'ui.showcaseCards',
   'ui.savedRotationPreferences',
+  'ui.leaderboard',
   'combat.workspace',
   'simulation.optimizerSettings',
   'simulation.suggestions',
@@ -163,6 +168,15 @@ function makeRotPrefs(state: PersistedState) {
   }
 }
 
+function makeLbPrefs(state: PersistedState) {
+  return {
+    version: state.version,
+    ui: {
+      leaderboardPreferences: state.ui.leaderboardPreferences,
+    },
+  }
+}
+
 function makeCombatWorkspace(state: PersistedState) {
   return {
     version: state.version,
@@ -231,6 +245,7 @@ type PersistSpecMap = {
   'ui.showcaseCards': PersistSpec<{ cards: PersistedState['ui']['preferences']['showcaseCards'] }>
   'ui.layout': PersistSpec<ReturnType<typeof makeLayout>>
   'ui.savedRotationPreferences': PersistSpec<ReturnType<typeof makeRotPrefs>>
+  'ui.leaderboard': PersistSpec<ReturnType<typeof makeLbPrefs>>
   'combat.workspace': PersistSpec<ReturnType<typeof makeCombatWorkspace>>
   'simulation.optimizerSettings': PersistSpec<ReturnType<typeof makeOptSettingsSlice>>
   'simulation.suggestions': PersistSpec<ReturnType<typeof makeSuggestSlice>>
@@ -279,6 +294,18 @@ const DOMAIN_SPECS: PersistSpecMap = {
     storageKey: APPSTOREUISV,
     schema: prssUiSvdRoh,
     build: makeRotPrefs,
+    apply: (state, slice) => {
+      state.ui = {
+        ...state.ui,
+        ...slice.ui,
+      }
+    },
+  },
+  'ui.leaderboard': {
+    label: 'leaderboard preferences',
+    storageKey: APPSTOREUILB,
+    schema: prssUiLbSlc,
+    build: makeLbPrefs,
     apply: (state, slice) => {
       state.ui = {
         ...state.ui,
@@ -371,6 +398,7 @@ const DOMAIN_SPECS: PersistSpecMap = {
   },
 }
 
+// the domains to load: all, all but the inventory, or those and the equipped gear
 function getPrssDmnKe(includeInventory: boolean | 'gear'): PersistKey[] {
   if (includeInventory === 'gear') return [...NONINVDMNKEY, ...GEAR_DOMAIN_KEYS]
   return includeInventory
@@ -378,11 +406,13 @@ function getPrssDmnKe(includeInventory: boolean | 'gear'): PersistKey[] {
     : NONINVDMNKEY
 }
 
+// whether any per-domain storage key exists
 function hasCurStoreE(): boolean {
   return localStorage.getItem(APPSTORECMBTINDEX) != null
     || ALL_DOMAIN_KEYS.some((key) => localStorage.getItem(DOMAIN_SPECS[key].storageKey) != null)
 }
 
+// move an unreadable value to a dated recovery key
 function qrntStoreKey(key: string, raw: string): void {
   localStorage.setItem(`${APPSTORERCVR}.${Date.now()}.${key}`, raw)
   localStorage.removeItem(key)
@@ -409,6 +439,7 @@ function readVldtStor<T>(
   return result.data as T
 }
 
+// read, decode and validate one domain; an invalid value is quarantined and returns null
 function readPrssDmn<K extends PersistKey>(
   key: K,
   loadedJson?: Map<PersistKey, string>,
@@ -430,8 +461,8 @@ function readPrssDmn<K extends PersistKey>(
   try {
     const json = decodePersistedDomain(key, raw)
     const slice = readVldtStor<PrssDmnSlc<K>>(json, spec.schema, spec.label)
-    // plain rotations still need their one-time compression migration. retain
-    // other decoded payloads only for this load, to detect real repair writes.
+    // uncompressed rotations are migrated to the compressed form once; other decoded payloads are stored for this load
+    // only, to detect repair writes
     if (key !== 'library.rotations' || raw.startsWith(COMPRESSED_ROTATIONS_PREFIX)) {
       loadedJson?.set(key, json)
     }
@@ -463,6 +494,7 @@ function makePersistDraft(includeInventory: boolean): PersistDraft {
   }
 }
 
+// validate a full snapshot, then normalize it
 function normPrssAppS(parsed: unknown): HydratedAppState {
   if (!parsed || typeof parsed !== 'object') {
     throw new Error('Snapshot must be a JSON object.')
@@ -476,6 +508,8 @@ function normPrssAppS(parsed: unknown): HydratedAppState {
   throw new Error('Snapshot validation failed.')
 }
 
+// normalize the whole state; a workspace with lazily loaded scenarios normalizes only the selected one and copies the
+// other getters unevaluated
 function normalizeAppState(
   state: PersistedUnknown,
 ): HydratedAppState {
@@ -516,6 +550,8 @@ function normalizeAppState(
   return initAppState(state)
 }
 
+// assemble the state from its stored domains, falling back to the monolithic and earlier formats, and save the
+// normalized domains
 function ssmbPrssAppS(includeInventory: boolean | 'gear'): HydratedAppState | null {
   const state = makePersistDraft(Boolean(includeInventory))
   const loadedDomains: PersistKey[] = []
@@ -561,7 +597,7 @@ export function parsePersisted(raw: string): HydratedAppState {
   return normPrssAppS(parsed)
 }
 
-// gear supports equipped-status checks throughout the app; saved snapshots are opt-in.
+// read persisted gear for equipped-status checks throughout the app; saved snapshots are optional
 export function loadPrssAppS(
   options: { includeInventory?: boolean | 'gear' } = {},
 ): HydratedAppState | null {
@@ -571,7 +607,7 @@ export function loadPrssAppS(
     ? ssmbPrssAppS(includeInventory)
     : readMonolithicState({ parsePersisted, saveAppState, quarantine: qrntStoreKey }) ?? readLegacyState({ parsePersisted, saveAppState, quarantine: qrntStoreKey })
   if (!loaded || includeInventory === true) return loaded
-  // legacy migration persists the complete library before trimming resident data.
+  // persist the complete library before trimming the resident data
   return {
     ...loaded,
     library: {
@@ -583,6 +619,7 @@ export function loadPrssAppS(
   }
 }
 
+// load the inventory domains in `scope`, and save those that normalization changed
 export function loadPrssInvS(scope: 'gear' | 'saved' | 'all' = 'all'): PersistedState['library'] {
   const domains = scope === 'gear' ? GEAR_DOMAIN_KEYS
     : scope === 'saved' ? SAVED_ROTATION_DOMAIN_KEYS : INV_DOMAIN_KEYS
@@ -610,10 +647,9 @@ export function loadPrssInvS(scope: 'gear' | 'saved' | 'all' = 'all'): Persisted
   }
 
   const normalState = normalizeAppState(state)
-  // hydration runs again after inventory eviction. recompressing and rewriting
-  // every unchanged rotation here used to block the next modal's open handler.
-  // compare the same validated shape that persistence writes; catalog repairs
-  // and encoding migrations still reach storage, once, through the usual path.
+  // hydration also runs after inventory eviction, so compare the validated shape that persistence writes and skip
+  // unchanged rotations, whose recompression blocks the next modal from opening; catalog repairs and encoding
+  // migrations are written once
   const changedDomains = domains.filter((key) => {
     const spec = DOMAIN_SPECS[key]
     const result = spec.schema.safeParse(spec.build(normalState))
@@ -631,11 +667,8 @@ export function saveAppState(
   state: PersistedState,
   options: { domains?: PersistKey[] } = {},
 ): boolean {
-  // ordinary store writes already pass canonical state. normalizing the whole
-  // application here used to clone/rebuild every scenario and inventory domain
-  // even when one small domain was dirty. keep full normalization for the
-  // migration/recovery path (no explicit domains), and validate only the
-  // requested slices for routine writes.
+  // routine store writes have canonical state, so validate only the requested domains; without explicit domains
+  // (migration and recovery), normalize the whole state
   let persistedState: PersistedState = state
   if (!options.domains) {
     try {
@@ -648,7 +681,7 @@ export function saveAppState(
 
   let succeeded = true
   const domains = new Set(options.domains ?? ALL_DOMAIN_KEYS)
-  // always migrate cards before a layout write can remove their legacy copy.
+  // migrate cards before a layout write, which removes their copy in the layout domain
   if (domains.has('ui.layout') || domains.has('ui.showcaseCards')) {
     try { writeShowcaseCards(persistedState.ui.preferences.showcaseCards) }
     catch (error) {

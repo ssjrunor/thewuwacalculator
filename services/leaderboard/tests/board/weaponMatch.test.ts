@@ -1,18 +1,15 @@
 /*
   Author: Runor Ewhro
-  description: the weapon a build is ranked on: the card's weapon when the board
-               scores it, else board weapons with the same stat and value, else
-               the same stat, else every weapon; the cells off those weapons,
-               which a new build's job scores lean; and the walk that ranks
-               scored builds again when a ruleset's match arrives.
+  description: checks the weapons a build is ranked on, the lean cells off them, and the walk that ranks scored builds
+               again when a ruleset's weapon match arrives.
 */
 
 import { describe, expect, it } from 'vitest'
 import { matchWeapons, pickRanked, rankedWeapons, weaponStatsOf } from '../../src/board/weaponMatch.ts'
 import { BoardStore } from '../../src/board/store.ts'
 import { page } from '../../src/board/reads.ts'
-import type { CellResult } from '../../src/board/types.ts'
-import { packSnapshot, unpackSnapshot } from '../../src/lib/snapshotPack.ts'
+import type { CellResult } from '../../src/shared/board.ts'
+import { packSnapshot, unpackSnapshot } from '../../src/shared/snapshotPack.ts'
 import { facts, memoryBoard, rulesetDef, snapOf } from './support.ts'
 
 const SIG = 21010011
@@ -29,7 +26,7 @@ const CATALOG = [
 ]
 
 describe('weapon match', () => {
-  it('matches same stat and value first, then same stat, and leaves the rest out', () => {
+  it('matches same stat and value first, then same stat, and excludes the rest', () => {
     expect(matchWeapons(CATALOG, [SIG, ALT, CRIT])).toEqual({ 21010021: [CRIT], 21010022: [SIG, CRIT] })
   })
 
@@ -40,7 +37,7 @@ describe('weapon match', () => {
     expect(rankedWeapons(board, match, '21010022')).toEqual(new Set([SIG, CRIT]))
     expect(rankedWeapons(board, match, '21010023')).toBeNull()
     expect(rankedWeapons(board, match, null)).toBeNull()
-    // before the catalog is read an off-board weapon ranks on every weapon, and a board weapon still on itself
+    // before the catalog is read, an off-board weapon ranks on every weapon, and a board weapon on itself
     expect(rankedWeapons(board, null, '21010021')).toBeNull()
     expect(rankedWeapons(board, null, String(SIG))).toEqual(new Set([SIG]))
   })
@@ -66,7 +63,7 @@ const UID = 500_000_001
 function placeWith(store: BoardStore, weapon: string | null, salt: number, now: number) {
   const snapshot = unpackSnapshot(snapOf(UID, 0, salt))
   snapshot.weapon = { id: weapon, level: 90 }
-  return store.place({ uid: UID, player: facts(UID), card: `c-${salt}`, snap: packSnapshot(snapshot), snapHash: `h-${salt}`, seq: 0,
+  return store.builds.place({ uid: UID, player: facts(UID), card: `c-${salt}`, snap: packSnapshot(snapshot), snapHash: `h-${salt}`, seq: 0,
     drawnAt: now, owner: true, verified: true, now }).placement
 }
 
@@ -77,7 +74,7 @@ function scoreAll(store: BoardStore, local: number, now: number) {
   const results: CellResult[] = [...store.ruleset(1)!.cells.values()].map((cell) => ({
     rs: 1, local, gen: job.gen, cell: cell.cell, status: 'ok', score: byWeapon[cell.weaponId] - cell.teamRank * 20,
     damage: 1000, dpr: 5, flags: 0, reason: null, weapon: cell.weaponId, stats: null, detail: `{"cell":${cell.cell}}` }))
-  store.recordScores(results, now)
+  store.scoring.recordScores(results, now)
 }
 
 const rankedWeapon = (store: BoardStore, local: number) => store.ruleset(1)!.cells.get(store.job(1, local)!.best_cell!)!.weaponId
@@ -86,7 +83,7 @@ describe('ranked weapon on a board', () => {
   function board(withMatch: boolean) {
     const made = memoryBoard()
     const def = rulesetDef(1, { weapons: [SIG, ALT, CRIT] })
-    made.store.installRuleset({ ...def, weaponMatch: withMatch ? matchWeapons(CATALOG, [SIG, ALT, CRIT]) : null }, 1, { live: true })
+    made.store.catalog.installRuleset({ ...def, weaponMatch: withMatch ? matchWeapons(CATALOG, [SIG, ALT, CRIT]) : null }, 1, { live: true })
     return made
   }
 
@@ -97,21 +94,21 @@ describe('ranked weapon on a board', () => {
       const { local } = placeWith(store, weapon, index + 1, 10 + index)
       scoreAll(store, local, 20 + index)
       expect(rankedWeapon(store, local)).toBe(expected)
-      // always on the build's best team for that weapon
+      // the build's best team for that weapon
       expect(store.ruleset(1)!.cells.get(store.job(1, local)!.best_cell!)!.teamId).toBe('a')
     })
     // the board ranks by the ranked cell's score
     expect(page(store, { offset: 0, limit: 10 })!.rows.map((row) => row.score)).toEqual([110, 110, 105, 105, 100])
   })
 
-  it('names the cells off the weapons a build ranks on, which its job scores lean', () => {
+  it('returns the cells off a build\'s ranked weapons, which its job scores lean', () => {
     const { store } = board(true)
     const cellsOn = (weapons: number[]) => new Set([...store.ruleset(1)!.cells.values()].filter((cell) => weapons.includes(cell.weaponId))
       .map((cell) => cell.cell))
-    const off = (weapon: string | null, salt: number) => store.offWeaponCells(1, store.build(placeWith(store, weapon, salt, 10 + salt).local)!.snap)
+    const off = (weapon: string | null, salt: number) => store.jobs.offWeaponCells(1, store.build(placeWith(store, weapon, salt, 10 + salt).local)!.snap)
     expect(off(String(SIG), 1)).toEqual(cellsOn([ALT, CRIT]))
     expect(off('21010022', 2)).toEqual(cellsOn([ALT]))
-    // a card ranked on every weapon has none off
+    // a card ranked on every weapon has none off the board
     expect(off('21010023', 3)).toEqual(new Set())
     expect(off(null, 4)).toEqual(new Set())
   })
@@ -121,21 +118,21 @@ describe('ranked weapon on a board', () => {
     const { local } = placeWith(store, '21010021', 1, 10)
     scoreAll(store, local, 11)
     expect(rankedWeapon(store, local)).toBe(ALT)
-    store.setWeaponMatch(1, matchWeapons(CATALOG, [SIG, ALT, CRIT]))
-    expect(store.rankPending()).toBe(true)
-    while (store.rankSlice(1)) { /* one build per step */ }
-    expect(store.rankPending()).toBe(false)
+    store.catalog.setWeaponMatch(1, matchWeapons(CATALOG, [SIG, ALT, CRIT]))
+    expect(store.entries.rankPending()).toBe(true)
+    while (store.entries.rankSlice(1)) { /* one build per step */ }
+    expect(store.entries.rankPending()).toBe(false)
     expect(rankedWeapon(store, local)).toBe(CRIT)
     expect(page(store, { offset: 0, limit: 10 })!.rows.map((row) => row.score)).toEqual([105])
-    // an unchanged match starts nothing
-    store.setWeaponMatch(1, matchWeapons(CATALOG, [SIG, ALT, CRIT]))
-    expect(store.rankPending()).toBe(false)
+    // an unchanged match starts no walk
+    store.catalog.setWeaponMatch(1, matchWeapons(CATALOG, [SIG, ALT, CRIT]))
+    expect(store.entries.rankPending()).toBe(false)
     expect(sql.first<{ v: string }>(`SELECT v FROM meta WHERE k = 'weapon_match_1'`)).toBeTruthy()
   })
 
-  it('ranks every scored build again when a board was ranked under an older rule', () => {
+  it('ranks every scored build again on a board with an older rule version', () => {
     const { store, sql } = board(true)
-    // a board with no rule recorded: a build showing the signature weapon ranked on the best weapon
+    // a board without a recorded rule: a build showing the signature weapon is ranked on the best weapon
     const { local } = placeWith(store, null, 1, 10)
     scoreAll(store, local, 11)
     expect(rankedWeapon(store, local)).toBe(ALT)
@@ -144,8 +141,8 @@ describe('ranked weapon on a board', () => {
     sql.run(`UPDATE builds SET snap = ? WHERE id = ?`, packSnapshot(snapshot), local)
     sql.run(`DELETE FROM meta WHERE k = 'rank_rule'`)
     const reopened = new BoardStore(sql, store.resonator)
-    expect(reopened.rankPending()).toBe(true)
-    while (reopened.rankSlice(100)) { /* walk */ }
+    expect(reopened.entries.rankPending()).toBe(true)
+    while (reopened.entries.rankSlice(100)) { /* walk */ }
     expect(rankedWeapon(reopened, local)).toBe(SIG)
     expect(page(reopened, { offset: 0, limit: 10 })!.rows.map((row) => row.score)).toEqual([100])
   })

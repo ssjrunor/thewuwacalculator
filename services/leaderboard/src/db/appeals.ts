@@ -1,12 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: appeals, an account's request for staff to review a sanction on
-               it or on one of its linked uids. one appeal may be open per
-               sanction, and a decision upholds it or grants it, which lifts the
-               sanction.
+  description: appeals of a sanction on an account or one of its linked uids: one open appeal per sanction, and
+               granting it lifts the sanction.
 */
 
-import { uuidv7 } from '../lib/ids.ts'
+import { uuidv7 } from '../shared/ids.ts'
 
 export interface AppealRow {
   id: string
@@ -29,11 +27,11 @@ export function insertAppealStatement(db: D1Database, appeal: { sanctionId: stri
 export const getAppeal = (db: D1Database, id: string) =>
   db.prepare('SELECT * FROM appeals WHERE id = ?').bind(id).first<AppealRow>()
 
-/** how many times a sanction has been appealed. */
+// how many times a sanction has been appealed
 export const appealCount = async (db: D1Database, sanctionId: string): Promise<number> =>
   (await db.prepare('SELECT COUNT(*) AS n FROM appeals WHERE sanction_id = ?').bind(sanctionId).first<{ n: number }>())?.n ?? 0
 
-/** the newest appeal of each of these sanctions. */
+// the newest appeal of each of these sanctions
 export async function latestAppeals(db: D1Database, sanctionIds: string[]): Promise<Map<string, AppealRow>> {
   if (!sanctionIds.length) return new Map()
   const { results } = await db.prepare(`SELECT a.* FROM appeals a WHERE a.sanction_id IN (SELECT value FROM json_each(?))

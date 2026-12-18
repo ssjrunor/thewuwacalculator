@@ -1,21 +1,15 @@
 /*
   Author: Runor Ewhro
-  description: vite builds this app as a single-page bundle, so every address starts from the same html shell. this
-               script gives each page its own html after the client build: its title, description, canonical, social
-               preview and structured data (from src/shared/lib/seoGraph.ts, the resolver the app uses), and a
-               readable body for crawlers, link previews and readers without javascript, which the app replaces when
-               it mounts. it also writes the sitemap, robots.txt, llms.txt and llms-full.txt.
-
-               pages are written as <path>.html, never <path>/index.html: the asset host serves /modulation from
-               modulation.html, and would redirect /modulation to /modulation/ for a folder index.
-
-               --noindex (the beta build) marks every page noindex, sends X-Robots-Tag through _headers, and writes a
-               robots.txt with no sitemap in place of the discovery files, so the beta host stays out of search.
-
-               --sync-public (npm run seo:sync) also refreshes the committed files: the board and docs index the app
-               imports (src/shared/lib/seoExtras.generated.json), each board's 1200x630 preview image, the public
-               discovery files and index.html's head.
+  description: writes each page's html after the client build, with its own head (src/shared/lib/seoGraph.ts) and
+               readable body, and the sitemap, robots.txt, llms.txt and llms-full.txt.
 */
+
+// pages are written as <path>.html, because the asset host redirects a folder index (/modulation to /modulation/)
+// --noindex (the beta build) marks every page noindex, sends X-Robots-Tag through _headers, and writes a robots.txt
+//   without a sitemap in place of the discovery files
+// --origin=<url> (the beta build) uses that host for preview pictures, because worker-drawn pictures (/og/...) exist
+//   only on the worker's host
+// --sync-public (npm run seo:sync) also updates the home page's head in the committed index.html
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,18 +18,18 @@ import { absoluteUrl, buildStructuredData, resolveRoute } from '../../src/shared
 import { docTopics } from '../../src/data/content/docsContent.ts'
 import { gdCtgr } from '../../src/data/content/guidesContent.ts'
 import { curChngEnts } from '../../src/data/content/changelogEntries.ts'
+import { ATTR_COLORS } from '../../src/domain/gameData/attributeDisplay.ts'
 import { NOT_AFFILIATED, TOOLS, boardPage, docTopicSeo, pages } from './pageContent.mjs'
+import { buildSeoExtras } from './buildSeoExtras.mjs'
+import { writeOgAssets } from '../og/writeOgAssets.mjs'
 
 const root = process.cwd()
-const publicDir = path.join(root, 'public')
 const distDir = path.join(root, 'dist')
-const extrasPath = path.join(root, 'src/shared/lib/seoExtras.generated.json')
 const syncPublic = process.argv.includes('--sync-public')
 const noindex = process.argv.includes('--noindex')
+const origin = process.argv.find((arg) => arg.startsWith('--origin='))?.slice('--origin='.length).replace(/\/$/, '') ?? null
 
 const config = JSON.parse(fs.readFileSync(path.join(root, 'src/shared/lib/seoRoutes.json'), 'utf8'))
-const catalog = JSON.parse(fs.readFileSync(path.join(publicDir, 'data/live/resonators/catalog.json'), 'utf8'))
-const boardArt = JSON.parse(fs.readFileSync(path.join(root, 'src/modules/leaderboard/model/boardArt.generated.json'), 'utf8'))
 
 // html
 
@@ -47,8 +41,6 @@ function escapeText(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-const slugify = (value) => value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-
 const today = new Date().toISOString().slice(0, 10)
 
 function gitDate(...files) {
@@ -58,80 +50,6 @@ function gitDate(...files) {
   } catch {
     return today
   }
-}
-
-// boards: one per resonator, the rovers of one element sharing the lower id and a shared slug
-
-const ROVER = /^Rover:\s*/
-
-function boardName(name) {
-  if (ROVER.test(name)) return `${name.replace(ROVER, '')} Rover`
-  return name.replace(/:\s*/g, ' ')
-}
-
-function socialArtFor(id, isRover) {
-  const key = isRover ? 'rover' : id
-  const art = boardArt[key]
-  if (!art) return null
-  return { key, width: art[0], height: art[1], x: art[2], y: art[3], src: path.join(publicDir, `assets/game/resonators/art/${key}-full.webp`) }
-}
-
-function collectBoards() {
-  const boards = {}
-  const sorted = [...catalog].sort((a, b) => a.id.localeCompare(b.id))
-  for (const resonator of sorted) {
-    const isRover = ROVER.test(resonator.name)
-    const slug = isRover ? `rover-${resonator.attribute}` : slugify(resonator.name)
-    if (Object.values(boards).some((board) => board.slug === slug)) continue
-    const art = socialArtFor(resonator.id, isRover)
-    boards[resonator.id] = {
-      id: resonator.id,
-      slug,
-      name: boardName(resonator.name),
-      attribute: resonator.attribute,
-      rarity: resonator.rarity,
-      ...(art ? { image: `/assets/app/social/boards/${art.key}.jpg`, imageWidth: 1200, imageHeight: 630 } : {}),
-    }
-  }
-  return boards
-}
-
-async function writeBoardImages(boards) {
-  const { default: sharp } = await import('sharp')
-  const outDir = path.join(publicDir, 'assets/app/social/boards')
-  fs.mkdirSync(outDir, { recursive: true })
-  const done = new Set()
-  for (const board of Object.values(boards)) {
-    const art = socialArtFor(board.id, board.slug.startsWith('rover-'))
-    if (!art || done.has(art.key)) continue
-    done.add(art.key)
-    const out = path.join(outDir, `${art.key}.jpg`)
-    if (fs.existsSync(out) || !fs.existsSync(art.src)) continue
-    const source = sharp(art.src)
-    const meta = await source.metadata()
-    const scale = Math.max(1200 / meta.width, 630 / meta.height)
-    const w = Math.round(meta.width * scale)
-    const h = Math.round(meta.height * scale)
-    const left = Math.min(Math.max(Math.round(art.x * w - 600), 0), w - 1200)
-    // keep the head in the upper third
-    const top = Math.min(Math.max(Math.round(art.y * h - 630 / 3), 0), h - 630)
-    await sharp(art.src).resize(w, h).extract({ left, top, width: 1200, height: 630 })
-      .jpeg({ quality: 82, mozjpeg: true }).toFile(out)
-  }
-}
-
-function readExtras() {
-  const boards = syncPublic || !fs.existsSync(extrasPath)
-    ? collectBoards()
-    : JSON.parse(fs.readFileSync(extrasPath, 'utf8')).boards
-  const docs = docTopics.map((topic) => ({
-    id: topic.id,
-    title: docTopicSeo[topic.id]?.title ?? topic.title,
-    description: docTopicSeo[topic.id]?.description ?? topic.abstract,
-  }))
-  const missing = catalog.filter((r) => !ROVER.test(r.name) && !boards[r.id])
-  if (missing.length) console.warn(`[seo] boards missing from seoExtras.generated.json: ${missing.map((r) => r.name).join(', ')}. run npm run seo:sync`)
-  return { boards, docTopics: docs }
 }
 
 // readable page bodies
@@ -281,7 +199,7 @@ function extraGraph(route, extras) {
     nodes.push({
       '@type': 'ItemList',
       '@id': `${route.canonicalUrl}#boards`,
-      name: 'Wuthering Waves character leaderboards',
+      name: 'Character leaderboards on thewuwacalculator',
       itemListElement: boardsByName(extras.boards).map((b, i) => ({
         '@type': 'ListItem', position: i + 1, name: `${b.name} leaderboard`, url: absoluteUrl(config, `/leaderboard/${b.slug}`),
       })),
@@ -325,14 +243,18 @@ function htmlForRoute(baseHtml, route, extras, { body = true } = {}) {
   const json = JSON.stringify(graph).replaceAll('</', '<\\/')
   const robots = noindex ? 'noindex,nofollow' : route.indexable ? 'index,follow,max-image-preview:large,max-snippet:-1' : 'noindex,follow'
 
+  // the picture from the page's own host, when that differs from the site's
+  const imageUrl = origin && route.imageUrl?.startsWith(config.siteUrl) ? origin + route.imageUrl.slice(config.siteUrl.length) : route.imageUrl
+
   let html = baseHtml
   html = html.replace(/<title>.*?<\/title>/s, `<title>${escapeText(route.fullTitle)}</title>`)
   html = setMetaName(html, 'description', route.description)
   html = setMetaName(html, 'robots', robots)
-  html = setMetaName(html, 'theme-color', config.themeColor)
+  // a board's link preview edge is its attribute's colour (discord reads theme-color); the app resets it at startup
+  html = setMetaName(html, 'theme-color', (route.board && ATTR_COLORS[route.board.attribute]) || config.themeColor)
   html = setMetaName(html, 'category', null)
   html = setMetaName(html, 'classification', null)
-  html = setMetaName(html, 'keywords', config.siteKeywords.join(', '))
+  html = setMetaName(html, 'keywords', null)
   html = setMetaName(html, 'application-name', config.siteName)
   html = setMetaName(html, 'apple-mobile-web-app-title', config.siteName)
   html = setMetaName(html, 'author', config.author.name)
@@ -342,15 +264,15 @@ function htmlForRoute(baseHtml, route, extras, { body = true } = {}) {
   html = setMetaProperty(html, 'og:title', route.fullTitle)
   html = setMetaProperty(html, 'og:description', route.description)
   html = setMetaProperty(html, 'og:url', route.canonicalUrl)
-  html = setMetaProperty(html, 'og:image', route.imageUrl)
+  html = setMetaProperty(html, 'og:image', imageUrl)
   html = setMetaProperty(html, 'og:image:alt', route.imageAlt)
   html = setMetaProperty(html, 'og:image:width', route.imageWidth === null ? null : String(route.imageWidth))
   html = setMetaProperty(html, 'og:image:height', route.imageHeight === null ? null : String(route.imageHeight))
   html = setMetaProperty(html, 'og:locale', config.locale)
-  html = setMetaName(html, 'twitter:card', 'summary_large_image')
+  html = setMetaName(html, 'twitter:card', imageUrl ? 'summary_large_image' : 'summary')
   html = setMetaName(html, 'twitter:title', route.fullTitle)
   html = setMetaName(html, 'twitter:description', route.description)
-  html = setMetaName(html, 'twitter:image', route.imageUrl)
+  html = setMetaName(html, 'twitter:image', imageUrl)
   html = setMetaName(html, 'twitter:image:alt', route.imageAlt)
   html = upsertHeadTag(
     html,
@@ -358,7 +280,7 @@ function htmlForRoute(baseHtml, route, extras, { body = true } = {}) {
     `<script type="application/ld+json" data-seo-id="app-route">${json}</script>`,
   )
 
-  // the readable body sits inside #root, which the app clears when it mounts
+  // the readable body is inside #root, which the app clears when it mounts
   html = html.replace(/\n?\s*<noscript data-seo-route="[^"]*">.*?<\/noscript>/s, '')
   html = html.replace(/<div id="root">.*?<\/div><!--\/root-->|<div id="root"><\/div>/s,
     `<div id="root">${body ? renderBody(route, extras) : ''}</div><!--/root-->`)
@@ -367,8 +289,15 @@ function htmlForRoute(baseHtml, route, extras, { body = true } = {}) {
 
 // discovery files
 
+// the changelog's picture has a new address per update, because chat apps cache pictures by address
+function versioned(route) {
+  if (route.path !== '/changelog' || !route.imageUrl) return route
+  const latest = changelogDate(recentChanges(1)[0]?.date ?? '01/01/2026').toISOString().slice(0, 10)
+  return { ...route, imageUrl: `${route.imageUrl}?v=${latest}` }
+}
+
 function allRoutes(extras) {
-  const resolve = (p) => resolveRoute(config, extras, p)
+  const resolve = (p) => versioned(resolveRoute(config, extras, p))
   return [
     ...config.routes.map((r) => resolve(r.path)),
     ...boardsByName(extras.boards).map((b) => resolve(`/leaderboard/${b.slug}`)),
@@ -398,9 +327,7 @@ function buildSitemap(extras) {
       `    <lastmod>${lastmodFor(route)}</lastmod>`,
       `    <changefreq>${changefreq}</changefreq>`,
       `    <priority>${priority}</priority>`,
-      '    <image:image>',
-      `      <image:loc>${escapeText(route.imageUrl)}</image:loc>`,
-      '    </image:image>',
+      ...(route.imageUrl ? ['    <image:image>', `      <image:loc>${escapeText(route.imageUrl)}</image:loc>`, '    </image:image>'] : []),
       '  </url>',
     ].join('\n')
   })
@@ -413,7 +340,7 @@ function buildSitemap(extras) {
   ].join('\n')
 }
 
-// ai crawlers are named so a host-level default that blocks them does not read as the site's wish
+// list ai crawlers by name, which overrides a host-level default that blocks them
 const AI_AGENTS = [
   'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'anthropic-ai',
   'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot', 'Applebot-Extended', 'Bingbot', 'DuckAssistBot',
@@ -539,7 +466,7 @@ function writeFile(filePath, content) {
   fs.writeFileSync(filePath, content)
 }
 
-// a host kept out of search: crawlers may read it, so they see each page's noindex
+// a host excluded from search allows crawlers, so they can read each page's noindex
 function writeUnlisted(dir) {
   for (const name of ['sitemap.xml', 'llms.txt', 'llms-full.txt']) fs.rmSync(path.join(dir, name), { force: true })
   writeFile(path.join(dir, 'robots.txt'), ['# a preview host: every page is noindex. the site is ' + config.siteUrl + '/', '',
@@ -554,15 +481,12 @@ function writeDiscovery(dir, extras) {
   writeFile(path.join(dir, 'llms-full.txt'), buildLlmsFull(extras))
 }
 
-const extras = readExtras()
+const extras = await buildSeoExtras()
 
 if (syncPublic) {
-  await writeBoardImages(extras.boards)
-  writeFile(extrasPath, `${JSON.stringify(extras, null, 2)}\n`)
-  writeDiscovery(publicDir, extras)
   const sourceIndexPath = path.join(root, 'index.html')
   const sourceIndex = fs.readFileSync(sourceIndexPath, 'utf8')
-  // the source shell has an empty root; the build writes each page's body
+  // the source shell has an empty root, and the build writes each page's body
   writeFile(sourceIndexPath, htmlForRoute(sourceIndex, resolveRoute(config, extras, '/'), extras, { body: false }))
 }
 
@@ -578,4 +502,15 @@ if (fs.existsSync(path.join(distDir, 'index.html'))) {
     written += 1
   }
   console.log(noindex ? `[seo] wrote ${written} noindex pages and robots.txt` : `[seo] wrote ${written} pages, sitemap.xml, robots.txt, llms.txt and llms-full.txt`)
+
+  // the composed previews' art copies and the pictures drawn at build time (the docs topics', the changelog's)
+  await writeOgAssets({
+    root,
+    distDir,
+    docs: extras.docTopics.map((seo) => ({ ...docTopics.find((t) => t.id === seo.id), ...seo })),
+    // an entry without a title is omitted from the picture
+    changes: recentChanges(curChngEnts.length)
+      .map((entry) => ({ date: changelogDate(entry.date), title: entry.whatsNew?.title ?? entry.shortDesc }))
+      .filter((entry) => entry.title).slice(0, 3),
+  })
 }

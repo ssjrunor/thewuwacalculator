@@ -1,16 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: test data on the boards (api/moderation/seed.ts): made only by
-               the local tool, from uids and build locals no real build uses;
-               written builds ranked as scored ones at once, scored ones queued
-               for the scorer; a chunk sent twice taken once; and a purge that
-               removes a batch whole, with what real accounts wrote about it,
-               leaving real players as they were.
+  description: checks test data on the boards (features/devdata/seed.ts): local-only creation, immediate ranking of
+               written builds, queued scored ones, repeated chunks, and a purge that leaves real players unchanged.
 */
 
 import { describe, expect, it } from 'vitest'
-import type { SeedBuild, SeedRows } from '../src/api/moderation/seed.ts'
-import { formatBuildId, SEED_LOCAL_FLOOR } from '../src/lib/ids.ts'
+import type { SeedBuild, SeedRows } from '../src/features/devdata/seed.ts'
+import { formatBuildId, SEED_LOCAL_FLOOR } from '../src/shared/ids.ts'
 import { A, boardDb, buildOf, call, claimSession, env, SCENARIO, seedPlayer, settle, signIn, setUpAccountHarness, cellsOf } from './accountHarness.ts'
 
 setUpAccountHarness()
@@ -29,7 +25,7 @@ async function seedBatch(mode: 'written' | 'scored' = 'written') {
   const { id, localFrom } = made.body as { id: string; localFrom: number }
   const rows = async (body: SeedRows) => {
     const sent = await call('POST', `/admin/seed/${id}/rows`, { devAdmin: true, body })
-    // the tool marks the batch done; here, after every chunk of builds
+    // the test marks the batch done after every chunk of builds, as the tool does
     if (body.builds && sent.status === 200) expect((await call('POST', `/admin/seed/${id}/finish`, { devAdmin: true, body: {} })).status).toBe(200)
     await settle()
     return sent
@@ -54,7 +50,7 @@ const slotsHold = () => expect(env.LB.sqlite.prepare(`SELECT q, entries FROM upl
 const boardRows = async () => (await call('GET', '/boards/1108')).body.rows as Array<{ buildId: string; name: string; region: string; rank: number }>
 
 describe('test data', () => {
-  it('is made only by the local tool, from uids and builds no game uses', async () => {
+  it('is created only by the local tool, with uids and builds outside the game\'s ranges', async () => {
     expect((await call('POST', '/admin/seed', { admin: true, body: { label: 'x', mode: 'written', builds: 1 } })).status).toBe(403)
     const { rows, build } = await seedBatch()
     const real = await rows({ players: [{ uid: '512345678', region: '5', name: 'x', hideUid: false, anonymous: false, firstSeenAt: 1 }] })
@@ -66,7 +62,7 @@ describe('test data', () => {
     expect((await rows({ builds: [build(0, T1, 'x', null, 20)] })).status).toBe(400)
   })
 
-  it('ranks written builds as scored ones, and purges the batch whole', async () => {
+  it('ranks written builds as scored ones, and purges the whole batch', async () => {
     await seedPlayer(A, 'Alpha', 120)
     const { id, rows, build, idOf, localFrom } = await seedBatch()
     expect(localFrom).toBe(SEED_LOCAL_FLOOR)
@@ -116,7 +112,7 @@ describe('test data', () => {
     expect((await call('GET', `/players/${A}`)).status).toBe(200)
   })
 
-  it('writes the entries once the batch is in', async () => {
+  it('writes the entries when the batch is complete', async () => {
     const { id, build, idOf } = await seedBatch()
     expect((await call('POST', `/admin/seed/${id}/rows`, { devAdmin: true, body: { builds: [build(0, T1, '漂泊者', 130, 20)] } })).status).toBe(200)
     await settle()
@@ -127,22 +123,22 @@ describe('test data', () => {
     expect((await call('POST', `/admin/seed/${id}/finish`, { devAdmin: true, body: {} })).body.boards).toBe(0)
   })
 
-  it('takes a chunk sent twice once, and ranks a later build beside the player\'s others', async () => {
+  it('inserts a repeated chunk once, and ranks a later build next to the player\'s others', async () => {
     const { id, rows, build, idOf } = await seedBatch()
     const first = [build(0, T1, '漂泊者', 100, 20), build(1, T2, 'Remi', 90, 30)]
     expect((await rows({ builds: first })).status).toBe(200)
-    // a resent chunk after a lost response inserts nothing
+    // a chunk sent again after a lost response inserts nothing
     expect((await rows({ builds: first })).body.inserted).toBe(0)
     expect(boardDb().prepare(`SELECT COUNT(*) AS n FROM builds`).get()).toEqual({ n: 2 })
     expect(boardDb().prepare(`SELECT COUNT(*) AS n FROM s1`).get()).toEqual({ n: 2 })
     expect((await call('GET', '/admin/seed', { admin: true })).body.batches[0]).toMatchObject({ id, players: 2, builds: 2, uidFrom: T1, uidTo: T2 })
 
-    // a player's card in a later chunk is ranked beside their others
+    // a player's card in a later chunk is ranked with their others
     expect((await rows({ builds: [build(2, T1, '漂泊者', 140, 50)] })).status).toBe(200)
     expect((await boardRows()).map((row) => row.buildId)).toEqual([idOf(2), idOf(0), idOf(1)])
     expect(boardDb().prepare(`SELECT state FROM builds WHERE id = ?`).get(SEED_LOCAL_FLOOR)).toEqual({ state: 0 })
     expect((await call('POST', '/admin/seed/purge', { admin: true, body: { batch: id } })).body).toMatchObject({ builds: 3, done: true })
-    // a later batch takes the next range
+    // a later batch reserves the next range
     const next = await call('POST', '/admin/seed', { devAdmin: true, body: { label: 'again', mode: 'written', builds: 1 } })
     expect(next.body.localFrom).toBe(SEED_LOCAL_FLOOR)
   })
@@ -152,7 +148,7 @@ describe('test data', () => {
     const before = env.SCORE_QUEUE.sent.length
     expect((await rows({ builds: [build(0, T1, 'x', null, 20)] })).status).toBe(200)
     expect(env.SCORE_QUEUE.sent.length).toBeGreaterThan(before)
-    // bulk work is sent as a group message: its build is the seeded one
+    // bulk work is sent as a group message for the seeded build
     expect(cellsOf(env.SCORE_QUEUE.sent).at(-1)).toMatchObject({ lane: 'bulk', local: SEED_LOCAL_FLOOR })
     // purging every batch removes it too
     expect((await call('POST', '/admin/seed/purge', { admin: true, body: {} })).body.builds).toBe(1)

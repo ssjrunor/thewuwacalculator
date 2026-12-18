@@ -1,0 +1,318 @@
+.lbs .gate { display: grid; justify-items: start; gap: 1rem; margin-top: 2.2rem; padding: 2rem 2.2rem 2.2rem }
+.lbs .gate .k-rule { width: 17rem; margin: 0 }
+.lbs .gate .pg-h1 { margin: 0 }
+.lbs .lk { padding: 0; color: var(--say); background: linear-gradient(var(--hair-2), var(--hair-2)) 0 100% / 100% 1px no-repeat, linear-gradient(var(--res), var(--res)) 0 100% / 0 1px no-repeat;
+  transition: background-size .25s var(--ease), color .18s }
+.lbs .lk:hover:not(:disabled) { color: var(--text); background-size: 100% 1px, 100% 1px }
+.lbs .lk:disabled { opacity: .45; cursor: default }
+.lbs .gate-acts { display: flex; gap: .5rem; margin-top: .3rem }
+.lbs .pfb { --me: var(--res); --me-ink: color-mix(in srgb, var(--me) var(--figmix), var(--text)); position: relative; isolation: isolate; padding-top: 2.6rem }
+.lbs .pfb-id { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 1.4rem }
+.lbs .pfb-art { position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - 50vw); width: 100vw; overflow: hidden; pointer-events: none;
+  -webkit-mask-image: var(--art-top), linear-gradient(0deg, transparent 2%, rgba(0, 0, 0, .45) 22%, #000 58%); mask-image: var(--art-top), linear-gradient(0deg, transparent 2%, rgba(0, 0, 0, .45) 22%, #000 58%);
+  -webkit-mask-composite: source-in; mask-composite: intersect }
+.lbs .pfb-ban { --fy: 32%; position: absolute; inset: 0; width: 100%; height: 100% }
+.lbs .pfb-veil { position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 74%, transparent) calc(50% - 20rem), color-mix(in srgb, var(--bg) 50%, transparent)) }
+.lbs .pfb:not(.pic) .pfb-art { background: radial-gradient(50rem 22rem at 75% 25%, color-mix(in srgb, var(--me) 16%, transparent), transparent 70%) }
+.lbs .pfb.ang:not(.pic) .pfb-art { background: radial-gradient(40rem 20rem at 68% 25%, color-mix(in srgb, var(--t1) 16%, transparent), transparent 70%),
+  radial-gradient(40rem 20rem at 85% 35%, color-mix(in srgb, var(--t2) 14%, transparent), transparent 70%) }
+.lbs .pfb-av { width: 6.6rem; height: 6.6rem; border-radius: 50%; box-shadow: 0 0 0 2px var(--me) }
+.lbs .pfb-av.mono { display: grid; place-items: center; font: 800 2.8rem/1 var(--display); color: var(--me-ink); background: color-mix(in srgb, var(--me) 10%, var(--bg)) }
+.lbs .pfb-name { min-width: 0 }
+.lbs .pfb-name h1 { margin: 0; font: 800 2.9rem/1.02 var(--display); letter-spacing: -.03em; overflow-wrap: anywhere }
+.lbs .pfb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem; margin-top: .55rem; font: 400 .75rem/1 var(--mono); color: var(--muted) }
+.lbs .pfb-uid { display: inline-flex; align-items: center; gap: .4rem }
+.lbs .pfb-uid b { font-weight: 400; color: var(--text); letter-spacing: .04em; font-variant-numeric: tabular-nums }
+.lbs .pfb-uid em { font-style: normal; color: var(--dim) }
+.lbs .pfb-bio { margin: .6rem 0 0; max-width: 60ch; font-size: .95rem; font-style: italic; line-height: 1.45; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere }
+.lbs .pfb-join { font: 600 .6rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim) }
+.lbs .pfb-hl { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.4rem }
+.lbs .pfb-links { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem }
+.lbs .pfb-links a { display: inline-flex; align-items: center; gap: .35rem; font-size: .78rem; color: var(--say); text-decoration: none;
+  background: linear-gradient(var(--hair), var(--hair)) 0 100% / 100% 1px no-repeat, linear-gradient(var(--me), var(--me)) 0 100% / 0 1px no-repeat; transition: background-size .25s var(--ease), color .18s }
+.lbs .pfb-links a:hover { color: var(--text); background-size: 100% 1px, 100% 1px }
+.lbs .pfb-links .lu { width: .8rem; height: .8rem }
+.lbs .pfb-act { display: flex; align-items: center; gap: .9rem; align-self: start }
+.lbs .pfb-pins { font: 400 .75rem/1.2 var(--mono); color: var(--muted); text-align: right }
+.lbs .pfb-pins b { display: block; font: 800 1.4rem/1 var(--display); color: var(--text) }
+.lbs .pfb-tools { display: inline-flex; gap: .15rem; padding: .2rem; border-radius: .75rem; background: color-mix(in srgb, var(--bg) 70%, transparent); box-shadow: inset 0 0 0 1px var(--line) }
+.lbs .pfb-tools .act.ib { height: 2.1rem; border-radius: .55rem; box-shadow: none; background: none }
+.lbs .pfb-tools .act.ib:hover { box-shadow: none; background: color-mix(in srgb, var(--text) 6%, transparent) }
+.lbs .pfb-tools .act.ib.txt { width: auto; gap: .45rem; padding: 0 .75rem; font: 600 .75rem/1 var(--display); letter-spacing: 0; text-transform: none }
+.lbs .pfb-tools .act.ib.txt::after { display: none }
+.lbs .pfb-tools .act.ib.go { color: var(--bg); background: var(--accent) }
+.lbs .pfb-tools .act.ib.go:hover { background: color-mix(in srgb, var(--accent) 86%, var(--text)) }
+.lbs .pfb-tools .act.ib.txt.on { color: var(--me-ink); background: color-mix(in srgb, var(--me) 14%, transparent) }
+.lbs .pfb-reel { display: flex; align-items: center; gap: .35rem; padding: 2.4rem 0 1.4rem }
+.lbs .pfb-run { --fl: 0rem; --fr: 0rem; flex: 1; min-width: 0; display: flex; align-items: center; gap: .3rem; margin: -.3rem 0 -.45rem; padding: .3rem .3rem .45rem; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-inline: .3rem;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent); mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent) }
+.lbs .pfb-run::-webkit-scrollbar { display: none }
+.lbs .pfb-reel:not(.at-start) .pfb-run { --fl: 2.5rem }
+.lbs .pfb-reel:not(.at-end) .pfb-run { --fr: 2.5rem }
+.lbs .pfb-run .pfb-rb { scroll-snap-align: start }
+.lbs .pfb-reel .act.ib.pfb-step { flex: none; width: 2.05rem; height: 2.05rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--hair-2); background: none; transition: opacity .2s, box-shadow .15s }
+.lbs .pfb-reel .act.ib.pfb-step:hover { box-shadow: inset 0 0 0 1px var(--me) }
+.lbs .pfb-reel .act.ib.pfb-step .lu { width: .95rem; height: .95rem }
+.lbs .pfb-reel.at-start .pfb-step:first-child, .lbs .pfb-reel.at-end .pfb-run + .pfb-step { opacity: .3; pointer-events: none }
+.lbs .pfb-count { flex: none; margin-left: .2rem; font: 400 .66rem/1 var(--mono); color: var(--dim); white-space: nowrap }
+.lbs .pfb-rb { position: relative; flex: none; display: inline-flex; align-items: center; gap: .42rem; height: 2.05rem; padding: 0 .75rem 0 .2rem; border-radius: 1.1rem; white-space: nowrap;
+  background: var(--item); box-shadow: inset 0 0 0 1px var(--line-soft); transition: box-shadow .15s, background .15s }
+.lbs .pfb-rb:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--me) 45%, transparent) }
+.lbs .pfb-rb.on { box-shadow: inset 0 0 0 1px var(--me); background: color-mix(in srgb, var(--me) 7%, var(--item)) }
+.lbs .pfb-rb:has(> .pfb-rb-go:focus-visible) { outline: 2px solid var(--me); outline-offset: 2px }
+.lbs .pfb-rb-go { position: absolute; inset: 0; margin: 0; padding: 0; border: 0; border-radius: inherit; background: none; cursor: pointer; appearance: none }
+.lbs .pfb-rb-go:focus-visible { outline: none }
+.lbs .pfb-rb > :not(.pfb-rb-go) { position: relative; pointer-events: none }
+.lbs .pfb-rb > .pfb-rb-bar { position: absolute }
+.lbs .pfb-rb :is(a.ref, [data-kh]) { pointer-events: auto }
+.lbs .pfb-rb > .f { width: 1.65rem; height: 1.65rem; border-radius: 50%; object-fit: cover }
+.lbs .pfb-rb-rk { font: 700 .74rem/1 var(--mono); font-variant-numeric: tabular-nums }
+.lbs .pfb-rb.one .pfb-rb-rk { color: var(--me-ink) }
+.lbs .pfb-rb-sc { font: 800 .92rem/1 var(--game); letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--g) var(--figmix), var(--text)) }
+.lbs .pfb-rb-sc small { font-size: .6rem }
+.lbs .pfb-rb-more { display: grid; grid-template-columns: 0fr; transition: grid-template-columns .34s var(--ease) }
+.lbs .pfb-rb-more > span { min-width: 0; overflow: hidden; display: flex; align-items: center; gap: .4rem }
+.lbs .pfb-rb:is(:hover, :focus-within, .on) .pfb-rb-more { grid-template-columns: 1fr }
+.lbs .pfb-rb-more .nm { padding-left: .55rem; border-left: 1px solid var(--hair); font: 700 .74rem/1 var(--display) }
+.lbs .pfb-rb-more .kit { display: flex; align-items: center; gap: .4rem }
+.lbs .pfb-rb-more .t { font: 400 .62rem/1 var(--mono); color: var(--muted) }
+.lbs .pfb-rb-more img { width: 1.2rem; height: 1.2rem; border-radius: 50%; object-fit: cover }
+.lbs .pfb-rb-more img.w { width: 1.3rem; height: 1.3rem; margin-right: .2rem; border-radius: .32rem; object-fit: contain; background: var(--well) }
+.lbs .pfb-rb-more .d { font: 400 .62rem/1 var(--mono); color: var(--dim) }
+.lbs .pfb-rb-more .d b { font-weight: 400; color: var(--text); font-variant-numeric: tabular-nums }
+.lbs .pfb-rb-bar { position: absolute; left: 1rem; right: 1rem; bottom: 0; height: 2px; border-radius: 2px; background: linear-gradient(var(--me), var(--me)) 0 0 / var(--p) 100% no-repeat, var(--line) }
+.lbs .pfb-reel .act.ib.pfb-edit { flex: none; width: 2.05rem; height: 2.05rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--hair-2); background: none }
+.lbs .pfb-reel .act.ib.pfb-edit:hover { box-shadow: inset 0 0 0 1px var(--me) }
+.lbs .pfb-reel .act.ib.pfb-edit .lu { width: .9rem; height: .9rem }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.pfb-rb, .pfb-rb-more, .pfb-links a, .pfb-step) { transition: none }
+.lbs .pfb.pfe.pic { cursor: grab; touch-action: none }
+.lbs .pfb.pfe.pfe-moving { cursor: grabbing }
+.lbs .pfb.pfe :is(.pfb-name, .pfb-reel, .pfe-bar) { cursor: auto }
+.lbs .pfb.pfe .pfb-act { visibility: hidden }
+.pfe-spill { position: fixed; z-index: 70; max-width: none; pointer-events: none; opacity: 0; filter: saturate(.8); transition: opacity .3s;
+  --fade: 14rem;
+  -webkit-mask-image: linear-gradient(180deg, transparent calc(var(--ft) - var(--fade)), #000 var(--ft), #000 var(--fb), transparent calc(var(--fb) + var(--fade))),
+    linear-gradient(90deg, transparent calc(var(--fl) - var(--fade)), #000 var(--fl), #000 var(--fr), transparent calc(var(--fr) + var(--fade)));
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(180deg, transparent calc(var(--ft) - var(--fade)), #000 var(--ft), #000 var(--fb), transparent calc(var(--fb) + var(--fade))),
+    linear-gradient(90deg, transparent calc(var(--fl) - var(--fade)), #000 var(--fl), #000 var(--fr), transparent calc(var(--fr) + var(--fade)));
+  mask-composite: intersect }
+.pfe-spill.round { --fade: 7rem }
+.pfe-spill.on { opacity: .32; transition: opacity .12s }
+.lbs .pfe-bar { position: absolute; top: .45rem; left: 0; z-index: 2; display: flex; align-items: center; gap: .1rem; height: 1.9rem; padding: 0 .2rem 0 .75rem; border-radius: 999px;
+  background: rgba(6, 8, 11, .62); color: var(--say); font: 500 .66rem var(--mono); animation: pfe-in .4s var(--ease) both }
+.lbs .pfe-bar > span { display: inline-flex; gap: .45rem; margin-right: .5rem }
+.lbs :is(.pfe-bar, .pfe-avt) em { font-style: normal; color: color-mix(in srgb, #e8b04a 80%, var(--text)) }
+.lbs :is(.pfe-bar, .pfe-avt) button { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--say); cursor: pointer }
+.lbs :is(.pfe-bar, .pfe-avt) button:hover { color: var(--text); background: rgba(255, 255, 255, .12) }
+.lbs :is(.pfe-bar, .pfe-avt) button:focus-visible { outline: 2px solid var(--me); outline-offset: 1px }
+.lbs :is(.pfe-bar, .pfe-avt) svg { width: .8rem; height: .8rem }
+.lbs .pfe-zoom { display: inline-flex; align-items: center; gap: .45rem; margin-right: .3rem }
+.lbs .pfe-zoom input { width: 5.5rem; height: .22rem; appearance: none; -webkit-appearance: none; border-radius: 999px; outline: none; cursor: pointer;
+  background: linear-gradient(90deg, var(--text) var(--v), rgba(255, 255, 255, .16) var(--v)) }
+.lbs .pfe-zoom input::-webkit-slider-thumb { -webkit-appearance: none; width: .8rem; height: .8rem; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px rgba(0, 0, 0, .4) }
+.lbs .pfe-zoom input::-moz-range-thumb { width: .8rem; height: .8rem; border: 0; border-radius: 50%; background: var(--text) }
+.lbs .pfe-zoom input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--me) }
+.lbs .pfe-zoom output { width: 2.4rem; color: var(--whisper); font-variant-numeric: tabular-nums }
+.lbs .pfb-avw { position: relative; display: inline-grid; border-radius: 50%; cursor: grab; touch-action: none }
+.lbs .pfb-avw.pfe-moving { cursor: grabbing }
+.lbs .pfb-avw:focus-visible { outline: 2px solid var(--me); outline-offset: 4px }
+.lbs .pfe-avadd { display: inline-grid; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer }
+.lbs .pfe-avadd:focus-visible { outline: 2px solid var(--me); outline-offset: 4px }
+.lbs .pfe-avt { position: absolute; left: 50%; bottom: -.9rem; z-index: 3; display: flex; align-items: center; gap: .1rem; padding: .15rem; border-radius: 999px;
+  translate: -50% 0; background: rgba(6, 8, 11, .78); font: 500 .6rem var(--mono); white-space: nowrap; cursor: auto; opacity: 0; transition: opacity .18s }
+.lbs .pfe-avt em { padding: 0 .35rem 0 .45rem }
+.lbs .pfb-avw:is(:hover, :focus-within) .pfe-avt, .lbs .pfe-avt:has(em) { opacity: 1 }
+.lbs .pfe-type { position: relative; display: inline-block; min-width: 2ch; max-width: 100%; border-radius: .45rem; transition: background-color .2s, box-shadow .2s }
+.lbs .pfe-type:hover { background-color: rgba(4, 6, 9, .32); box-shadow: 0 0 0 .3rem rgba(4, 6, 9, .32) }
+.lbs .pfe-type:focus-within { background-color: rgba(4, 6, 9, .5); box-shadow: 0 0 0 .3rem rgba(4, 6, 9, .5) }
+.lbs .pfe-type > textarea { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: none;
+  font: inherit; letter-spacing: inherit; color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text }
+.lbs .pfe-type > textarea::selection { background: color-mix(in srgb, var(--me) 38%, transparent) }
+.lbs .pfb-hl .pfe-type { font: 800 2.9rem/1.02 var(--display); letter-spacing: -.03em }
+.lbs .pfb-name > .pfe-type.ml { display: block; width: fit-content; max-width: 60ch; margin-top: .6rem; font-size: .95rem; font-style: italic; line-height: 1.45 }
+.lbs .pfe-type.ml > .pfb-bio { margin: 0; white-space: pre-wrap }
+.lbs .pfe-type > .pfe-ph { opacity: .45 }
+.lbs .pfe-links { align-items: center }
+.lbs .pfe-l { position: relative; display: inline-flex; align-items: center; gap: .35rem; font-size: .78rem; color: var(--say) }
+.lbs .pfe-l .lu { width: .8rem; height: .8rem; flex: none }
+.lbs .pfe-grow { display: inline-grid; min-width: 1.5ch }
+.lbs .pfe-grow::after { content: attr(data-v) " "; grid-area: 1 / 1; visibility: hidden; white-space: pre; font: inherit }
+.lbs .pfe-grow > input { grid-area: 1 / 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: none; font: inherit; color: inherit }
+.lbs .pfe-grow > input::placeholder { color: var(--whisper) }
+.lbs .pfe-l > .pfe-grow { background: linear-gradient(var(--hair-2), var(--hair-2)) 0 100% / 100% 1px no-repeat }
+.lbs .pfe-l > .pfe-grow:focus-within { background-image: linear-gradient(var(--me), var(--me)) }
+.lbs .pfe-url { position: absolute; left: 0; top: calc(100% + .35rem); z-index: 3; display: none; align-items: center; gap: .2rem; height: 1.6rem; padding: 0 .15rem 0 .55rem; border-radius: .45rem;
+  background: rgba(6, 8, 11, .82); font: 500 .66rem var(--mono); color: var(--text) }
+.lbs .pfe-url .pfe-grow { min-width: 10rem }
+.lbs .pfe-l:focus-within .pfe-url { display: inline-flex }
+.lbs .pfe-url button, .lbs .pfe-add { display: inline-grid; place-items: center; padding: 0; border: 0; background: none; color: var(--whisper); cursor: pointer }
+.lbs .pfe-url button { width: 1.3rem; height: 1.3rem; border-radius: 50% }
+.lbs .pfe-url button:hover { color: var(--text); background: rgba(255, 255, 255, .1) }
+.lbs .pfe-url svg { width: .75rem; height: .75rem }
+.lbs .pfe-add { display: inline-flex; gap: .3rem; font: 500 .66rem var(--mono) }
+.lbs .pfe-add:hover { color: var(--text) }
+.lbs .pfe-add svg { width: .75rem; height: .75rem }
+.lbs .pfb-run:has(.pfb-rb.pick) { overflow-anchor: none }
+.lbs .pfb-rb.pick:not(.ft) { opacity: .55; transition: opacity .2s, box-shadow .15s }
+.lbs .pfb-rb.pick:not(.ft):hover { opacity: 1 }
+.lbs .pfb-rb.ft { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--me) 80%, transparent) }
+.lbs .pfb-rb-n { position: absolute; top: -.3rem; left: -.15rem; z-index: 1; display: grid; place-items: center; width: .95rem; height: .95rem; border-radius: 50%;
+  font: 800 .55rem/1 var(--mono); color: var(--bg); background: var(--me) }
+.lbs .pfe-dock { --sheet: color-mix(in srgb, var(--text) 4%, var(--bg)); position: fixed; left: 50%; bottom: 1.1rem; z-index: 86; display: flex; align-items: center; gap: .9rem;
+  height: 3.1rem; padding: 0 .4rem 0 1.4rem; border-radius: 999px; translate: -50% 0; background: color-mix(in srgb, var(--sheet) 95%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hair-2), 0 18px 40px -16px rgba(0, 0, 0, .55); animation: pfe-dock .5s var(--ease) both }
+@keyframes pfe-dock { from { translate: -50% 160%; opacity: 0 } }
+body.pfe-docked :is(.lbd-comp, .lfq-btn) { opacity: 0; pointer-events: none }
+.lbs .pfe-sep { width: 1px; height: 1.3rem; background: var(--hair-2) }
+.lbs .pfe-n { min-width: 5.4rem; max-width: 16rem; font: 500 .66rem var(--mono); color: var(--whisper) }
+.lbs .pfe-n.dirty { color: var(--say) }
+.lbs .pfe-n.bad { color: var(--danger, #f0734d) }
+.lbs .pfe-b { height: 2.3rem; padding: 0 1.1rem; border: 0; border-radius: 999px; background: none; color: var(--say); font: 600 .78rem var(--display); cursor: pointer }
+.lbs .pfe-b:hover { color: var(--text); background: rgba(255, 255, 255, .06) }
+.lbs .pfe-b:focus-visible { outline: 2px solid var(--me, var(--accent)); outline-offset: 2px }
+.lbs .pfe-b.go { background: var(--text); color: var(--bg) }
+.lbs .pfe-b.go:disabled { opacity: .55; cursor: default }
+.lbs .pfe-hue { display: flex; align-items: center; gap: 1rem }
+.lbs .pfe-hue-rail { position: relative; width: 17rem; height: .3rem; flex: none; cursor: pointer; touch-action: none }
+.lbs .pfe-hue-rail::before { content: ""; position: absolute; inset: -.7rem -.3rem }
+.lbs .pfe-hue-tr { position: absolute; inset: 0; border-radius: 999px; background: var(--spec); opacity: .55 }
+.lbs .pfe-hue-seg { position: absolute; top: -.1rem; bottom: -.1rem; left: calc(var(--a) * 100%); width: calc((var(--b) - var(--a)) * 100%); border-radius: 999px;
+  background: linear-gradient(90deg, var(--c1), var(--c2)); pointer-events: none }
+.lbs .pfe-pre { position: absolute; left: calc(var(--at) * 100%); top: .75rem; width: .42rem; height: .42rem; padding: 0; translate: -50% 0; border: 0; border-radius: 50%;
+  background: var(--c); opacity: .75; cursor: pointer; transition: scale .15s, opacity .15s }
+.lbs .pfe-pre::before { content: ""; position: absolute; inset: -.35rem }
+.lbs .pfe-pre:is(:hover, :focus-visible) { opacity: 1; scale: 1.3; outline: none }
+.lbs .pfe-bead { position: absolute; left: calc(var(--p) * 100%); top: 50%; z-index: 2; width: 1.05rem; height: 1.05rem; padding: 0; translate: -50% -50%; border: 0; border-radius: 50%;
+  background: var(--c); box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 3.5px var(--hair-2), 0 4px 12px rgba(0, 0, 0, .55); cursor: grab; touch-action: none; transition: scale .15s, box-shadow .15s }
+.lbs .pfe-bead.unset { background: repeating-conic-gradient(var(--c) 0 25%, color-mix(in srgb, var(--c) 55%, var(--bg)) 0 50%) 50% / .5rem .5rem }
+.lbs .pfe-bead.on { z-index: 3; scale: 1.15; box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 4px var(--c), 0 4px 12px rgba(0, 0, 0, .55) }
+.lbs .pfe-bead:focus-visible { outline: 2px solid var(--text); outline-offset: 4px }
+.lbs .pfe-hue.drag .pfe-bead.on { cursor: grabbing }
+.lbs .pfe-hue.drag .pfe-bead.on::after { content: attr(data-hex); position: absolute; left: 50%; bottom: calc(100% + .55rem); translate: -50% 0; padding: .15rem .35rem; border-radius: .25rem;
+  background: rgba(5, 7, 10, .85); color: var(--text); font: 500 .58rem var(--mono); white-space: nowrap }
+.lbs .pfe-hex { display: inline-flex; align-items: center; gap: .4rem; height: 1.9rem; padding: 0 .55rem 0 .45rem; border-radius: 999px; background: rgba(255, 255, 255, .045) }
+.lbs .pfe-hex i { width: .75rem; height: .75rem; border-radius: 50%; flex: none }
+.lbs .pfe-hex input { width: 4.4rem; padding: 0; border: 0; background: none; outline: none; color: var(--say); font: 500 .7rem var(--mono) }
+.lbs .pfe-hex input::placeholder { color: var(--whisper) }
+.lbs .pfs { padding: .6rem 0 5rem; animation: pfe-in .6s var(--ease) both }
+.lbs .pfs-cap { margin: 1.6rem 0 .7rem; font: 500 .66rem var(--mono); color: var(--whisper) }
+.lbs .pfs-cap:first-child { margin-top: 1.4rem }
+.lbs .pfs-none { margin: 0; font: 500 .72rem var(--mono); color: var(--dim) }
+.lbs .pfs-board { position: relative }
+.lbs .pfs-board .row { cursor: default }
+.lbs .pfs-board .row.pfs-dim { opacity: .5 }
+.lbs .pfs-list .pix-hit { pointer-events: none }
+@keyframes pfe-in { from { opacity: 0; translate: 0 1rem } }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.pfs, .pfe-bar, .pfe-dock) { animation: none }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.pfe-type, .pfe-avt, .pfe-bead, .pfe-pre, .pfb-rb.pick) { transition: none }
+:is(.reduce-animation, .no-entrance-anim) .pfe-spill { transition: none }
+.lbs .pf-room { animation: pf-room .26s var(--ease) }
+@keyframes pf-room { from { opacity: 0 } }
+:is(.reduce-animation, .no-entrance-anim) .lbs .pf-room { animation: none }
+.lbs .pf-tabs { display: flex; align-items: stretch; gap: 1.3rem; height: 100% }
+.lbs .pf-tabs button { position: relative; display: inline-flex; align-items: center; gap: .45rem; font: 700 .95rem/1 var(--display); color: var(--dim); transition: color .18s }
+.lbs .pf-tabs button small { font: 600 .6rem/1 var(--mono); color: var(--faint) }
+.lbs .pf-tabs button:hover { color: var(--say) }
+.lbs .pf-tabs button.on { color: var(--text) }
+.lbs .pf-tabs button.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.5px; border-radius: 1px; background: var(--res) }
+.lbs .svv { padding-top: .5rem }
+.lbs .svv-here { margin: 0 0 .6rem; font: 400 .7rem/1.5 var(--mono); color: var(--dim) }
+.lbs .svv-hd, .lbs .svv-r { display: grid; grid-template-columns: 12rem minmax(0, 1fr) 3rem 6rem 6rem 2rem; gap: 1rem; align-items: center; padding: 0 .9rem }
+.lbs .svv-hd { height: 2.2rem; font: 700 .52rem/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--line) }
+.lbs .svv-hd span:nth-child(5) { text-align: right }
+.lbs .svv-r { min-height: 3.1rem; border-bottom: 1px solid var(--line-soft); cursor: pointer; transition: background .15s }
+.lbs .svv-r:nth-child(odd) { background: var(--zebra) }
+.lbs .svv-r:hover { background: var(--sorted) }
+.lbs .svv-pl { display: flex; align-items: center; gap: .55rem; font-weight: 600; font-size: .84rem; min-width: 0 }
+.lbs .svv-res { display: flex; align-items: center; gap: .5rem; font-size: .84rem; min-width: 0 }
+.lbs .svv-res img { width: 1.7rem; height: 1.7rem; border-radius: 50% }
+.lbs .svv-res small { font: 600 .62rem/1 var(--mono); color: var(--dim) }
+.lbs .svv-res i { font: 700 .52rem/1 var(--mono); font-style: normal; letter-spacing: .12em; text-transform: uppercase; color: var(--dim) }
+.lbs .svv-w img { width: 2.2rem; height: 2.2rem; object-fit: contain }
+.lbs .svv-at { font: 500 .7rem/1 var(--mono); color: var(--muted) }
+.lbs .svv-sc { text-align: right; font: 500 .7rem/1 var(--mono); color: var(--dim) }
+.lbs .svv-sc b { font: 800 1rem/1 var(--game) }
+.lbs .svv-x { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: .45rem; color: var(--dim) }
+.lbs .svv-x:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent) }
+.lbs .svv-x svg { width: .85rem; height: .85rem }
+.lbs .stf-actas .bad { font-size: .72rem; color: var(--warn) }
+.lbs .stf-acts .bad { margin-right: auto; font-size: .74rem; color: var(--warn) }
+.lbs .pfb-rb-rk small { margin-left: .04em; font-size: .7em; color: var(--dim) }
+.lbs .row.ph { cursor: default; animation: none }
+.lbs .vl .row { animation: none }
+.lbs .row.flash { animation: lbs-flash 1.6s var(--ease) both; border-radius: .8rem }
+.lbs .pf-tabs button.bad { color: color-mix(in srgb, var(--warn) 70%, var(--dim)) }
+.lbs .pf-tabs button.bad.on { color: var(--warn) }
+.lbs .pf-tabs button.bad.on::after { background: var(--warn) }
+.lbs .pf-dot { width: 6px; height: 6px; margin-left: -.1rem; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 16%, transparent) }
+.lbs .acr { display: grid; grid-template-columns: 15rem minmax(0, 46rem); gap: 3.6rem; padding: 1.6rem 0 1rem }
+.lbs .acr-ix { position: sticky; top: calc(var(--band) + 4.4rem); display: grid; align-content: start; gap: .15rem }
+.lbs .acr-ix button { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .7rem 0 .8rem 1.4rem;
+  font: 700 1.4rem/1 var(--display); letter-spacing: -.01em; color: color-mix(in srgb, var(--text) 34%, transparent); transition: color .18s }
+.lbs .acr-ix button:hover { color: color-mix(in srgb, var(--text) 70%, transparent) }
+.lbs .acr-ix button small { font: 600 .58rem/1 var(--mono); letter-spacing: .06em; color: var(--whisper); white-space: nowrap }
+.lbs .acr-ix button.on { color: var(--text) }
+.lbs .acr-ix button.on::before { content: ""; position: absolute; left: 0; top: 50%; width: 7px; height: 7px; margin-top: -4px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--res), 0 0 0 4px color-mix(in srgb, var(--res) 14%, transparent) }
+.lbs .acr-ix button.bad, .lbs .acr-ix button.bad small { color: color-mix(in srgb, var(--warn) 75%, var(--text)) }
+.lbs .acr-ix button.bad.on::before { box-shadow: inset 0 0 0 1.5px var(--warn), 0 0 0 4px color-mix(in srgb, var(--warn) 14%, transparent) }
+.lbs .acr-ix button.bad.on::after { background: linear-gradient(90deg, var(--warn), transparent) }
+.lbs .acr-pane { min-width: 0; animation: acr-in .32s var(--ease) both }
+@keyframes acr-in { from { opacity: 0; transform: translateX(-.5rem) } }
+:is(.reduce-animation, .no-entrance-anim) .lbs .acr-pane { animation: none }
+.lbs .acr-pane h3 { margin: .3rem 0 0; font: 800 1.8rem/1.1 var(--display); letter-spacing: -.015em }
+.lbs .acr-pane > p { max-width: 38rem; margin: .55rem 0 1.5rem; font-size: .92rem; line-height: 1.5; color: var(--say) }
+.lbs .acr-rows { display: grid }
+.lbs .acr-r { display: flex; align-items: center; gap: .9rem; min-height: 3.3rem; padding: .45rem 1rem; border-radius: .55rem }
+.lbs .acr-rows > .acr-r:nth-child(odd), .lbs .acr-sx > .acr-r:nth-of-type(odd) { background: var(--zebra, color-mix(in srgb, var(--text) 3.5%, transparent)) }
+.lbs .acr-r.hi { background: linear-gradient(90deg, color-mix(in srgb, var(--res) 12%, transparent), color-mix(in srgb, var(--res) 3%, transparent) 70%) }
+.lbs .acr-l { display: grid; gap: .28rem; flex: 1; min-width: 0 }
+.lbs .acr-l b { font-size: .9rem; font-weight: 700 }
+.lbs .acr-l small { font: 500 .62rem/1.35 var(--mono); color: var(--dim) }
+.lbs .acr-mk { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; font: 800 .74rem/1 var(--mono); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair-2) }
+.lbs .acr-mk.discord { color: #fff; background: #5865f2; box-shadow: none }
+.lbs .acr-mk.google { color: #1f1f1f; background: #f1f1f1; box-shadow: none }
+.lbs .acr-ok { font: 700 .56rem/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--res-ink) }
+.lbs .acr-v { max-width: 26rem; font-size: .86rem; line-height: 1.4; color: var(--say); text-align: right }
+.lbs .acr-v q { quotes: none; color: var(--muted) }
+.lbs .acr-q { display: flex; align-items: center; gap: .5rem; margin: 0; padding: .9rem 1rem; font: 500 .7rem/1.5 var(--mono); color: var(--dim) }
+.lbs .acr-q .lu { width: .9rem; height: .9rem; color: var(--res-ink) }
+.lbs .acr-r .act { height: 2rem; text-decoration: none }
+.lbs .acr-r .acr-n { font: 700 .7rem/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums }
+.lbs .act.danger:hover { background: color-mix(in srgb, var(--warn) 9%, transparent); box-shadow: inset 0 0 0 1px var(--warn) }
+.lbs .act .lu { width: .85rem; height: .85rem }
+.lbs .acr-claim { display: grid; gap: .8rem; margin-top: .6rem; padding: 1rem; border-radius: .7rem; box-shadow: inset 0 0 0 1px var(--line) }
+.lbs .acr-claim .lbd-field { height: 2.5rem }
+.lbs .acr-claim .lbd-note { color: var(--warn) }
+.lbs .acr-sw { display: inline-flex; align-items: center; gap: .6rem; font: 700 .56rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim) }
+.lbs .acr-sw i { position: relative; flex: none; width: 2.1rem; height: 1.2rem; border-radius: 99px; background: var(--well); box-shadow: inset 0 0 0 1px var(--hair-2); transition: background .15s, box-shadow .15s }
+.lbs .acr-sw i::after { content: ""; position: absolute; top: .2rem; left: .22rem; width: .8rem; height: .8rem; border-radius: 50%; background: var(--muted); transition: transform .22s var(--ease), background .15s }
+.lbs .acr-sw.on { color: var(--text) }
+.lbs .acr-sw.on i { background: color-mix(in srgb, var(--res) 28%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 60%, transparent) }
+.lbs .acr-sw.on i::after { transform: translateX(.85rem); background: var(--res-ink) }
+.lbs .acr-sw:disabled { opacity: .5 }
+:is(.reduce-animation, .no-entrance-anim) .lbs .acr-sw i, :is(.reduce-animation, .no-entrance-anim) .lbs .acr-sw i::after { transition: none }
+.lbs .acr-pick { display: flex; gap: .4rem; margin: 0 0 .8rem }
+.lbs .acr-pick button { height: 1.9rem; padding: 0 .75rem; border-radius: 99px; font: 600 .66rem/1 var(--mono); color: var(--dim); box-shadow: inset 0 0 0 1px var(--line) }
+.lbs .acr-pick button.on { color: var(--res-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 60%, transparent); background: color-mix(in srgb, var(--res) 9%, transparent) }
+.lbs .acr-sx { display: grid; padding: .2rem 0 1.1rem }
+.lbs .acr-sx + .acr-sx { padding-top: 1.1rem; border-top: 1px solid var(--line) }
+.lbs .acr-sx header { display: flex; align-items: center; gap: .7rem; padding: 0 1rem .6rem }
+.lbs .acr-sx header b { font: 700 1.05rem/1 var(--display) }
+.lbs .acr-sx header time { margin-left: auto; font: 500 .62rem/1 var(--mono); color: var(--dim) }
+.lbs .acr-tag { font: 700 .52rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim) }
+.lbs .acr-tag.on { color: var(--warn) }
+.lbs .acr-apl { padding: .8rem 1rem 0 }
+.lbs .acr-apl.open { display: grid; gap: .5rem }
+.lbs .acr-apl textarea { width: 100%; box-sizing: border-box; padding: .65rem .8rem; border: 0; border-radius: .6rem; background: var(--well); color: var(--text); text-align: left;
+  font: 500 .84rem/1.45 var(--body-font); box-shadow: inset 0 0 0 1px var(--line); outline: 0; resize: vertical }
+.lbs .acr-apl textarea:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 60%, transparent) }
+.lbs .acr-apl-f { display: flex; align-items: center; gap: .5rem; font: 500 .6rem/1 var(--mono); color: var(--dim) }
+.lbs .acr-apl-f > span { flex: 1 }
+.lbs .act.ib.pix-pin { height: 2.3rem; width: 2.3rem; border-radius: 50%; box-shadow: none; background: none }
+.lbs .act.ib.pix-pin:hover { background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: none }
+.lbs .pix-row.bn .act.ib.pix-pin { color: var(--say) }
+.lbs .pix-row.tuned .act.ib.pix-pin { color: color-mix(in srgb, var(--pa) 70%, var(--text)); background: color-mix(in srgb, var(--pa) 14%, transparent) }
+.lbs .act.ib.pix-pin.on { color: var(--res-ink) }
+.lbs .pfb-id:last-child { padding-bottom: 2.4rem }

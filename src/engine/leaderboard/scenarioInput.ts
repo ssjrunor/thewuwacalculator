@@ -1,23 +1,17 @@
 /*
   Author: Runor Ewhro
-  description: builds the rotation generator's input for one scenario from a
-               read card: the card's echoes and sequence in the scored seat with
-               the scenario's weapon, the fixed teammate builds in the others,
-               every seat's mode, and the scoring enemy. pure: game
-               data comes in through `ScenarioInputDeps` (see scenarioInputDeps.ts).
+  description: builds the rotation generator's input for one scenario from a read card: the card's echoes and sequence
+               in the scored seat, the fixed teammate builds in the others, every seat's mode, and the scoring enemy.
+               game data is passed in as `ScenarioInputDeps` (scenarioInputDeps.ts).
 */
 
 import type { EchoInstance } from '@/domain/entities/runtime'
 import type { EnemyProfile } from '@/domain/entities/appState'
 import type { BuildSnapshot } from '@/domain/leaderboard/snapshot'
 import type { ScenarioDef } from '@/domain/leaderboard/ruleset'
-import type {
-  ScenarioInputIssue,
-  ScenarioInputMember,
-  ScenarioInputResult,
-} from '@/domain/leaderboard/scenarioInput'
-import type { ResolvedTeammate } from './teammateBuilds'
+import type { ScenarioInput, ScenarioInputIssue, ScenarioInputMember, ScenarioInputResult } from '@/domain/leaderboard/scenarioInput'
 import { canonicalResonatorId } from '@/domain/rotationActions/identities'
+import { teammateEchoes, type ResolvedTeammate } from './teammateBuilds'
 
 export interface CatalogEcho {
   id: string
@@ -34,13 +28,11 @@ export interface ScenarioInputDeps {
   enemyFor: (resonatorIds: string[]) => EnemyProfile
 }
 
-// both rover forms are one leaderboard identity, as everywhere else plans name resonators
-export { canonicalResonatorId }
-
-export const SNAPSHOT_ECHOES = 5
+// echo slots on a card
+const SNAPSHOT_ECHOES = 5
 
 // validate the stored snapshot contract before replacing scenario progression and assembling teammate builds
-export function snapshotIssues(snapshot: BuildSnapshot): ScenarioInputIssue[] {
+function snapshotIssues(snapshot: BuildSnapshot): ScenarioInputIssue[] {
   const issues: ScenarioInputIssue[] = []
   if (snapshot.v !== 1) return ['snapshot_version']
   if (snapshot.echoes.length > SNAPSHOT_ECHOES) issues.push('echo_count')
@@ -71,72 +63,9 @@ export function snapshotEchoes(snapshot: BuildSnapshot): Array<EchoInstance | nu
   return echoes
 }
 
-// a teammate's echoes as runtime echoes. the build fixes stats, the main echo
-// and the set counts; any echo of the right cost and set fills the rest, so
-// the first one in the catalog is taken
-export function teammateEchoes(
-  teammate: ResolvedTeammate,
-  teamSlot: string,
-  deps: Pick<ScenarioInputDeps, 'echoes' | 'secondaryByCost'>,
-  omissions?: Array<{ code: string; [key: string]: unknown }>,
-): EchoInstance[] {
-  const remaining = teammate.sets.map((set) => ({ ...set }))
-  const used = new Set<string>()
-  // reserve the required main Echo first, then allocate higher-cost slots while enforcing unique Echo identities
-  const order = teammate.echoes.map((echo, index) => ({ echo, index }))
-    .sort((a, b) => Number(b.echo.mainEcho) - Number(a.echo.mainEcho) || b.echo.cost - a.echo.cost)
-  const picked = new Map<number, { id: string; set: number }>()
-
-  for (const { echo, index } of order) {
-    let found: { id: string; set: number } | null = null
-    for (const set of remaining.filter((entry) => entry.pieces > 0)) {
-      const candidate = deps.echoes.find((entry) => entry.cost === echo.cost && entry.sets.includes(set.id) &&
-        !used.has(entry.id) && (!echo.mainEcho || entry.id === teammate.mainEchoId))
-      if (candidate) {
-        found = { id: candidate.id, set: set.id }
-        set.pieces -= 1
-        break
-      }
-    }
-    // pieces past the set plan (e.g. 3+2 plus a fifth echo) take any echo of the cost
-    if (!found) {
-      const candidate = deps.echoes.find((entry) => entry.cost === echo.cost && !used.has(entry.id) &&
-        (!echo.mainEcho || entry.id === teammate.mainEchoId))
-      if (candidate) found = { id: candidate.id, set: candidate.sets[0] }
-    }
-    if (!found && omissions) {
-      const set = remaining.find(entry => entry.pieces > 0)
-      found = { id: echo.mainEcho ? teammate.mainEchoId : `missing:${teamSlot}:${index}`, set: set?.id ?? teammate.sets[0]?.id ?? 0 }
-      if (set) set.pieces--
-      omissions.push({ code: 'missing-teammate-echo-identity', teamSlot, slot: index, sourceId: found.id })
-    }
-    if (!found) throw new Error(`${teamSlot}: no ${echo.cost}-cost echo for slot ${index}`)
-    used.add(found.id)
-    picked.set(index, found)
-  }
-
-  return teammate.echoes.map((echo, index) => {
-    const secondary = deps.secondaryByCost[echo.cost]
-    if (!secondary && !omissions) throw new Error(`No second main stat for cost ${echo.cost}`)
-    if (!secondary) omissions!.push({ code: 'missing-teammate-secondary-stat', teamSlot, cost: echo.cost })
-    const { id, set } = picked.get(index)!
-    return {
-      uid: `team:${teamSlot}:${index}`,
-      id,
-      set,
-      mainEcho: echo.mainEcho,
-      mainStats: {
-        primary: { key: echo.main[0], value: echo.main[1] },
-        secondary: secondary ? { ...secondary } : { key: 'atkFlat', value: 0 },
-      },
-      substats: { ...echo.substats },
-    }
-  })
-}
-
-// a teammate's echoes with `excess` points of substat crit rate turned into twice as much crit damage, taken from
-// each echo in proportion to the crit rate it rolled (ScenariosFile teammateCrit). the assembler checks that the
-// substats contain that much; a partial build converts what it has
+// a teammate's echoes with `excess` points of substat crit rate converted to twice as much crit damage, taken from
+// each echo in proportion to its crit rate (ScenariosFile teammateCrit). the assembler checks that the substats have
+// that much; a partial build converts all it has
 export function convertCritRate(echoes: EchoInstance[], excess: number): EchoInstance[] {
   const total = echoes.reduce((sum, echo) => sum + (echo.substats.critRate ?? 0), 0)
   const share = total > 0 ? Math.min(1, excess / total) : 0
@@ -158,7 +87,7 @@ export function buildScenarioInput(
 ): ScenarioInputResult {
   const issues = snapshotIssues(snapshot)
   const detail: string[] = []
-  const omissions: NonNullable<import('@/domain/leaderboard/scenarioInput').ScenarioInput['omissions']> = []
+  const omissions: NonNullable<ScenarioInput['omissions']> = []
   if (canonicalResonatorId(snapshot.resonator.id) !== canonicalResonatorId(scenario.resonatorId)) {
     issues.push('resonator_mismatch')
     detail.push(`card is ${snapshot.resonator.id}, scenario scores ${scenario.resonatorId}`)
@@ -167,8 +96,8 @@ export function buildScenarioInput(
 
   const members: ScenarioInputMember[] = []
   let scoredSlot = -1
-  // authored slot numbers determine team order; the scored seat uses card Echoes with the scenario weapon, at the
-  // scenario's sequence where it sets one and the card's otherwise
+  // authored slot numbers set the team order; the scored seat has the card's Echoes, the scenario weapon, and the
+  // scenario's sequence or else the card's
   for (const member of [...scenario.members].sort((a, b) => a.slot - b.slot)) {
     if (member.isContext) {
       scoredSlot = member.slot

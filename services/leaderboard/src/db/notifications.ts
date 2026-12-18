@@ -1,23 +1,21 @@
 /*
   Author: Runor Ewhro
-  description: an account's inbox. notifications are written in the same batch
-               as their subject, and repeats on one subject merge into one unread
-               row. reads filter out notifications whose actor is now blocked; deleted builds remove their
-               notifications (projections.ts). follow updates are not stored here
-               (see feed).
+  description: an account's inbox: notifications written in the same batch as their subject, with repeats on one
+               subject merged into one unread row. reads exclude notifications from blocked accounts, and a deleted
+               build's are removed (projections.ts).
 */
 
 import type { NotificationKind } from '@lb/contract/api'
-import { uuidv7 } from '../lib/ids.ts'
+import { uuidv7 } from '../shared/ids.ts'
 import { refColumns, type RefColumns } from './social.ts'
 
 export interface NewNotification {
   accountId: string
   kind: NotificationKind
-  // what it is about: the build, sanction or media item
+  // its subject: the build, sanction or media item
   subjectId: string
   buildId?: string | null
-  // the uid whose build did it (a dethroning)
+  // the uid whose build caused it (a dethroning)
   actorUid?: string | null
   data?: unknown
 }
@@ -30,7 +28,7 @@ export const notifyStatement = (db: D1Database, n: NewNotification, now: number)
     .bind(uuidv7(now), n.accountId, n.kind, n.subjectId, n.buildId ?? null, n.actorUid ?? null,
       n.data === undefined ? null : JSON.stringify(n.data), now)
 
-// the sql condition that notification `n` of account `?1` is still valid
+// the sql condition for showing notification `n` to account `?1`
 const STANDS = `(n.actor_uid IS NULL OR NOT EXISTS (SELECT 1 FROM blocks k JOIN account_uids l ON l.account_id = k.blocked_account
     WHERE k.account_id = ?1 AND l.uid = n.actor_uid))`
 
@@ -70,7 +68,7 @@ export const markReadStatement = (db: D1Database, accountId: string, ids: string
     .bind(now, accountId, JSON.stringify(ids))
   : db.prepare('UPDATE notifications SET read_at = ? WHERE account_id = ? AND read_at IS NULL').bind(now, accountId)
 
-// read notifications are kept for a while, unread ones longer
+// how long read and unread notifications are stored
 export const purgeNotificationsStatement = (db: D1Database, readBefore: number, anyBefore: number, limit: number) =>
   db.prepare(`DELETE FROM notifications WHERE id IN (SELECT id FROM notifications WHERE read_at < ? LIMIT ?)
     OR id IN (SELECT id FROM notifications WHERE created_at < ? LIMIT ?)`).bind(readBefore, limit, anyBefore, limit)

@@ -1,31 +1,35 @@
 /*
   Author: Runor Ewhro
-  description: card submission from any page: a bar at the bottom of the leaderboard, elsewhere a sheet opened from
-               the header, U or a pasted card link. it takes several links or one card image, and tracks each sent
-               card in a stack until it is scored or refused.
+  description: card submission from any page: a bar on the leaderboard, and elsewhere a sheet opened from the header,
+               U or a pasted card link. it tracks each sent card until it is scored or refused.
 */
 
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ImagePlus, Image as ImageIcon, Link2, Upload, X } from 'lucide-react'
-import { MAX_CARDS_PER_SUBMIT, splitCardInputs, type CardStatusResponse, type ScenarioCell } from '@/domain/leaderboard/api'
+import { CARD_UPLOADS_OPEN, MAX_CARDS_PER_SUBMIT, splitCardInputs, type CardStatusResponse, type ScenarioCell } from '@/domain/leaderboard/api'
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 import { useNavX } from '@/shared/navigation/useNavX'
-import { errorText, useCardTrack } from '../model/cardTrack'
-import { resFace, resName, score1, scoreInk } from '../model/format'
-import { trackText } from '../components/SubmitCard'
-import { TURNSTILE_KEY, Turnstile } from '../components/Turnstile'
-import { LbError, lbApi } from '../api/client'
-import { addSent, closeSubmit, dropSent, noteSettled, openSubmit, useLbChrome, type SentCard } from './chrome'
+import { errorText } from '../core/errors'
+import { trackText, useCardTrack } from './track'
+import { buildPath } from '../core/routes'
+import { resFace, resName, scoreInk } from '../core/game'
+import { pct1 } from '../core/text'
+import { TURNSTILE_KEY, Turnstile } from '../core/ui/Turnstile'
+import { LbError, lbApi } from '../core/api/client'
+import { addSent, closeSubmit, dropSent, noteSettled, openSubmit, type SentCard, useSubmit } from '../viewer/submit'
+import { refreshMe, skipsSubmitCheck, useSession } from '../viewer/session'
 import { FaqDialog } from './FaqDialog'
+import { CardSource } from './CardSource'
+import { isCardSourceKnown, markCardSourceKnown } from '@/application/persistence/lbCardSource'
 import { queryClient } from '@/shared/lib/queryClient'
-import { lbq } from '../api/queries'
+import { lbq } from '../core/api/queries'
 
 const LB = APP_ROUTES.leaderboard
-// time before a finished card leaves the stack
+// how long a finished card shows in the stack
 const LINGER_MS = 15_000
 const DONE = new Set<CardStatusResponse['status']>(['scored', 'rejected', 'insufficient_data'])
-// the stack shows this many until asked for the rest
+// the stack shows this many cards until expanded
 const SHOWN = 3
 
 function Sheet({ prefill }: { prefill: string | null }) {
@@ -35,8 +39,14 @@ function Sheet({ prefill }: { prefill: string | null }) {
   const [round, setRound] = useState(0)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const unchecked = useSession((s) => skipsSubmitCheck(s.me))
   const field = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  // skip the guide for a sheet opened by a pasted card
+  const [source, setSource] = useState(() => !prefill && !isCardSourceKnown())
+  // stay mounted after the first showing, so hiding it can animate
+  const [shown, setShown] = useState(source)
   const [over, setOver] = useState(false)
   useEffect(() => { field.current?.focus() }, [])
 
@@ -51,14 +61,14 @@ function Sheet({ prefill }: { prefill: string | null }) {
   }
   const drop = (event: DragEvent) => {
     setOver(false)
-    if (!event.dataTransfer.files.length) return
+    if (!CARD_UPLOADS_OPEN || !event.dataTransfer.files.length) return
     event.preventDefault()
     take(event.dataTransfer.files)
   }
 
-  // a pasted list on several lines would lose its line breaks in a one-line field and run together
+  // replace line breaks in a pasted list, which a one-line field drops
   const paste = (event: ClipboardEvent<HTMLInputElement>) => {
-    if (event.clipboardData.files.length) { event.preventDefault(); take(event.clipboardData.files); return }
+    if (CARD_UPLOADS_OPEN && event.clipboardData.files.length) { event.preventDefault(); take(event.clipboardData.files); return }
     const text = event.clipboardData.getData('text')
     if (!/[\r\n]/.test(text)) return
     event.preventDefault()
@@ -71,34 +81,39 @@ function Sheet({ prefill }: { prefill: string | null }) {
   const send = async () => {
     if (!image && !links.length) { setNote('no card link yet'); field.current?.focus(); return }
     if (!image && links.length > MAX_CARDS_PER_SUBMIT) { setNote(`easy, ${MAX_CARDS_PER_SUBMIT} cards at a time`); return }
-    if (!token) { setNote(TURNSTILE_KEY ? 'bot check still running' : 'card submission is unfortunately unavailable :('); return }
+    if (!token && !unchecked) { setNote(TURNSTILE_KEY ? 'bot check still running' : 'card submission is unfortunately unavailable :('); return }
+    const turnstileToken = token ?? undefined
     setBusy(true)
     setNote(null)
-    // a token is good for one request: a refusal, or links left over, take a new one
+    // a token is valid for one request, so a refusal or leftover links request a new one
     const again = () => { setToken(null); setRound((r) => r + 1) }
     try {
       if (image || !many) {
-        const { duplicate, ...status } = await (image ? lbApi.submitImage(image, token) : lbApi.submit({ input: links[0], turnstileToken: token }))
+        const { duplicate, ...status } = await (image ? lbApi.submitImage(image, token) : lbApi.submit({ input: links[0], turnstileToken }))
         addSent({ status, duplicate, sentAt: Date.now() })
+        markCardSourceKnown()
         closeSubmit()
         return
       }
-      const { results } = await lbApi.submitMany({ inputs: links, turnstileToken: token })
+      const { results } = await lbApi.submitMany({ inputs: links, turnstileToken })
       const at = Date.now()
       addSent(...results.flatMap((r) => {
         if (!r.ok) return []
         const { duplicate, ...status } = r.card
         return [{ status, duplicate, sentAt: at }]
       }))
+      if (results.some((r) => r.ok)) markCardSourceKnown()
       const left = results.filter((r) => !r.ok)
       if (!left.length) { closeSubmit(); return }
-      // what did not go stays in the field to fix or send again, with why
+      // unsent input stays in the field with its refusal reasons
       const why = [...new Set(left.map((r) => r.ok ? '' : errorText(new LbError(0, r.error.code, r.error.message))))]
       setInput(left.map((r) => r.input).join(', '))
       setNote(`${results.length - left.length} sent! ${left.length} couldn't go through. ${why.join(' ')}`)
       again()
     } catch (error) {
       setNote(errorText(error))
+      // the service requires the check (the role was removed): read the viewer again to render the widget
+      if (error instanceof LbError && error.code === 'turnstile_failed' && unchecked) void refreshMe()
       again()
     } finally {
       setBusy(false)
@@ -107,9 +122,12 @@ function Sheet({ prefill }: { prefill: string | null }) {
 
   return (
     <form className="lbd-sheet" onSubmit={(event) => { event.preventDefault(); void send() }}
-      onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true) } }}
+      onDragOver={(event) => { if (CARD_UPLOADS_OPEN && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true) } }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false) }} onDrop={drop}>
-      <div className={`lbd-field${over ? ' over' : ''}`}>
+      <div className={`crl-fold${source ? ' on' : ''}`} inert={!source}>
+        <div>{shown ? <CardSource field={box} /> : null}</div>
+      </div>
+      <div ref={box} className={`lbd-field${over ? ' over' : ''}`}>
         {image ? <>
           <ImageIcon aria-hidden="true" />
           <span className="lbd-file">{image.name}</span>
@@ -119,16 +137,18 @@ function Sheet({ prefill }: { prefill: string | null }) {
           <input ref={field} value={input} onChange={(event) => setInput(event.target.value)} onPaste={paste}
             placeholder="card links or file names" autoComplete="off" aria-label="Card links" />
           {many ? <span className={`lbd-n${links.length > MAX_CARDS_PER_SUBMIT ? ' over' : ''}`}>{links.length} / {MAX_CARDS_PER_SUBMIT}</span> : null}
-          <button type="button" className="lbd-img" aria-label="Upload a card image" title="Upload a card image" onClick={() => picker.current?.click()}><ImagePlus aria-hidden="true" /></button>
+          {CARD_UPLOADS_OPEN ? <button type="button" className="lbd-img" aria-label="Upload a card image" title="Upload a card image" onClick={() => picker.current?.click()}><ImagePlus aria-hidden="true" /></button> : null}
         </>}
-        <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" hidden
-          onChange={(event) => { if (event.target.files?.length) take(event.target.files); event.target.value = '' }} />
+        {CARD_UPLOADS_OPEN ? <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" hidden
+          onChange={(event) => { if (event.target.files?.length) take(event.target.files); event.target.value = '' }} /> : null}
         <button type="submit" className="lbd-go" disabled={busy}>{busy ? 'Sending' : many && !image ? `Submit ${links.length}` : 'Submit'}</button>
       </div>
-      <Turnstile key={round} onToken={setToken} />
+      {unchecked ? null : <Turnstile key={round} onToken={setToken} />}
       {note ? <p className="lbd-note" role="alert">{note}</p> : null}
       <div className="lbd-foot">
         <span>{image ? "no one else will see this other than you... until it's verified" : `up to ${MAX_CARDS_PER_SUBMIT} links`}</span>
+        <button type="button" className="crl-q" aria-expanded={source}
+          onClick={() => { if (source) markCardSourceKnown(); setSource(!source); setShown(true) }}>{source ? 'hide this' : 'where do i get one?'}</button>
         <kbd>Esc</kbd>
       </div>
     </form>
@@ -160,9 +180,9 @@ function Sent({ card, hidden }: { card: SentCard; hidden: boolean }) {
     ? { text: 'um, the service is unreachable, investigating...', tone: 'wait' as const }
     : trackText(status, track.stalled)
   const res = status.resonatorId ?? null
-  // an unverified build opens from its owner's profile and has no public page
+  // an unverified build opens from its owner's profile because it has no public page
   const to = status.verified === false ? own ? `${LB}/me?build=${status.buildId}` : null
-    : status.buildId ? `${LB}/player/build/${status.buildId}?build=${status.buildId}` : null
+    : status.buildId ? buildPath(status.buildId) : null
 
   return (
     <div className={`lbd-card ${line.tone}`} hidden={hidden}>
@@ -173,7 +193,7 @@ function Sent({ card, hidden }: { card: SentCard; hidden: boolean }) {
           <small>{card.duplicate ? 'already submitted. ' : ''}{line.text}</small>
         </span>
         {best?.score != null ? (
-          <span className="lbd-sc"><em style={scoreInk(best.score)}>{score1(best.score)}</em>{best.rank != null ? <small>#{best.rank} of {best.total}</small> : null}</span>
+          <span className="lbd-sc"><em style={scoreInk(best.score)}>{pct1(best.score)}</em>{best.rank != null ? <small>#{best.rank} of {best.total}</small> : null}</span>
         ) : null}
       </button>
       <button type="button" className="lbd-x" aria-label="Dismiss" onClick={() => dropSent(card.status.cardId)}><X aria-hidden="true" /></button>
@@ -183,10 +203,10 @@ function Sent({ card, hidden }: { card: SentCard; hidden: boolean }) {
 
 export function SubmitBar() {
   const { pathname } = useLocation()
-  const open = useLbChrome((s) => s.open)
-  const prefill = useLbChrome((s) => s.prefill)
-  const sent = useLbChrome((s) => s.sent)
-  const asking = useLbChrome((s) => s.ask)
+  const open = useSubmit((s) => s.open)
+  const prefill = useSubmit((s) => s.prefill)
+  const sent = useSubmit((s) => s.sent)
+  const asking = useSubmit((s) => s.faqOpen)
   const comp = useRef<HTMLDivElement>(null)
   const [all, setAll] = useState(false)
   const onBoards = pathname.startsWith(LB)
@@ -202,7 +222,7 @@ export function SubmitBar() {
 
   return (
     <div className="lbd">
-      {/* every card stays mounted, so the hidden ones are followed until they settle */}
+      {/* every card stays mounted, so hidden ones are tracked until they are scored or refused */}
       {sent.length ? (
         <div className="lbd-stack" aria-live="polite">
           {sent.map((card, i) => <Sent key={card.status.cardId} card={card} hidden={!all && i >= SHOWN} />)}

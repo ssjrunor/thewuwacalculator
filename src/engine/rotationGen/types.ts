@@ -5,12 +5,25 @@
 
 import type { CombatScenario } from '../../domain/entities/combatScenario'
 import type { RotationNode } from '../../domain/gameData/contracts'
+import type { EchoInstance } from '../../domain/entities/runtime'
+import type { StatControlSnapshot } from './editor/statControls'
+
+export interface EquipmentVariants {
+  resonatorId: string
+  mains: readonly string[]
+  sets: readonly (readonly [id: number, pieces: number])[]
+  loadouts: readonly (readonly EchoInstance[])[]
+  weapons?: readonly (readonly [id: string, rank: number])[]
+}
 
 export interface InterpretationOptions {
-  // scoring retains supported mechanics and reports optional data gaps; audits are strict by default
+  // scoring accepts supported mechanics and reports optional data gaps; audits are strict by default
   allowPartial?: boolean
   // called by offline validation to capture the complete program before either cleanup stage
   onBeforeCleanup?: (program: readonly RotationNode[]) => void
+  // offline anchor frames can share triggers without changing the equipped gear
+  equipmentVariants?: EquipmentVariants
+  onStatSnapshot?: (nodeId: string, snapshot: StatControlSnapshot) => void
 }
 
 // rule operations address heterogeneous JSON values through authored property paths

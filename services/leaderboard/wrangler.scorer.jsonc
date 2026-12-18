@@ -3,8 +3,11 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "twc-leaderboard-scorer",
-  "main": "src/scorer/entry.ts",
+  "main": "src/entries/scorer.ts",
   "compatibility_date": "2026-04-09",
+  // node:async_hooks only (AsyncLocalStorage, which db/audit.ts reads through shared/requestScope.ts), not
+  // nodejs_compat's wider node surface inside the scoring engine
+  "compatibility_flags": ["nodejs_als"],
   // no workers.dev url: the scorer runs only as a queue consumer
   "workers_dev": false,
   // @lb/* and @/ resolve through tsconfig paths into ../../src for the bundled app source
@@ -17,8 +20,14 @@
     { "binding": "LB_DATA", "bucket_name": "twc-lb-data" }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "BOARDS", "class_name": "BoardDO", "script_name": "twc-leaderboard-api" }]
+    "bindings": [
+      { "name": "BOARDS", "class_name": "BoardDO", "script_name": "twc-leaderboard-api" },
+      // the scoring pool (src/scorer/pool.ts): a new build's cells score side by side, one object each
+      { "name": "SCORE_POOL", "class_name": "ScorePool" }
+    ]
   },
+  // the pool's objects keep nothing in storage; sqlite is the backend new classes use
+  "migrations": [{ "tag": "score-pool", "new_sqlite_classes": ["ScorePool"] }],
   "queues": {
     "producers": [
       { "binding": "SCORE_QUEUE", "queue": "lb-score" },
@@ -26,8 +35,9 @@
     ],
     "consumers": [
       // a new build's scenarios are scored as soon as they arrive: the 5 s default for filling a batch was most of a
-      // new build's wait
-      { "queue": "lb-score", "max_batch_size": 5, "max_batch_timeout": 0, "max_retries": 3, "dead_letter_queue": "lb-score-dlq" },
+      // new build's wait. one message a batch: a worker scores a batch's messages one after another, so builds that
+      // arrive together take their own invocations; a build's cells score side by side on the scoring pool
+      { "queue": "lb-score", "max_batch_size": 1, "max_batch_timeout": 0, "max_retries": 3, "dead_letter_queue": "lb-score-dlq" },
       // rescores on their own backlog, which keeps lb-score (new player builds) ahead of them. a bulk message is a group
       // (one cell of up to 200 builds sharing a program), so a batch of 2 is a few hundred scores; 200 consumers leave room
       // under the account limit for the interactive lane. boards pace their sends (board/store.ts OPEN_BULK_JOBS), which

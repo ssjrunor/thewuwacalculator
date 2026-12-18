@@ -37,7 +37,7 @@ import {
   whatsNewHref,
 } from '@/shared/lib/appRoutes'
 import type { SimulationSurfaceHandle } from '@/modules/simulation/api/route'
-import { prefetchLb } from '@/modules/leaderboard/api/queries'
+import { prefetchLb } from '@/modules/leaderboard/api/prefetch'
 import { useMobileUi } from '@/shared/responsive/mobileUi'
 
 const SimulationPage = simulationChunk.Mount
@@ -72,21 +72,20 @@ function HomeEntry() {
   return useMobileUi() ? <MobileHomePage /> : <HomePage />
 }
 
-// the what's new hash goes with the redirect to the home release section
+// the redirect to the home release section includes the what's new hash
 function WhatsNewRedirect() {
   const location = useLocation()
   const entryId = decodeURIComponent(location.hash.replace(/^#/, ''))
   return <Navigate to={whatsNewHref(entryId || null)} replace />
 }
 
-// one pathless layout renders every simulation surface; moving between its children leaves SimulationPage (and
-// everything it initializes) mounted, and the page picks its pane from the matched child's handle
+// one pathless layout renders every simulation surface; moving between its children leaves SimulationPage mounted,
+// and the page selects its pane from the matched child's handle
 const simulationRoute: RouteObject = {
   element: lazyRoute(<SimulationPage />),
   children: SIMULATION_SURFACE_IDS.map((surface) => ({
     path: SIMULATION_SURFACES[surface].path,
-    // the surface is rendered by the persistent parent from this route's handle; the leaf route renders an explicit
-    // inert element
+    // the persistent parent renders the surface from this route's handle, and the leaf route renders an inert element
     element: <></>,
     handle: { surface } satisfies SimulationSurfaceHandle,
   })),

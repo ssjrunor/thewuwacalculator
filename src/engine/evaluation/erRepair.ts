@@ -1,37 +1,21 @@
 /*
   Author: Runor Ewhro
-  description: raises a build with less final energy regen than its scoring
-               case requires up to the requirement, inside the budget the build
-               already spends. the case's reference builds include that energy
-               regen, and a build without it would spend the budget on damage.
-
-               substats: energy regen is worth the median of the resonator's top
-               five substats (ranked by one minimum line's gain, as the bench
-               ranks them). in each echo it replaces that median stat, else the
-               next best, else the next worst (ranks 3, 2, 1, 4, 5); an echo with
-               none of the top five walks the ranks past them while each stays
-               meaningful, and an echo with nothing to give gets no energy regen.
-               the new line keeps the replaced line's tier index, which preserves
-               lines and tier steps. when the placed lines fall short, an energy
-               regen line rises a tier and the echo's next-worth line (just above
-               energy regen's rank, else the closest below) falls one, and a
-               surplus is returned the same way.
-               main stats: 3-cost echoes can take energy regen as their main
-               stat. every set of swaps up to the shortfall is tried with the
-               substat repair after it, and the repaired build with the most
-               damage wins.
-               past the budget: when no repair inside the budget reaches the
-               requirement, energy regen rises a tier at a time (a new line
-               counts as its lowest tier, in a free slot or replacing the echo's
-               least-worth line) and each tier is paid with one tier of the stat
-               energy regen is worth, the median of the top five, wherever on the
-               build it costs least damage; a line at its lowest tier is removed.
-               with none of that stat left it pays with the next in the same order
-               (ranks 3, 2, 1, 4, 5, then past them while each stays meaningful),
-               and `overBudget` counts these tiers. a build that still cannot
-               reach the requirement (energy regen lines all at their top tier,
-               nothing left to pay with) is short.
+  description: raises a build's final energy regen to its scoring case's requirement within the budget the build
+               spends, and returns the damage after that payment.
 */
+
+// the requirement is measured in the fight, with runtime buffs (report.ts measureProgramDamage), and the target here
+// is the matching character screen energy regen. the added energy regen counts toward the requirement only: the
+// damage is the build's without the lines, tiers and mains it replaced, at its own energy regen substats: energy
+// regen replaces the median of the resonator's top five substats (ranked by one minimum line's gain, as in the
+// bench), else ranks 2, 1, 4, 5, then lower ones while meaningful, at the replaced line's tier index. when the lines
+// are short, an energy regen line rises a tier and the echo's line nearest above its rank, else below, falls one; a
+// surplus is returned the same way main stats: 3-cost echoes can change to energy regen. every set of swaps up to the
+// shortfall is tried with the substat repair after it, and the repaired build with the most damage is selected past
+// the budget, when nothing inside it reaches the requirement: energy regen rises a tier at a time (a new line counts
+// as its lowest tier, in a free slot or replacing the lowest-ranked line), each paid with one tier of the same median
+// stat where it costs least damage, then the next in that order; `overBudget` counts these tiers a build is short
+// when it still misses the requirement, with its energy regen lines at their top tier or nothing left to pay with
 
 import type { EchoInstance } from '@/domain/entities/runtime'
 import { ECHO_MAIN_STATS, SUBSTAT_KEYS, getSbstStepP } from '@/data/gameData/catalog/echoStats'
@@ -41,7 +25,7 @@ import { mkSuggMainEc } from '@/engine/suggestions/shared'
 import { makeEvaluationSearchFrame } from './echoDiscovery'
 import { addStatTotal, ENERGY_REGEN } from './stats'
 
-/** one substat line the repair changed: `from` null is a line it added, `to` null one it removed. */
+// one substat line the repair changed: `from` null is a line it added, `to` null one it removed
 export interface ErRepairLine {
   slot: number
   key: string
@@ -56,57 +40,64 @@ export interface ErRepairMain {
 }
 
 export interface ErRepair {
-  /** the final energy regen the case requires. */
+  // the character screen energy regen at which the build meets the in-fight requirement with its own buffs
   target: number
-  /** the submitted build's final energy regen. */
+  // the energy regen the case requires in the fight (the requirement plus the reference build's buffs)
+  required?: number
+  // the submitted build's final energy regen
   from: number
-  /** the scored build's final energy regen; equal to `from` when short. */
+  // the scored build's final energy regen; equal to `from` when short
   to: number
-  /** no repair reaches `target`, inside the build's budget or past it. */
+  // no repair reaches `target`, inside the build's budget or past it
   short: boolean
   lines: ErRepairLine[]
   mains: ErRepairMain[]
-  /** energy regen tiers taken past the build's budget, each paid by a tier of another stat; 0 inside it. */
+  // energy regen tiers added past the build's budget, each paid by a tier of another stat; 0 within it
   overBudget: number
-  /** the repair rule the result follows (ER_REPAIR_RULE); absent on results from before rules were counted. */
+  // the repair rule the result follows (ER_REPAIR_RULE); absent when the result records none
   rule: number
 }
 
-/** repair rule version, bumped with any change to how builds are repaired, which retakes stored repairs it can
-    change; rule 2 repairs past the budget where rule 1 was short. */
-export const ER_REPAIR_RULE = 2
+// repair rule version, stored with a repair; a stored repair of another version is computed again. rule 2 repairs
+// past the budget, and rule 3 counts the added energy regen toward the requirement only and measures it in the fight
+export const ER_REPAIR_RULE = 3
 
 export interface ErRepairResult {
   repair: ErRepair
-  /** the repaired build in its slots; the submitted echoes when short. */
+  // the repaired build in its slots; the submitted echoes when short
   echoes: Array<EchoInstance | null>
+  // the repaired build's scored damage, after the stat tiers paid and without the energy regen added; the submitted
+  // build's when short
+  damage: number
+  // the repaired build's final energy regen; the submitted build's when short
+  energyRegen: number
 }
 
-/** the repaired build's exact damage and final energy regen, from the caller's full evaluator. */
+// the repaired build's exact damage and final energy regen, from the caller's full evaluator
 export type ErRepairMeasure = (echoes: Array<EchoInstance | null>) => { damage: number; energyRegen: number }
 
 const TOLERANCE = 1e-4
-/** energy regen's rank among the top five: their median. */
+// energy regen's rank among the top five: their median
 const ER_RANK = 2
 const TOP_RANKS = [2, 1, 0, 3, 4]
-/** past the top five, a stat is meaningful while its worth is at least this share of the best stat's... */
+// past the top five, a stat is meaningful while its worth is at least this share of the best stat's...
 const MEANINGFUL_OF_BEST = 0.1
-/** ...and of the rank before it. */
+// ...and of the rank before it
 const MEANINGFUL_OF_PREVIOUS = 0.5
 const MAIN_ER_COST = 3
-/** substat lines an echo rolls at most. */
+// substat lines an echo rolls at most
 const MAX_LINES = 5
 
 interface EchoModel {
   slot: number
   echo: EchoInstance
-  /** substat key -> tier index, as submitted. */
+  // substat key -> tier index, as submitted
   before: ReadonlyMap<string, number>
-  /** substat key -> tier index, as the repair has it now. */
+  // substat key -> tier index in the current repair
   lines: Map<string, number>
-  /** the lowest tier a surplus may lower each energy regen line to: its own tier, or 0 for a placed line. */
+  // the lowest tier to which a surplus can lower each energy regen line: its own tier, or 0 for an added line
   erFloor: number
-  /** the stat energy regen replaces here; null when the echo has none to give or already rolls energy regen. */
+  // the stat replaced by energy regen here; null when the echo has none to replace or already rolls energy regen
   placeKey: string | null
   mainSwapped: boolean
 }
@@ -128,10 +119,8 @@ function* subsets<T>(items: readonly T[], size: number, start = 0, picked: T[] =
   }
 }
 
-/**
- * repairs `equipped` up to `target` final energy regen; `energyRegen` is the build's own final energy regen as
- * `measure` reports it. null when the build already meets the target.
- */
+// repairs `equipped` up to `target` final energy regen; `energyRegen` is the build's own from `measure`. null when
+// the build already meets the target
 export function repairEnergyRegen(
   ctx: SuggestContext,
   equipped: Array<EchoInstance | null>,
@@ -142,7 +131,7 @@ export function repairEnergyRegen(
   if (energyRegen >= target - TOLERANCE) return null
   const short = (): ErRepairResult => ({
     repair: { target, from: energyRegen, to: energyRegen, short: true, lines: [], mains: [], overBudget: 0, rule: ER_REPAIR_RULE },
-    echoes: equipped,
+    echoes: equipped, damage: measure(equipped).damage, energyRegen,
   })
   const present = equipped.flatMap((echo, slot) => echo ? [{ echo, slot }] : [])
   if (!present.length) return short()
@@ -151,19 +140,20 @@ export function repairEnergyRegen(
   const erTiers = tiers[ENERGY_REGEN]
   const mainEr = ECHO_MAIN_STATS[MAIN_ER_COST]?.[ENERGY_REGEN] ?? 0
 
-  // the compact search model proposes; every finished proposal is measured exactly.
+  // the compact search model proposes builds, and every finished proposal is measured exactly
   const echoes = present.map(({ echo }) => echo)
   const frame = makeEvaluationSearchFrame(ctx, echoes, mkSuggMainEc(ctx, equipped))
   const base = frame.stats
   const score = frame.prepareFirstLaneScore(base)
   const working = new Float32Array(base.length)
+  // damage of a stat change without the energy regen it adds, since added energy regen counts toward the target only
   const scoreDeltas = (deltas: ReadonlyMap<string, number>) => {
     working.set(base)
-    for (const [key, delta] of deltas) if (delta) addStatTotal(working, key, delta)
+    for (const [key, delta] of deltas) if (delta && key !== ENERGY_REGEN) addStatTotal(working, key, delta)
     return score(working)
   }
 
-  // worth: one minimum line of each substat on the build as submitted.
+  // worth: one minimum line of each substat on the build as submitted
   const baseDamage = scoreDeltas(new Map())
   const ranked = SUBSTAT_KEYS.filter((key) => key !== ENERGY_REGEN && tiers[key]?.length)
     .map((key) => ({ key, gain: scoreDeltas(new Map([[key, tiers[key][0]]])) - baseDamage }))
@@ -184,7 +174,7 @@ export function repairEnergyRegen(
     return null
   }
 
-  // past the budget, the stats that pay for energy regen, in turn: the same walk as placeKeyFor.
+  // past the budget, the stats reduced to pay for energy regen, in turn: the same walk as placeKeyFor
   const payers: string[] = TOP_RANKS.flatMap((index) => ranked[index] ? [ranked[index].key] : [])
   for (let index = TOP_RANKS.length; index < ranked.length; index += 1) {
     const { gain, key } = ranked[index]
@@ -192,7 +182,7 @@ export function repairEnergyRegen(
     payers.push(key)
   }
 
-  // the lines an energy regen line trades tiers with: just above its rank first (closest first), then below.
+  // the lines that trade tiers with an energy regen line: ranks above it first (closest first), then below
   const partners = (model: EchoModel) => {
     const others = [...model.lines.keys()].filter((key) => key !== ENERGY_REGEN)
       .map((key) => ({ key, rank: rank.get(key) ?? ranked.length }))
@@ -212,7 +202,7 @@ export function repairEnergyRegen(
   })
 
   const valueOf = (key: string, index: number) => tiers[key][index]
-  // the stat change against the submitted build: every changed line and swapped main.
+  // the stat change from the submitted build: every changed line and swapped main
   const deltasOf = (models: readonly EchoModel[]) => {
     const deltas = new Map<string, number>()
     const add = (key: string, value: number) => deltas.set(key, (deltas.get(key) ?? 0) + value)
@@ -233,8 +223,8 @@ export function repairEnergyRegen(
   }
   const erOf = (deltas: ReadonlyMap<string, number>) => energyRegen + (deltas.get(ENERGY_REGEN) ?? 0)
 
-  // one main-stat swap set and the substat repair after it, past the budget when `overBudget` allows; null when it
-  // cannot reach the target.
+  // one main-stat swap set with the substat repair after it, past the budget when `overBudget` is set; null when it
+  // cannot reach the target
   const repairWith = (swapped: ReadonlySet<number>, overBudget: boolean): { models: EchoModel[]; overBudget: number } | null => {
     const models: EchoModel[] = originals.map(({ slot, echo, lines }) => ({
       slot, echo, before: lines, lines: new Map(lines), erFloor: lines.get(ENERGY_REGEN) ?? 0, placeKey: placeKeyFor(lines),
@@ -242,7 +232,7 @@ export function repairEnergyRegen(
     }))
     let deltas = deltasOf(models)
     let damage = scoreDeltas(deltas)
-    // try a change on a copy of one echo's lines, keeping the best by damage lost per energy regen gained
+    // try a change on a copy of one echo's lines, and select the best by damage lost per energy regen gained
     const tryChange = (model: EchoModel, change: (lines: Map<string, number>) => void) => {
       const saved = model.lines
       model.lines = new Map(saved)
@@ -267,7 +257,7 @@ export function repairEnergyRegen(
       return true
     }
 
-    // place energy regen lines, cheapest echo first.
+    // place energy regen lines, cheapest echo first
     while (erOf(deltas) < target - TOLERANCE) {
       const moves = models.filter((model) => model.placeKey && !model.lines.has(ENERGY_REGEN)).map((model) => ({
         model,
@@ -279,7 +269,7 @@ export function repairEnergyRegen(
       }))
       if (!pick(moves)) break
     }
-    // raise energy regen lines a tier each, paid by their echo's next-worth line.
+    // raise energy regen lines a tier each, reducing their echo's next-worth line
     while (erOf(deltas) < target - TOLERANCE) {
       const moves = models.flatMap((model) => {
         const index = model.lines.get(ENERGY_REGEN)
@@ -291,8 +281,8 @@ export function repairEnergyRegen(
       })
       if (!pick(moves)) break
     }
-    // past the budget: an energy regen tier anywhere, paid by a tier of the current payer stat wherever that
-    // costs least damage per energy regen gained.
+    // past the budget, add an energy regen tier on any echo and reduce the current payer stat where that costs the least
+    // damage per energy regen gained
     let forced = 0
     while (overBudget && erOf(deltas) < target - TOLERANCE) {
       const payer = payers.find((key) => models.some((model) => model.lines.has(key)))
@@ -362,14 +352,16 @@ export function repairEnergyRegen(
     return { models, overBudget: forced }
   }
 
+  // the repaired build, and the same build without the added energy regen (`paid`), whose damage is the score's
   const materialize = (models: readonly EchoModel[]) => {
     const repaired = equipped.slice()
+    const paid = equipped.slice()
     const lines: ErRepairLine[] = []
     const mains: ErRepairMain[] = []
     for (const model of models) {
       const own = model.echo.substats ?? {}
       const substats: Record<string, number> = {}
-      // lines the repair does not model (no tiers) pass through untouched.
+      // lines without tiers are not modelled and stay unchanged
       for (const [key, value] of Object.entries(own)) if (!model.before.has(key)) substats[key] = value
       for (const [key, index] of model.lines) substats[key] = model.before.get(key) === index ? own[key] : valueOf(key, index)
       for (const key of new Set([...Object.keys(own), ...Object.keys(substats)])) {
@@ -384,13 +376,23 @@ export function repairEnergyRegen(
         mainStats: { primary, secondary: { ...model.echo.mainStats.secondary } },
         substats,
       }
+      // the echo's own submitted energy regen line, or none; a swapped main stat is removed without a replacement in `paid`
+      const paidSubstats: Record<string, number> = { ...substats }
+      if (own[ENERGY_REGEN] != null) paidSubstats[ENERGY_REGEN] = own[ENERGY_REGEN]
+      else delete paidSubstats[ENERGY_REGEN]
+      paid[model.slot] = {
+        ...model.echo,
+        mainStats: { primary: model.mainSwapped ? { key: ENERGY_REGEN, value: 0 } : { ...primary },
+          secondary: { ...model.echo.mainStats.secondary } },
+        substats: paidSubstats,
+      }
     }
-    return { repaired, lines, mains }
+    return { repaired, paid, lines, mains }
   }
 
-  // try every main-stat swap set up to the shortfall from mains alone, then its substat repair, and keep the repaired
-  // build with the most exact damage (fewer swaps, then lower slots, on a tie); inside the budget first, and past it
-  // only when no swap set reaches the target inside it
+  // try every main-stat swap set up to the shortfall from mains alone, each with its substat repair, and select the
+  // repaired build with the most exact damage after its payment (then fewer swaps, then lower slots): inside the
+  // budget first, and past it only when no swap set reaches the target inside it
   const swappable = originals.filter(({ echo }) => getEchoById(echo.id)?.cost === MAIN_ER_COST &&
     echo.mainStats.primary.key !== ENERGY_REGEN).map(({ slot }) => slot)
   const maxSwaps = mainEr > 0 ? Math.min(swappable.length, Math.ceil((target - energyRegen) / mainEr)) : 0
@@ -400,12 +402,13 @@ export function repairEnergyRegen(
       for (const swap of subsets(swappable, size)) {
         const done = repairWith(new Set(swap), overBudget)
         if (!done) continue
-        const { repaired, lines, mains } = materialize(done.models)
-        const measured = measure(repaired)
-        if (measured.energyRegen < target - TOLERANCE) continue
-        if (!best || measured.damage > best.damage) {
-          best = { damage: measured.damage, result: { echoes: repaired, repair: { target, from: energyRegen,
-            to: measured.energyRegen, short: false, lines, mains, overBudget: done.overBudget, rule: ER_REPAIR_RULE } } }
+        const { repaired, paid, lines, mains } = materialize(done.models)
+        const reached = measure(repaired).energyRegen
+        if (reached < target - TOLERANCE) continue
+        const damage = measure(paid).damage
+        if (!best || damage > best.damage) {
+          best = { damage, result: { echoes: repaired, damage, energyRegen: reached, repair: { target, from: energyRegen,
+            to: reached, short: false, lines, mains, overBudget: done.overBudget, rule: ER_REPAIR_RULE } } }
         }
       }
     }

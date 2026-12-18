@@ -1,17 +1,16 @@
 /*
   Author: Runor Ewhro
-  description: records reports (claimed by a staff member, with notes) and the
-               player each report is about, so a player's reports can be read
-               without their boards.
+  description: reports, with their claiming staff member and notes, and the player each is about, so a player's
+               reports are read without their boards.
 */
 
-import { uuidv7 } from '../lib/ids.ts'
+import { uuidv7 } from '../shared/ids.ts'
 
 export interface ReportRow {
   id: string
-  // null while a card report's build is not placed
+  // null until a card report's build is placed
   build_id: string | null
-  // the refused card a reader's report is about
+  // the refused card a reader's report names
   card_id: string | null
   subject_uid: string | null
   reason: 'misread' | 'not_owner' | 'abuse' | 'other'
@@ -41,11 +40,11 @@ export function insertReportStatement(db: D1Database, report: { buildId: string 
     .bind(id, report.buildId, report.cardId ?? null, report.subjectUid, report.reason, report.details, report.reporterAccount ?? null, now) }
 }
 
-// whether a card already has an open report waiting on its build, so a re-read files no second one
+// whether a card has an open report without a build, which a re-read does not duplicate
 export const openCardReport = (db: D1Database, cardId: string) =>
   db.prepare(`SELECT id FROM reports WHERE card_id = ? AND build_id IS NULL AND status = 'open' LIMIT 1`).bind(cardId).first<{ id: string }>()
 
-// a card's reports follow the build staff placed it as, and name its player
+// set the uid and build of a card's reports after staff place the card
 export const attachCardReportsStatement = (db: D1Database, cardId: string, buildId: string, uid: string) =>
   db.prepare(`UPDATE reports SET build_id = ?, subject_uid = ? WHERE card_id = ? AND build_id IS NULL`).bind(buildId, uid, cardId)
 
@@ -58,13 +57,13 @@ export async function openReports(db: D1Database, limit: number): Promise<Report
 export const getReport = (db: D1Database, id: string) =>
   db.prepare('SELECT * FROM reports WHERE id = ?').bind(id).first<ReportRow>()
 
-// the open-state predicate prevents a completed report from being resolved a second time
+// the open-state predicate rejects a second resolution of a completed report
 export const resolveReportStatement = (db: D1Database, id: string, status: 'resolved' | 'dismissed',
   resolution: string | null, now: number) =>
   db.prepare(`UPDATE reports SET status = ?, resolution = ?, resolved_at = ? WHERE id = ? AND status = 'open'`)
     .bind(status, resolution, now, id)
 
-// a staff member takes a report, or lets it go (null)
+// assigns a report to a staff member, or unassigns it (null)
 export const assignReportStatement = (db: D1Database, id: string, to: string | null, now: number) =>
   db.prepare('UPDATE reports SET assigned_to = ?, assigned_at = ? WHERE id = ?').bind(to, to ? now : null, id)
 

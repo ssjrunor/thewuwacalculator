@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: renders the evaluation showcase build card, including stat
-               ladders, echo scoring, sonata badges, and relevant-stat emphasis.
+  description: the evaluation showcase card, with stat ladders, echo scoring, sonata badges and relevant-stat
+               emphasis.
 */
 
 import { DisplayImage } from '@/shared/ui/DisplayImage'
@@ -23,7 +23,7 @@ import {
 } from '@/modules/simulation/model/statsView.ts'
 import type { StatViewRow, StatsView } from '@/modules/simulation/model/statsView.ts'
 import { buildTotalsByKey, showcaseSecondaryRows } from './lib/showcaseStats.ts'
-import { formatBuildEvaluationScore } from '@/modules/simulation/model/buildEvaluationDisplay.ts'
+import { formatBuildEvaluationScore } from '@/domain/evaluation/buildPresentation.ts'
 import { withDefIconM } from '@/shared/lib/imageFallback.ts'
 import { formatTruncCompact } from '@/shared/lib/number.ts'
 import { ContextTrigger } from '@/application/context-menu/ContextTrigger.tsx'
@@ -40,7 +40,7 @@ function clampPct(value: number): number {
   return Math.max(0, Math.min(100, value))
 }
 
-/** shared holder identity for both showcase layouts. */
+// shared holder identity for both showcase layouts
 export function ShowcaseHolder({ fallback }: { fallback: string }) {
   const playerId = useAppStore((state) => state.ui.preferences.playerId)
   const playerUid = useAppStore((state) => state.ui.preferences.playerUid)
@@ -65,7 +65,7 @@ export function makeRelStats(charId: string): RelStats {
   return { keys, fams: new Set([...keys].map(statFamily)) }
 }
 
-// relevance follows the active scoring reference, so recompute when it changes.
+// relevance follows the active scoring reference, so recompute it when that changes
 export function useRelStats(charId: string): RelStats {
   const revision = useEchoScoringRevision(charId)
   return useMemo(() => {
@@ -74,7 +74,7 @@ export function useRelStats(charId: string): RelStats {
   }, [charId, revision])
 }
 
-// separate legal roll-step position from normalized quality tone.
+// separate legal roll-step position from normalized quality tone
 function substatGauge(key: string, value: number): { steps: number; filled: number; tone: string } | null {
   const options = getSbstStepP(key)
   if (options.length < 2) return null
@@ -104,7 +104,7 @@ export function ShowcaseStatRow({
   buildTotal: number | null
   blank?: boolean
   relevant: boolean
-  /** whether combat state raised this value above its build value. */
+  // whether combat state raised this value above its build value
   raised?: boolean
 }) {
   const statKey = row.key
@@ -265,7 +265,7 @@ function ShowcaseEcho({
     </ContextTrigger>
   )
 }
-/** shared echo main-stat projection used by both showcase layouts. */
+// shared echo main-stat projection used by both showcase layouts
 export function ShowcaseEchoMains({ echo, relevant }: { echo: EchoInstance; relevant: boolean }) {
   const primary = echo.mainStats.primary
   const secondary = echo.mainStats.secondary
@@ -287,7 +287,7 @@ export function ShowcaseEchoMains({ echo, relevant }: { echo: EchoInstance; rele
   )
 }
 
-/** shared echo substat projection keeps both showcase layouts aligned. */
+// the echo substat projection shared by both showcase layouts
 export function ShowcaseEchoSubs({
   echo,
   relStats,
@@ -339,7 +339,7 @@ export function ShowcaseEchoSubs({
   )
 }
 
-// grade aggregate crit value against the canonical two-main-stat ceiling.
+// grade aggregate crit value against the canonical two-main-stat ceiling
 export function loadoutCv(slots: Array<EchoInstance | null>, blank?: boolean): { total: number; tone: string | undefined } {
   const total = slots.reduce((sum, echo) => sum + (echo ? cmptEchoCritAll(echo) : 0), 0)
   return { total, tone: !blank && total > 0 ? getCvToneColor(cmptBldCritGr(slots)) : undefined }

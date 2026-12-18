@@ -1,13 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the profiles index (GET /profiles) through the real routes and
-               sql: who it lists, its four orders and their reverse, the
-               server and search filters, and the build counts the player_boards
-               triggers keep on each players row.
+  description: checks the profiles index (GET /profiles) through the real routes and sql: its entries, four orders,
+               filters, and the build counts written by the player_boards triggers.
 */
 
 import { describe, expect, it } from 'vitest'
-import { A, B, C, call, env, seedPlayer, setUpAccountHarness, buildOf } from './accountHarness.ts'
+import { boardOf } from '../src/shared/stubs.ts'
+import { A, B, C, accountOf, call, claimSession, env, placeScored, seedPlayer, setUpAccountHarness, settle, signIn, buildOf, takeCells } from './accountHarness.ts'
 
 setUpAccountHarness()
 
@@ -56,12 +55,12 @@ describe('profiles index', () => {
     await seedPlayer(B, 'Beta', 110, { hide: true })
     await seedPlayer(C, 'carol', 100)
 
-    // a hidden uid lists without its uid or server, reached through its build
+    // a hidden uid is listed without its uid or server and is reached through its build
     const hidden = (await list()).rows.find((row) => row.name === 'Beta')
     expect(hidden).toMatchObject({ uid: null, region: null, buildId: buildOf(B) })
     expect(await names('?q=AR')).toEqual(['carol'])
     expect(await names(`?q=${A.slice(0, 7)}`)).toEqual(expect.arrayContaining(['alpha', 'carol']))
-    // neither its digits nor a server filter find a hidden uid
+    // a search by digits and a server filter both omit a hidden uid
     expect(await names(`?q=${B}`)).toEqual([])
     expect((await list('?region=5')).total).toBe(2)
     expect((await list('?region=6')).total).toBe(0)
@@ -71,7 +70,46 @@ describe('profiles index', () => {
     expect(await names('?sort=name')).toEqual(['alpha', 'Beta'])
   })
 
-  it('drops a uid once it has no listed build', async () => {
+  it('searches the handle of the account a uid is linked to', async () => {
+    await seedPlayer(A, 'alpha', 120)
+    await seedPlayer(C, 'carol', 100)
+    const { cookie } = await signIn('ssj', await claimSession(A))
+    const account = await accountOf(cookie!)
+    env.LB.sqlite.prepare('DELETE FROM account_slugs WHERE account_id = ?').run(account)
+    env.LB.sqlite.prepare('INSERT INTO account_slugs (slug, account_id, until) VALUES (?, ?, NULL)').run('ssj-runor', account)
+
+    expect(await names('?q=ssj-runor')).toEqual(['alpha'])
+    // the query is converted into a slug first, removing case, spaces and an @
+    expect(await names(`?q=${encodeURIComponent('@SSJ Runor')}`)).toEqual(['alpha'])
+    expect(await names('?q=runor')).toEqual(['alpha'])
+    // an earlier handle has no match
+    env.LB.sqlite.prepare('UPDATE account_slugs SET until = 1 WHERE account_id = ?').run(account)
+    expect(await names('?q=runor')).toEqual([])
+  })
+
+  it('lists a uid with only unscored builds, and shows them on its profile', async () => {
+    env.LB.sqlite.prepare(`INSERT INTO players (uid, region, last_name, first_seen_at, last_seen_at) VALUES (?, '5', 'alpha', 1, 1)`).run(A)
+    const scoring = await placeScored(A, null)
+    expect((await list()).rows).toMatchObject([{ uid: A, buildId: scoring }])
+    const profile = async () => (await call('GET', `/players/${A}`)).body.builds as Array<{ buildId: string; rank: number | null; scoring: boolean }>
+    expect(await profile()).toMatchObject([{ buildId: scoring, rank: null, scoring: true }])
+    // every cell returns unsupported: the build shows without a score or rank
+    for (const message of takeCells()) {
+      await boardOf(env, message.res).recordScores(message.res, [{ rs: message.rs, local: message.local, gen: message.gen, cell: message.cell,
+        status: 'unsupported' as const, score: null, damage: null, dpr: null, flags: 0, reason: 'no team', weapon: null, stats: null, detail: null }])
+    }
+    await settle()
+    expect(await profile()).toMatchObject([{ buildId: scoring, rank: null, score: null }])
+    expect((await list()).total).toBe(1)
+    // a build hidden by its owner is absent from the profile and the index
+    const local = Number(scoring.slice(scoring.lastIndexOf('-') + 1))
+    await boardOf(env, 1108).setOwnerHidden(1108, local, Number(A), true)
+    await settle()
+    expect(await profile()).toEqual([])
+    expect((await list()).total).toBe(0)
+  })
+
+  it('removes a uid without listed builds', async () => {
     await seedPlayer(A, 'alpha', 120)
     expect((await list()).total).toBe(1)
     env.LB.sqlite.prepare('DELETE FROM player_boards WHERE uid = ?').run(A)

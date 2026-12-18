@@ -1,13 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the ruleset catalog: published rulesets, their scenarios
-               numbered into each resonator's cells, and the live ruleset.
-               boards read it to install a ruleset (board/BoardDO.ts), and the
-               api reads it for a cell's scenario.
+  description: the ruleset catalog: published rulesets, their scenarios numbered into each resonator's cells, and the
+               live ruleset.
 */
 
 import type { ScenarioSummary } from '@lb/contract/api'
 import type { RulesetManifest, ScenarioDef } from '@lb/contract/ruleset'
+import { rulesetKey } from '../shared/r2.ts'
 
 export interface RulesetRow {
   id: string
@@ -21,10 +20,9 @@ export interface RulesetRow {
   created_at: number
   live_at: number | null
   archived_at: number | null
-  // tools/lib/fingerprint.mjs: the scorer's code and the whole package; equal fingerprints score every build alike
+  // tools/lib/fingerprint.mjs: the scorer's code and the whole package; equal fingerprints produce equal scores
   fingerprint?: string | null
-  // the identity of the scorer code it was published with, which its checks come from. a different hash says
-  // only that the code is not the same: what that moved is what the check measures (moderation/checks.ts)
+  // the hash of the scorer code it was published with; its checks run that code (features/rulesets/checks.ts)
   scorer?: string | null
 }
 
@@ -43,11 +41,11 @@ export interface ScenarioRow {
   weapon_role: ScenarioDef['weapon']['role']
   // json: member resonator ids in slot order
   members: string
-  // the hash of the units the scenario reads whatever build it scores (tools/lib/fingerprint.mjs)
+  // the hash of the units the scenario reads for every build (tools/lib/fingerprint.mjs)
   data_fingerprint: string | null
 }
 
-export const LIVE_RULESET = 'live_ruleset'
+const LIVE_RULESET = 'live_ruleset'
 
 export async function liveRulesetId(db: D1Database): Promise<string | null> {
   const row = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(LIVE_RULESET).first<{ value: string }>()
@@ -56,25 +54,6 @@ export async function liveRulesetId(db: D1Database): Promise<string | null> {
 
 export const getRuleset = (db: D1Database, id: string) =>
   db.prepare('SELECT * FROM rulesets WHERE id = ?').bind(id).first<RulesetRow>()
-
-export const rulesetKey = (id: string, path: string) => `rulesets/${id}/${path}`
-
-// a scenario's benchmark cards (ScenarioBenchmarksFile), beside its ruleset: display data no score reads, so a
-// published ruleset accepts them. `path` is '<resonator>/<team>-<weapon>.json'
-export const benchmarksKey = (id: string, path: string) => `benchmarks/${id}/${path}`
-
-// every ruleset file but its manifest is stored once under its sha256, so rulesets that share a file share one object
-// and a publish uploads only the files no ruleset has yet
-export const contentKey = (sha256: string) => `ruleset-files/${sha256}`
-
-// a ruleset file's object: the manifest under its ruleset, any other file by the hash the manifest lists. a ruleset
-// without content-addressed files has them under its own prefix, which the lookup reads when the hashed object is
-// missing
-export async function rulesetObject(bucket: R2Bucket, id: string, path: string,
-  manifest: Pick<RulesetManifest, 'hashes'> | null): Promise<R2ObjectBody | null> {
-  const sha = path === 'manifest.json' ? null : manifest?.hashes[path]?.sha256
-  return (sha ? await bucket.get(contentKey(sha)) : null) ?? bucket.get(rulesetKey(id, path))
-}
 
 // the key of a scenario within its ruleset: '<resonator>:<team>:<weapon>'
 export const scenarioKey = (row: Pick<ScenarioRow, 'id' | 'ruleset_id'>) => row.id.slice(row.ruleset_id.length + 1)
@@ -90,14 +69,14 @@ export async function rulesetScenarios(db: D1Database, rulesetId: string): Promi
   return results
 }
 
-// a ruleset's scenarios by id, read once per isolate and ruleset because published rulesets do not change
+// a ruleset's scenarios by id, cached per isolate and ruleset because published rulesets do not change
 const catalogs = new Map<string, Promise<Map<string, ScenarioRow>>>()
 export function scenarioCatalog(db: D1Database, rulesetId: string): Promise<Map<string, ScenarioRow>> {
   let found = catalogs.get(rulesetId)
   if (!found) {
     found = rulesetScenarios(db, rulesetId).then((rows) => new Map(rows.map((row) => [row.id, row])))
     found.catch(() => catalogs.delete(rulesetId))
-    // an empty result may be a ruleset still publishing, so it is not cached
+    // skip caching an empty result, which a ruleset returns while it is being published
     found.then((rows) => { if (!rows.size) catalogs.delete(rulesetId) }, () => undefined)
     catalogs.set(rulesetId, found)
   }
@@ -105,7 +84,7 @@ export function scenarioCatalog(db: D1Database, rulesetId: string): Promise<Map<
 }
 
 // each resonator's scenarios numbered into cells: best team first, then the weapon's rank, then the id
-export function numberCells(scenarios: ScenarioDef[]): Map<string, number> {
+function numberCells(scenarios: ScenarioDef[]): Map<string, number> {
   const byResonator = new Map<string, ScenarioDef[]>()
   for (const def of scenarios) byResonator.set(def.resonatorId, [...byResonator.get(def.resonatorId) ?? [], def])
   const cells = new Map<string, number>()
@@ -138,7 +117,7 @@ export function publishStatements(db: D1Database, manifest: RulesetManifest, man
   return statements
 }
 
-// makes `id` live and archives the previous ruleset in one batch; each board applies it on its next catalog sync
+// makes `id` live and archives the live ruleset in one batch; each board applies it at its next catalog sync
 export function goLiveStatements(db: D1Database, id: string, now: number): D1PreparedStatement[] {
   return [
     db.prepare(`UPDATE rulesets SET status = 'archived', archived_at = ? WHERE status = 'live' AND id <> ?`).bind(now, id),
@@ -149,9 +128,13 @@ export function goLiveStatements(db: D1Database, id: string, now: number): D1Pre
 }
 
 // the resonators a ruleset scores
-export async function rulesetResonators(db: D1Database, rulesetId: string): Promise<string[]> {
-  const { results } = await db.prepare('SELECT DISTINCT resonator_id FROM scenarios WHERE ruleset_id = ? ORDER BY resonator_id')
-    .bind(rulesetId).all<{ resonator_id: string }>()
+export const rulesetResonators = (db: D1Database, rulesetId: string): Promise<string[]> => resonatorsOf(db, [rulesetId])
+
+// the boards any of these rulesets scores
+export async function resonatorsOf(db: D1Database, rulesetIds: string[]): Promise<string[]> {
+  if (!rulesetIds.length) return []
+  const { results } = await db.prepare('SELECT DISTINCT resonator_id FROM scenarios WHERE ruleset_id IN (SELECT value FROM json_each(?)) ORDER BY resonator_id')
+    .bind(JSON.stringify(rulesetIds)).all<{ resonator_id: string }>()
   return results.map((row) => row.resonator_id)
 }
 
@@ -169,7 +152,7 @@ export function validScenarioFingerprints(value: unknown): Record<string, string
     ? Object.fromEntries(entries) as Record<string, string> : null
 }
 
-// records data fingerprints on a ruleset's scenarios; without `replace`, existing values stay
+// record data fingerprints on a ruleset's scenarios; without `replace`, existing values are unchanged
 export const dataFingerprintsStatement = (db: D1Database, rulesetId: string, fingerprints: Record<string, string>, { replace = false } = {}) =>
   db.prepare(`UPDATE scenarios SET data_fingerprint = (SELECT value FROM json_each(?2) WHERE key = substr(scenarios.id, length(?1) + 2))
     WHERE ruleset_id = ?1${replace ? '' : ' AND data_fingerprint IS NULL'} AND substr(id, length(?1) + 2) IN (SELECT key FROM json_each(?2))`)

@@ -2,7 +2,7 @@
   "id": "/modulation",
   "name": "thewuwacalculator",
   "short_name": "thewuwacalculator",
-  "description": "Free Wuthering Waves damage calculator, Echo optimizer, rotation simulator and build leaderboards.",
+  "description": "A free calculator for Wuthering Waves: builds, damage, Echoes and leaderboards.",
   "lang": "en",
   "start_url": "/modulation",
   "scope": "/",

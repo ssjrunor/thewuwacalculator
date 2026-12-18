@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: binds authored docs content to route anchors and live method
-               calculators without embedding engine constants in page markup.
+  description: renders the authored docs topics with their route anchors and live method calculators.
 */
 
 import {
@@ -23,7 +22,7 @@ import {
   type DocTopic,
 } from '@/data/content/docsContent'
 import { resDocTopic } from '@/modules/read/model/docs'
-import { GRADE_LADDER } from '@/engine/evaluation/grades.ts'
+import { GRADE_LADDER } from '@/domain/evaluation/grades.ts'
 import { getNegBase, type NegFfctArch } from '@/engine/formulas/negativeEffects'
 import { getTuneLevel } from '@/engine/formulas/tuneRupture'
 import { ATTR_COLORS } from '@/domain/gameData/attributeDisplay'
@@ -87,7 +86,7 @@ function AnchorScale() {
   const damage = lerp(domainMin, domainMax, t)
   const percent = scorePct(damage, baseline, reference, maximum)
   const grade = gradeFor(percent)
-  // keep raw damage-to-maximum percentage separate from the piecewise score scale
+  // the raw damage-to-maximum percentage, separate from the piecewise score scale
   const flatPct = (damage / maximum) * 100
 
   const setFromClientX = useCallback((clientX: number) => {
@@ -388,7 +387,7 @@ const SUGGESTION_SPACE = {
   },
 } as const
 
-// the unfiltered inventory gpu estimate bounds the shared search-space scale
+// the unfiltered inventory gpu estimate sets the upper bound of the shared search-space scale
 const SPACE_MAX = SPACE_DATA.inventory.off.gpu
 const SUGGEST_SPACE_MAX = SUGGESTION_SPACE.rotation.mainStats.evalCalls
 
@@ -655,7 +654,7 @@ function MicroGauge({ instrument }: { instrument: DocTopic['instrument'] }) {
     )
   }
   if (instrument === 'searchSpace') {
-    // encode successive order-of-magnitude reductions as a fixed staircase
+    // draw successive order-of-magnitude reductions as fixed steps
     const widths = [56, 34, 20, 12]
     return (
       <svg className="docs-micro" viewBox="0 0 60 22" aria-hidden="true">
@@ -896,7 +895,7 @@ export function DocsPage() {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const pendingScroll = useRef<string | null>(null)
 
-  // each topic has its own address (/docs/build-evaluation); ?topic= and #topic still open one
+  // each topic has an address (/docs/build-evaluation); ?topic= and #topic also open one
   const requested = useMemo(() => {
     const params = new URLSearchParams(location.search)
     return pathTopic ?? params.get('topic') ?? location.hash?.replace('#', '') ?? null

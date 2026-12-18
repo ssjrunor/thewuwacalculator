@@ -4,9 +4,8 @@
 */
 
 import type { CombatScenario, TeamMemberId } from '@/domain/entities/combatScenario'
-import type { CombatGraph } from '@/domain/entities/combatGraph'
 import type { ResRuntime } from '@/domain/entities/runtime'
-import { findCombatPartByMemberId, makeCombatGraph } from '@/engine/runtime/combatGraph'
+import { findCombatPartByMemberId } from '@/engine/runtime/combatGraph'
 import {
   projectScenarioEngineRuntimes,
   projectScenarioUiRuntimes,
@@ -27,6 +26,7 @@ import type { DamageTotals } from '@/engine/pipeline/types'
 import { summarizeRotationEntries } from '@/engine/pipeline/rotationTotals'
 import type { NumericTeamState } from '@/engine/effects/numericTeam'
 import { resolveEnvironmentManualBuffs } from '@/engine/runtime/scenarioEnvironment'
+import { prepareRotationGraph, rotationCombatSetup, type RotationCombatSetup } from './rotationSetup'
 
 export interface PreparedCombatScenario {
   scenario: CombatScenario
@@ -37,7 +37,7 @@ export interface PreparedCombatScenario {
   selectedTargets: Readonly<Record<string, string | null>>
   numericTeam: NumericTeamState | null
   numericLaneByMemberId: Readonly<Record<TeamMemberId, number>>
-  /** prepared runtime state for inspection and ui projections. */
+  // prepared runtime state for inspection and ui projections
   workspace: PrepWork
 }
 
@@ -52,10 +52,11 @@ export interface TeamSimulationResult {
   subjectMemberId: TeamMemberId
 }
 
+// build the combat graph and workspace of a scenario from its projected member runtimes
 function prepareProjectedCombatScenario(
   scenario: CombatScenario,
   projection: ScenarioRuntimeProjection,
-  environmentBuffsByMemberId?: CombatGraph['environmentBuffsByMemberId'],
+  setup = scenarioSimulationSetup(scenario, projection, false),
 ): PreparedCombatScenario {
   const subjectMember = scenario.team.members.find(
     (member) => member.id === projection.subjectMemberId,
@@ -69,19 +70,8 @@ function prepareProjectedCombatScenario(
   }
 
   const { runtimesByMemberId, runtimesById, subjectRuntime, selectedTargets } = projection
-  const graph = makeCombatGraph({
-    actRt: subjectRuntime,
-    activeSeed: subjectSeed,
-    partRts: runtimesById,
-    targetsByRes: Object.fromEntries(
-      scenario.team.members.map((member) => [member.resonatorId, selectedTargets]),
-    ),
-    memberIdByResonatorId: Object.fromEntries(
-      scenario.team.members.map((member) => [member.resonatorId, member.id]),
-    ),
-    environmentBuffsByMemberId,
-    environmentTargetModifiers: scenario.environment.targetModifiers,
-  })
+  const graph = prepareRotationGraph({ actRt: subjectRuntime, activeSeed: subjectSeed, partRts: runtimesById },
+    selectedTargets, setup)
   const initialOnFieldMember = scenario.team.members.find(
     (member) => member.id === scenario.initialOnFieldMemberId,
   )
@@ -92,7 +82,6 @@ function prepareProjectedCombatScenario(
   if (!initialOnFieldSlot) {
     throw new Error(`Missing combat slot for initial on-field member: ${initialOnFieldMember.id}`)
   }
-  graph.activeSlotId = initialOnFieldSlot
 
   const workspace = mkPrepWork({
     revision: scenario.revision,
@@ -123,28 +112,31 @@ function prepareProjectedCombatScenario(
   }
 }
 
-/** prepare the complete team using the scenario's explicit context member. */
+// the authored recipient routing of a scenario used for detailed or candidate evaluation
+export function scenarioSimulationSetup(scenario: CombatScenario, projection: ScenarioRuntimeProjection,
+  includeManualEffects = true): RotationCombatSetup {
+  return { ...rotationCombatSetup(scenario),
+    targetsByRes: Object.fromEntries(scenario.team.members.map(member => [member.resonatorId, projection.selectedTargets])),
+    ...(includeManualEffects && scenario.environment.manualEffects.length ? {
+      environmentBuffsByMemberId: Object.fromEntries(scenario.team.members.map(member =>
+        [member.id, resolveEnvironmentManualBuffs(scenario.environment, member)])),
+    } : {}),
+  }
+}
+
+// prepare the complete team using the scenario's explicit context member
 export function prepareCombatScenario(
   scenario: CombatScenario,
 ): PreparedCombatScenario {
-  return prepareProjectedCombatScenario(
-    scenario,
-    projectScenarioEngineRuntimes(scenario),
-    Object.fromEntries(scenario.team.members.map((member) => [
-      member.id,
-      resolveEnvironmentManualBuffs(scenario.environment, member),
-    ])),
-  )
+  const projection = projectScenarioEngineRuntimes(scenario)
+  return prepareProjectedCombatScenario(scenario, projection, scenarioSimulationSetup(scenario, projection))
 }
 
-/**
- * temporary active-based ui adapter. existing simulation surfaces receive
- * member zero without changing the scenario's canonical context member.
- */
+// workspace displays use member zero as their subject, regardless of the on-field member
 export function prepareCombatScenarioForUi(
   scenario: CombatScenario,
 ): PreparedCombatScenario {
-  // ui runtimes include manual buffs for editing and skill resolution.
+  // ui runtimes include manual buffs for editing and skill resolution
   return prepareProjectedCombatScenario(scenario, projectScenarioUiRuntimes(scenario))
 }
 
@@ -159,7 +151,7 @@ export function simulateCombatScenario(
   return runPrepWorkS(prepared.workspace, options)
 }
 
-/** canonical team-shaped result; the single-result api is a ui compatibility view. */
+// canonical team-shaped result; the single-result api is a ui compatibility view
 export function simulateCombatScenarioTeam(
   prepared: PreparedCombatScenario,
   options: {
@@ -207,6 +199,7 @@ export function simulateCombatScenarioTeam(
   }
 }
 
+// run one program on a prepared scenario with its damage and inspection rows
 export function executeCombatScenarioProgram(
   prepared: PreparedCombatScenario,
   items: RotationNode[] = prepared.scenario.program.program,

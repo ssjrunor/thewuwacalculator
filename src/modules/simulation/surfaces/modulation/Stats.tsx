@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: projects baseline and evaluated stats and resolves source-level arithmetic for a selected row.
+  description: renders baseline and evaluated stats with the source-level arithmetic of a selected row.
 */
 
 import { DisplayImage } from '@/shared/ui/DisplayImage'
@@ -32,7 +32,7 @@ import {
   formatStatKeyLabel,
   formatStatKeyValue,
 } from '@/modules/simulation/model/statsView.ts'
-import { getBuildEvaluationTone } from '@/modules/simulation/model/buildEvaluationDisplay.ts'
+import { getBuildEvaluationTone } from '@/domain/evaluation/buildPresentation.ts'
 import { getResSeedBy, resResBaseSt } from '@/data/catalog/resonatorSeedService.ts'
 import { getWpnById } from '@/data/catalog/weaponCatalogService.ts'
 import { wpnAtkAt } from '@/engine/runtime/weaponState.ts'
@@ -63,8 +63,8 @@ function signedStatValue(key: string, value: number): string {
   return `${value > 0 ? '+' : '−'}${formatStatKeyValue(key, Math.abs(value))}`
 }
 
-// echo totals, counts, and roll quality come from the equipped echoes alone, so they are built synchronously and the
-// popup renders before an evaluation exists; damage/share are overlaid from the evaluation
+// echo totals, counts and roll quality come from the equipped echoes, so they are computed synchronously and render
+// before an evaluation exists; damage and share are added from the evaluation
 function makeCurrentStatRows(runtime: ResRuntime): EvaluationStatContribution[] {
   const echoes = runtime.build.echoes.filter((echo) => echo != null)
   const mainTotals: Record<string, number> = {}
@@ -107,21 +107,21 @@ interface SheetGroup {
   rows: EvaluationOverviewStatRow[]
 }
 
-// pair flat and percentage contribution rows for each overview stat: overview `atk` uses `atkFlat` and `atkPercent`
-// contributions, and single-form stats use the plain key
+// pair flat and percentage contribution rows for each overview stat: overview `atk` uses `atkFlat` and `atkPercent`,
+// and single-form stats the plain key
 interface Contrib {
   flat?: EvaluationStatContribution
   pct?: EvaluationStatContribution
 }
 
-// one stat, read in all three builds
+// one stat in all three builds
 interface TriContrib {
   cur: Contrib
   b1: Contrib
   b2: Contrib
 }
 
-// the three builds' contribution tables, which the rows read across
+// the three builds' contribution tables, read by every row
 interface TriRows {
   cur: EvaluationStatContribution[]
   b1: EvaluationStatContribution[]
@@ -152,8 +152,8 @@ function StatMark({ label, statKey }: { label: string; statKey: string }) {
   )
 }
 
-// the program editor dropdown compares the same three builds as the row; flat and percentage values for one stat
-// appear together as separate measurements, such as 430 flat atk and 71.5% atk
+// the dropdown compares the row's three builds, with flat and percentage values of a stat as separate measurements,
+// such as 430 flat atk and 71.5% atk
 function TipCell({
   contrib,
   pick,
@@ -181,7 +181,7 @@ function TipCell({
   )
 }
 
-// two rows of the same stat have a quality each, so the reading takes the one with rolls behind it
+// two rows of the same stat each have a quality, so use the row with rolls
 function qualityOf({ flat, pct }: Contrib): number | null {
   if (!flat && !pct) return null
   return (pct?.total ?? 0) >= (flat?.total ?? 0)
@@ -229,8 +229,8 @@ function StatTip({
   }
 
   const num = (value: number) => (value > 0 ? `+${formatTrunc(value)}` : '\u2013')
-  // er is additive: reconcile each combat total against the same base printed in the sheet so sonata, weapon,
-  // main-echo, and active bonuses are not counted as echo stat lines
+  // er is additive: reconcile each combat total against the sheet's base, so sonata, weapon, main-echo and active
+  // bonuses are excluded from the echo stat lines
   const erOtherGain = (column: keyof TriContrib) => {
     const row = overview[column]
     if (!row) return 0
@@ -366,7 +366,7 @@ function ScopeDrawer({ addends, open, parentLabel, onPick }: {
   )
 }
 
-// the count the caret shows, worded like the damage row's hit count
+// the count on the caret, worded like the damage row's hit count
 function ScopeCount({ addends }: { addends: ScopedAddend[] }) {
   return (
     <i className="pgd-hits pst-scopes">
@@ -456,7 +456,7 @@ function StatRow({
 }) {
   const displayBonus = row.total - displayBase
   const flat = near(row.total, displayBase)
-  // any displayed build can supply echo details, even when the current build has none for this stat
+  // echo details come from any displayed build, including when the current build has none for this stat
   const hasEcho = [contrib.cur, contrib.b1, contrib.b2]
     .some(({ flat, pct }) => Boolean(flat?.total || pct?.total))
   const same100 = b100 ? near(b100.total, row.total) : true
@@ -863,8 +863,8 @@ function StatWorksheet({
   )
 }
 
-// render modifiers without a standard sheet row using the same disclosure layout; the two comparison cells stay empty
-// because evaluation provides no defence ignore values for them
+// render modifiers without a standard sheet row in the same disclosure layout, with empty comparison cells, because
+// evaluation has no defence ignore values for them
 function ResidueStatRow({
   row,
   evaluationReady,

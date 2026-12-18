@@ -1,54 +1,50 @@
 /*
   Author: Runor Ewhro
-  description: the only engine surface the leaderboard service may import.
+  description: the engine exports for the leaderboard service (@lb/scoring) and the node tools (tools/lib/engine.mjs):
+               opening a ruleset, scoring builds in its scenarios, and comparing them in a rollout.
 */
 
-export { indexTeammateBuilds, teamSlotKey } from './teammateBuilds'
-export type { ResolvedTeammate, TeammateBuildsFile, TeammateEcho, TeammateLayout, TeammateOutfit } from './teammateBuilds'
+// a published ruleset and the session that scores on it
+export { LEADERBOARD_ENGINE_VER, ROTATION_GEN_VER } from './version'
+export { canonicalJson } from '@/domain/leaderboard/canonical'
+export { anchorsPath, openRuleset, readRulesetUnits, RulesetError, scenarioFiles, scenariosWithoutAnchors, sessionFiles } from './ruleset'
+export type { OpenedRuleset, RulesetFiles } from './ruleset'
+export { openScoringSession, ScoringDataConflict } from './scoringSession'
+export type { ScoringSession } from './scoringSession'
 
-// card + scenario definition -> scenario input -> CombatScenario
+// the inputs a ruleset is assembled from
 export { scenarioDefs } from './scenarioDefs'
-export type { ScenarioDefsInput, ScenariosFile } from './scenarioDefs'
-export { buildScenarioInput, canonicalResonatorId, convertCritRate, snapshotEchoes, snapshotIssues, teammateEchoes } from './scenarioInput'
-export type { CatalogEcho, ScenarioInputDeps } from './scenarioInput'
-export { scenarioInputDeps } from './scenarioInputDeps'
-export { createScenario, modeControlKey, scenarioMemberId, scenarioResonatorIds } from './scenario'
-export { scenarioBuildStats } from './buildStats'
-export { CARD_SCENARIO_ID, cardBuildStats, cardScenarioInput } from './cardScenario'
-export { hasScoringData } from './coverage'
-export { executeScoringRotation, offlineAnchorExecutor, programMeasures, COMPILE_MIN_BUILDS } from './execute'
-export { sameMeasure } from '@/engine/evaluation/compiledMeasure'
-export type { ProgramMeasure, ProgramMeasurement } from '@/engine/evaluation/report'
-export { anchorErRequirement, anchorStateFor, anchorStateKey, verifiedAnchorFor } from './offlineAnchors'
-export type { ErRepair, ErRepairLine, ErRepairMain } from '@/engine/evaluation/erRepair'
-export { ER_REPAIR_RULE } from '@/engine/evaluation/erRepair'
-export { scenarioKey, scenarioReads, SHARED_UNITS } from './scoreReads'
-export { programShelf, withStoredRotations } from './rotationStore'
-export type { ProgramShelf, RotationStore } from './rotationStore'
-
-// team action plans (data/actions.json) and the identity their seats use
+export type { ScenariosFile } from './scenarioDefs'
+export { indexTeammateBuilds, teamSlotKey, teammateEchoes } from './teammateBuilds'
+export type { ResolvedTeammate, TeammateBuildsFile } from './teammateBuilds'
 export { assertActionPlan } from '@/domain/rotationActions/actionPlan'
 export { resonatorForms } from '@/domain/rotationActions/identities'
 export type { ActionPlan } from '@/domain/rotationActions/types'
+export { hasScoringData } from './coverage'
 
-// ruleset -> scoring session -> one scenario's score -> the build's best
-export { LEADERBOARD_ENGINE_VER, ROTATION_GEN_VER } from './version'
-export { canonicalJson, sha256Hex } from '@/domain/leaderboard/canonical'
-export { anchorsPath, openRuleset, refsKey, rulesetVersionIssues, RulesetError, scenariosWithoutAnchors } from './rulesetReader'
-export type { OpenedRuleset, RulesetFiles } from './rulesetReader'
-export { bindRulesetGameData, openScoringSession, ScoringDataConflict } from './scoringSession'
-export type { ScoringSession } from './scoringSession'
-export { pendingRotationExecutor, scenarioProgramSha, scoreScenario, scoreScenarioGroup } from './scoreScenario'
-export type { GroupScoringOptions, ExecutionGroup, ExecutionRequest, ExecutionResult, ProgramDocument, ProgramMemo, RotationExecutor, RotationGenerator, ScenarioScore, ScenarioScoringContext } from './scoreScenario'
-export { scenariosForResonator, scoreBuild } from './scoreBuild'
-export type { BuildScores } from './scoreBuild'
-export { buildScore, overPerfect, PERFECT_SCORE, validAnchors } from './scoreFormula'
-export type { ScoreAnchors } from './scoreFormula'
-export { pickBest } from './pickBest'
-export type { RankableScore } from './pickBest'
-export { leaderboardWeaponRank, STANDARD_WEAPON_IDS } from './weaponRank'
-export { ALL_SEQUENCES, computeReferences, pendingReferenceSearch } from './references'
-export { createReferenceSearch } from './referenceSearch'
-export type { ReferenceRequest, ReferenceResult, ReferenceRun, ReferenceSearch } from './references'
-
+// card + scenario -> scenario input -> CombatScenario
+export { buildScenarioInput, convertCritRate } from './scenarioInput'
+export type { ScenarioInputDeps } from './scenarioInput'
+export { catalogDeps, scenarioInputDeps } from './scenarioInputDeps'
+export { createScenario } from './scenario'
+export { cardBuildStats, cardScenarioInput } from './cardScenario'
 export { countEchoSets } from '@/domain/gameData/echoSetCounts'
+
+// scoring: programs, the offline-anchor executor and the score
+export { scenarioProgramSha, scoreScenario, scoreScenarioGroup } from './scoreScenario'
+export type { ProgramMemo } from './programSource'
+export { programShelf } from './rotationStore'
+export type { ProgramShelf, RotationStore } from './rotationStore'
+export { offlineAnchorExecutor } from './offlineExecutor'
+export { programMeasures } from './measure'
+export { anchorErRequirement, anchorStateFor, verifiedAnchorFor } from './offlineAnchors'
+export { ER_REPAIR_RULE } from '@/engine/evaluation/erRepair'
+export type { ErRepair } from '@/engine/evaluation/erRepair'
+export { buildScore, overPerfect, validAnchors } from './scoreFormula'
+export type { ScoreAnchors } from './scoreFormula'
+export type { ExecutionGroup, ExecutionRequest, ExecutionResult, GroupScoringOptions, RotationExecutor, RotationGenerator, ScenarioScore,
+  ScenarioScoringContext, ScoreDetail } from './types'
+export { scenariosForResonator, scoreBuild } from './scoreBuild'
+
+// the units a score read, for a rollout's comparison
+export { isSharedUnit, readsHold, scenarioReads, SHARED_UNITS } from './scoreReads'

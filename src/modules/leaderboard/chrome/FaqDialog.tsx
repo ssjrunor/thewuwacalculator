@@ -1,27 +1,27 @@
 /*
   Author: Runor Ewhro
-  description: the leaderboard questions dialogue, opened from beside the submit bar or with the ? key. on the first
-               visit it opens by itself and stays open until every answer is read.
+  description: the leaderboard questions dialogue. on the first visit it opens automatically and stays open until
+               every answer is read.
 */
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ChevronDown, CircleHelp, X } from 'lucide-react'
 import { isLbFaqRead, markLbFaqRead } from '@/application/persistence/lbFaq'
-import { FAQ, askedHere, faqLines, faqOrder } from '../model/faq'
-import { viewOf } from '../model/view'
-import { askHeld, closeAsk, holdAsk, leaveAsk, openAsk, releaseAsk, useLbChrome } from './chrome'
+import { FAQ, askedHere, faqLines, faqOrder } from './faq'
+import { viewOf } from '../core/routes'
+import { faqIsRequired, closeFaq, requireFaq, leaveFaq, openFaq, completeFaq, useSubmit } from '../viewer/submit'
 
-// answers read this visit (dimmed in the list; a held read is done when it contains all of them)
+// answers read this visit (dimmed in the list); a first visit is complete when all are read
 const read = new Set<number>()
-// the bar's stretch back, before the dialogue leaves the page
+// the closing animation's duration, after which the dialog unmounts
 const SHRINK_MS = 600
-// the stretch, before dev's first line
+// the opening animation's duration, before the first line of dialogue
 const STRETCH_MS = 380
-// typing pace: quick when asked for, reading pace when held
+// typing pace: fast on request, reading pace on the first visit
 const TYPE_MS = 8
 const HELD_TYPE_MS = 22
-// a held answer's full text unlocks after this much visible time per character
+// visible time per character before the full text of a first-visit answer can be shown
 const FULL_MS = 12
 const FULL_MIN_MS = 4000
 
@@ -35,7 +35,6 @@ const calm = () => document.documentElement.classList.contains('reduce-animation
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 
-// the resonance ripple: a source and two arcs that pulse while dev is talking
 function Ripple() {
   return (
     <svg className="lfq-rip" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -48,8 +47,8 @@ function Ripple() {
 
 interface Line { text: string; beat: number }
 
-// visible time spent with `on` since `key` changed: it pauses while `on` is off and resumes where it stopped. frame
-// deltas are clamped, so a hidden tab does not count
+// visible time with `on` set since `key` changed, paused while `on` is off; frame deltas are clamped, so a hidden tab
+// adds nothing
 function useVisibleTime(key: number, on: boolean) {
   const [time, setTime] = useState({ key: -1, ms: 0 })
   useEffect(() => {
@@ -68,8 +67,8 @@ function useVisibleTime(key: number, on: boolean) {
   return time.key === key ? time.ms : 0
 }
 
-// types a line in at `pace` ms a character, counting visible time only. the untyped rest is laid out but clear,
-// so the box knows its height first
+// types a line at `pace` ms a character in visible time. the rest is laid out transparently, so the box has its final
+// height from the start
 function useTyped(line: Line, pace: number) {
   const [typed, setTyped] = useState({ beat: -1, n: 0 })
   useEffect(() => {
@@ -92,11 +91,11 @@ function useTyped(line: Line, pace: number) {
 }
 
 export function FaqDialog() {
-  const ask = useLbChrome((s) => s.ask)
-  const held = useLbChrome((s) => s.held)
-  const submitting = useLbChrome((s) => s.open)
+  const ask = useSubmit((s) => s.faqOpen)
+  const held = useSubmit((s) => s.faqRequired)
+  const submitting = useSubmit((s) => s.open)
   const page = viewOf(useLocation().pathname).page
-  // mounted, and stretched open (one frame apart, so the stretch plays)
+  // mounted, then open one frame later, so the opening transition runs
   const [live, setLive] = useState(false)
   const [on, setOn] = useState(false)
   const [q, setQ] = useState(-1)
@@ -111,25 +110,24 @@ export function FaqDialog() {
   const button = useRef<HTMLButtonElement>(null)
   const [typed, finish] = useTyped(line, held ? HELD_TYPE_MS : calm() ? 0 : TYPE_MS)
   const talking = typed < line.text.length
-  // with motion off the line shows whole, but a held line still takes its time to be said
   const shown = calm() ? line.text.length : typed
-  // the full-text clock runs only while dev is talking, and waits whenever a line waits for the reader
+  // the full-text clock runs only while a line is being typed, and pauses while one waits for the reader
   const spent = useVisibleTime(picked, held && q >= 0 && talking)
 
   const seq = faqOrder(page)
   const here = askedHere(page)
   const lines = q >= 0 ? faqLines(FAQ[q].a) : []
   const speak = (text: string) => setLine((l) => ({ text, beat: l.beat + 1 }))
-  // the picked answer counts as read once its last line is said, or its full text opened
+  // the selected answer counts as read after its last line, or when its full text is opened
   const readNow = q >= 0 && (log || (n === lines.length - 1 && !talking))
   const fullLeft = held && q >= 0 && !read.has(q) ? Math.ceil((Math.max(FULL_MIN_MS, FAQ[q].a.length * FULL_MS) - spent) / 1000) : 0
   const listed = q < 0
   const choices = seq.length + (held ? 0 : 1)
 
-  // first visit: the dialogue opens by itself and holds. leaving the leaderboard ends it
+  // first visit: the dialogue opens automatically, and leaving the leaderboard ends it
   useEffect(() => {
-    if (!isLbFaqRead()) holdAsk()
-    return () => leaveAsk()
+    if (!isLbFaqRead()) requireFaq()
+    return () => leaveFaq()
   }, [])
 
   useEffect(() => {
@@ -141,17 +139,17 @@ export function FaqDialog() {
       }, calm() ? 0 : SHRINK_MS)
       return () => { cancelAnimationFrame(frame); window.clearTimeout(timer) }
     }
-    // mounted at the bar's size first, then stretched on the next frame
+    // mount at the closed size, then open on the next frame
     let frame = requestAnimationFrame(() => {
       setLive(true); setQ(-1); setN(0); setLog(false); setKb(-1); setLine((l) => ({ text: '', beat: l.beat + 1 }))
       frame = requestAnimationFrame(() => { setOn(true); dialog.current?.focus({ preventScroll: true }) })
     })
-    const timer = window.setTimeout(() => setLine((l) => ({ text: askHeld() ? HELD_OPEN : OPEN, beat: l.beat + 1 })), calm() ? 0 : STRETCH_MS)
+    const timer = window.setTimeout(() => setLine((l) => ({ text: faqIsRequired() ? HELD_OPEN : OPEN, beat: l.beat + 1 })), calm() ? 0 : STRETCH_MS)
     return () => { cancelAnimationFrame(frame); window.clearTimeout(timer) }
   }, [ask])
 
-  // the box grows to the line being said (the line is laid out in full before it is typed); css turns its bottom
-  // edge into the box's height for the list and for an answer
+  // measure the box for the current line, which is laid out in full before it is typed; css uses its bottom edge as the
+  // box's height
   useLayoutEffect(() => {
     const el = lineRef.current
     if (el) setHeight(Math.ceil(el.offsetTop + el.offsetHeight))
@@ -167,7 +165,7 @@ export function FaqDialog() {
     if (!held) { speak(AGAIN); return }
     const left = FAQ.filter((_, i) => !read.has(i)).length
     if (left > 0) { speak(toGo(left)); return }
-    markLbFaqRead(); releaseAsk(); speak(FREE)
+    markLbFaqRead(); completeFaq(); speak(FREE)
   }
   const next = () => {
     if (q < 0 || log) return
@@ -179,21 +177,21 @@ export function FaqDialog() {
     if (!log && q >= 0) read.add(q)
     setLog(!log)
   }
-  // held, an answer cannot be left before it is read, and the dialogue cannot be closed
+  // on the first visit, an answer must be read before leaving it, and the dialogue stays open
   const canLeave = !held || readNow || (q >= 0 && read.has(q))
   const back = () => {
     if (log) setLog(false)
     else if (q >= 0) { if (canLeave) toList() }
-    else closeAsk()
+    else closeFaq()
   }
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (!ask || !live) {
-        if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !typing(event.target)) { event.preventDefault(); openAsk() }
+        if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !typing(event.target)) { event.preventDefault(); openFaq() }
         return
       }
-      // held, the page's own shortcuts wait, and focus stays in the dialogue
+      // on the first visit, pause the page's shortcuts and trap focus in the dialogue
       if (held) {
         event.stopPropagation()
         if (event.key === 'Tab' && dialog.current) {
@@ -207,15 +205,15 @@ export function FaqDialog() {
         }
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return
-      if (event.key === '?' && !typing(event.target)) { event.preventDefault(); closeAsk(); return }
+      if (event.key === '?' && !typing(event.target)) { event.preventDefault(); closeFaq(); return }
       if (event.key === 'Escape') { event.preventDefault(); back(); return }
       if (q < 0 && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
         event.preventDefault()
         setKb(kb < 0 ? (event.key === 'ArrowDown' ? 0 : choices - 1) : (kb + (event.key === 'ArrowDown' ? 1 : -1) + choices) % choices)
         return
       }
-      if (q < 0 && event.key === 'Enter' && kb >= 0) { event.preventDefault(); if (kb === seq.length) closeAsk(); else pick(seq[kb]); return }
-      // space and enter advance dev's lines, unless they press one of the box's own buttons
+      if (q < 0 && event.key === 'Enter' && kb >= 0) { event.preventDefault(); if (kb === seq.length) closeFaq(); else pick(seq[kb]); return }
+      // space and enter advance the lines, unless focus is on one of the box's buttons
       if (q >= 0 && !log && (event.key === ' ' || event.key === 'Enter') && !(event.target instanceof HTMLElement && event.target.closest('.lfq-t'))) {
         event.preventDefault(); next()
       }
@@ -228,14 +226,14 @@ export function FaqDialog() {
     <>
       {submitting ? null : (
         <button ref={button} type="button" className={`lfq-btn${ask ? ' gone' : ''}`} aria-label="Questions" title="Questions (?)"
-          aria-expanded={ask} onClick={openAsk}>
+          aria-expanded={ask} onClick={openFaq}>
           <CircleHelp aria-hidden="true" /><kbd>?</kbd>
         </button>
       )}
       {live ? (
         <div ref={dialog} className={`lfq${on ? ' on' : ''}${listed ? ' menu' : ''}${log ? ' log' : ''}${held ? ' held' : ''}`}
           role="dialog" aria-modal={held || undefined} aria-label="Questions" tabIndex={-1} style={{ '--b': `${height}px` } as CSSProperties}>
-          <div className="lfq-haze" onClick={held ? undefined : closeAsk} />
+          <div className="lfq-haze" onClick={held ? undefined : closeFaq} />
           <div className="lfq-opts" aria-hidden={!listed}>
             {seq.map((i, k) => (
               <button key={i} type="button" tabIndex={listed ? 0 : -1} style={{ '--i': seq.length - k } as CSSProperties}
@@ -246,7 +244,7 @@ export function FaqDialog() {
             ))}
             {held ? null : (
               <button type="button" tabIndex={listed ? 0 : -1} style={{ '--i': 0 } as CSSProperties} className={`lfq-opt bye${kb === seq.length ? ' kb' : ''}`}
-                onMouseEnter={() => setKb(seq.length)} onClick={closeAsk}><span>never mind</span></button>
+                onMouseEnter={() => setKb(seq.length)} onClick={closeFaq}><span>never mind</span></button>
             )}
           </div>
           {q >= 0 ? <p className="lfq-picked">{FAQ[q].q}</p> : null}
@@ -261,7 +259,7 @@ export function FaqDialog() {
                   </button>
                 ) : null}
                 {!held ? (
-                  <button type="button" className="lfq-t lfq-x" aria-label="Close" onClick={closeAsk}><X aria-hidden="true" /><kbd>esc</kbd></button>
+                  <button type="button" className="lfq-t lfq-x" aria-label="Close" onClick={closeFaq}><X aria-hidden="true" /><kbd>esc</kbd></button>
                 ) : q >= 0 && canLeave ? (
                   <button type="button" className="lfq-t lfq-x" onClick={toList}>questions<kbd>esc</kbd></button>
                 ) : null}

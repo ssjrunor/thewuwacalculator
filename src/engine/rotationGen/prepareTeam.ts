@@ -13,7 +13,7 @@ import { buildupRateEffects, offTuneByAction } from './events/offTune'
 // prepare the trigger inputs of the supplied scenario
 export function prepareInterpreterState({ scenario, mode, weaponBundles, resonatorBundles,
   echoCatalog, gearLibrary, rulesets, damageEntries = [], resolveIdentity = (id: string) => id, maxFrames = 7200,
-  allowPartial = false, omissions = [] }: RuntimeValue): RuntimeValue {
+  allowPartial = false, omissions = [], equipmentVariants }: RuntimeValue): RuntimeValue {
   // member order is the authored replay order; scenario progression, controls, and equipment supply all trigger
   // inputs
   const members = scenario.team.members.map((source: RuntimeValue) => ({
@@ -29,14 +29,16 @@ export function prepareInterpreterState({ scenario, mode, weaponBundles, resonat
     initialControls: { ...Object.fromEntries((resonatorBundles?.[source.resonatorId]?.details.stateGraph?.nodes ?? [])
       .map((node: RuntimeValue) => [node.key, node.defaultValue])), ...structuredClone(source.local.controls) }, initialHpRatio: source.initialHpRatio ?? 1,
     ...bindResonatorReferences(prepareEquipment({ loadout: source.loadout, weaponBundle: weaponBundles[source.loadout.weapon.id],
-      echoCatalog, gearLibrary }), resolveIdentity),
+      echoCatalog, gearLibrary }, equipmentVariants?.resonatorId === String(source.resonatorId) ? equipmentVariants : undefined), resolveIdentity),
   }))
-  // clone enemy state because replay writes counters and shifting flags without changing the supplied scenario
+  // clone enemy state, because replay writes counters and shifting flags
   for (const member of members) { omissions.push(...member.omissions); member.omissions = omissions }
+  const tuneStrainStacks = scenario.target.status?.tuneStrain ?? 0
   return { mode, framesPerSecond: 60, maxFrames, members, allowPartial, omissions,
     unisonBoon: { stacks: scenario.environment.teamEffects?.unisonBoon ?? 0, max: unisonBoonMax(scenario.team.members) },
     initialEnemy: { ...structuredClone(scenario.environment.combatState),
-      tuneStrainInterferedStacks: scenario.target.status?.tuneStrain ?? 0,
+      tuneStrainInterfered: tuneStrainStacks > 0,
+      tuneStrainInterferedStacks: tuneStrainStacks,
       tuneRuptureShifting: scenario.target.status?.tuneRuptureShifting ?? false,
       tuneStrainShifting: scenario.target.status?.tuneStrainShifting ?? false },
     target: structuredClone(scenario.target) }

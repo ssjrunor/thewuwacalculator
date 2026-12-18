@@ -1,12 +1,13 @@
 /*
   Author: Runor Ewhro
-  description: coordinates versioned acknowledgement, visible-time gating,
-               focus containment, and reopening for the build score warning.
+  description: the build score warning: versioned acknowledgement with a visible-time requirement and focus
+               containment, shown after the beta notice on a beta build.
 */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { isScoreWarningSeen, markScoreWarningSeen } from '@/application/persistence/scoreWarning.ts'
+import { isBetaNoticeOpen, subscribeBetaNotice } from '@/application/persistence/betaNotice'
 
 const HOLD_MS = 10000
 const CLOSE_MS = 800
@@ -29,8 +30,10 @@ export function ScoreWarning({ active }: { active: boolean }) {
   const [seen, setSeen] = useState(isScoreWarningSeen)
   const [reopened, setReopened] = useState(false)
   const [closing, setClosing] = useState(false)
+  // on a beta build the warning opens after the daily notice has closed
+  const noticeOpen = useSyncExternalStore(subscribeBetaNotice, isBetaNoticeOpen)
 
-  const showing: Showing = reopened ? 'again' : active && !seen ? 'first' : null
+  const showing: Showing = reopened ? 'again' : active && !seen && !noticeOpen ? 'first' : null
 
   const dismiss = useCallback(() => {
     markScoreWarningSeen()
@@ -59,7 +62,7 @@ function WarningBand({ held, closing, onDismiss }: { held: boolean; closing: boo
   const [secondsLeft, setSecondsLeft] = useState(held ? HOLD_MS / 1000 : 0)
   const ready = secondsLeft === 0
 
-  // each frame delta is clamped, so a suspended hidden tab does not count toward the hold
+  // each frame delta is clamped, so a suspended hidden tab does not count toward the required time
   useEffect(() => {
     if (!held) return
     let spent = 0
@@ -86,7 +89,7 @@ function WarningBand({ held, closing, onDismiss }: { held: boolean; closing: boo
     if (ready) capRef.current?.focus({ preventScroll: true })
   }, [ready])
 
-  // only explicit acknowledgement may dismiss the warning; focus remains contained
+  // only an explicit acknowledgement dismisses the warning, and focus is trapped inside it
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {

@@ -1,21 +1,19 @@
 /*
   Author: Runor Ewhro
-  description: a card uploaded as an image, through the real routes, ingest and
-               board: its build is scored and open only to its owner and staff,
-               and is public and ranked once the card's kuro link is sent or staff
-               confirm it.
+  description: checks a card uploaded as an image: its build is scored and visible only to its owner and staff until
+               the card's kuro link is sent or staff verify it.
 */
 
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import type { CardReadResult } from '@lb/contract/read'
 import type { BuildSnapshot } from '@lb/contract/snapshot'
-import type { CardReader } from '../src/api/read/dispatch.ts'
-import { ingestCard } from '../src/api/read/ingest.ts'
-import { boardsVersion } from '../src/api/board/queries.ts'
-import { nodeSql } from '../src/board/sql.ts'
+import type { CardReader } from '../src/clients/reader.ts'
+import { ingestCard } from '../src/features/read/ingest.ts'
+import { boardsVersion } from '../src/features/boards/versions.ts'
+import { nodeSql } from '../src/shared/sql.ts'
 import { RegistryStore } from '../src/cards/registry.ts'
-import { A, B, boardIds, call, claimSession, env, pngOf, SCENARIO, scoreQueued, seedPlayer, setUpAccountHarness, settle } from './accountHarness'
+import { A, accountOf, B, boardIds, call, claimSession, env, pngOf, SCENARIO, scoreQueued, seedPlayer, setUpAccountHarness, settle, signIn } from './accountHarness.ts'
 
 setUpAccountHarness()
 
@@ -41,7 +39,7 @@ const snapshotOf = (name: string, echoes: string[], skill = 10): BuildSnapshot =
 const readerOf = (snapshot: BuildSnapshot): CardReader => async () => ({ outcome: 'ok', parserVer: 'p1', uid: snapshot.uid,
   resonatorId: snapshot.resonator.id, snapshot, confidence: {} }) as unknown as CardReadResult
 
-// the reader's part: every queued card reads as this build
+// act as the reader: every queued card reads as this build
 async function readQueued(snapshot: BuildSnapshot) {
   const outcomes = []
   for (const { cardId } of env.READ_QUEUE.take()) {
@@ -67,7 +65,7 @@ async function uploadedBuild(snapshot = snapshotOf('Uploaded', ['6000000', '6000
 }
 
 describe('uploaded cards', () => {
-  it('opens an uploaded build only to its owner and staff', async () => {
+  it('shows an uploaded build only to its owner and staff', async () => {
     onKuro = false
     const { buildId, status } = await uploadedBuild()
     expect(status).toMatchObject({ status: 'scored', active: true, verified: false })
@@ -87,7 +85,7 @@ describe('uploaded cards', () => {
       expect(detail.body).toMatchObject({ verified: false, best: { score: 80, rank: null } })
       expect(detail.headers.get('cache-control')).not.toContain('public')
     }
-    // the image names no one, and the build is in no public count
+    // the image does not name the player, and the build is in no public count
     expect((await call('GET', `/players/${A}`)).body.name).toBeNull()
     expect((await call('GET', '/profiles')).body.total).toBe(0)
     expect(env.LB.sqlite.prepare('SELECT builds FROM players WHERE uid = ?').get(A)).toEqual({ builds: 0 })
@@ -111,11 +109,54 @@ describe('uploaded cards', () => {
     expect(await boardIds()).toEqual([buildId])
     expect(await profileBuilds()).toMatchObject([{ buildId, rank: 1, verified: true, drawnAt: DRAWN }])
     expect((await call('GET', '/activity')).body.rows).toMatchObject([{ buildId }])
-    // the player takes the name on the kuro card, though the image was uploaded after it was drawn
+    // the name on the kuro card replaces the uploaded image's, which was submitted after kuro drew the card
     expect((await call('GET', `/players/${A}`)).body.name).toBe('From Kuro')
   })
 
-  it('leaves a verified build and its player as they are', async () => {
+  it('changes the uploads version when a listed upload finishes scoring', async () => {
+    onKuro = true
+    await sendLink()
+    await readQueued(snapshotOf('From Kuro', ['6000000', '6000001']))
+    await settle()
+    const uploads = async () => ({ version: (await call('GET', '/pulse')).body.activity as string,
+      rows: (await call('GET', '/activity')).body.rows as Array<{ scoring: boolean }> })
+    const before = await uploads()
+    expect(before.rows).toMatchObject([{ scoring: true }])
+    await scoreQueued(70)
+    await settle()
+    const after = await uploads()
+    expect(after.rows).toMatchObject([{ scoring: false }])
+    expect(after.version).not.toBe(before.version)
+  })
+
+  it('changes the uploads version when staff rescore a listed upload, without restoring a pruned row', async () => {
+    onKuro = true
+    await sendLink()
+    await readQueued(snapshotOf('From Kuro', ['6000000', '6000001']))
+    await scoreQueued(70)
+    await settle()
+    const [buildId] = await boardIds()
+    const version = async () => (await call('GET', '/pulse')).body.activity as string
+    const scoring = async () => ((await call('GET', '/activity')).body.rows as Array<{ scoring: boolean }>)[0]?.scoring
+    const scored = await version()
+    expect((await call('POST', `/admin/builds/${buildId}/rescore`, { admin: true })).status).toBeLessThan(300)
+    await settle()
+    expect(await scoring()).toBe(true)
+    const rescoring = await version()
+    expect(rescoring).not.toBe(scored)
+    await scoreQueued(75)
+    await settle()
+    expect(await scoring()).toBe(false)
+    expect(await version()).not.toBe(rescoring)
+    // the feed's row was pruned, and a later rescore does not restore it
+    env.LB.sqlite.prepare('DELETE FROM recent_uploads WHERE build_id = ?').run(buildId)
+    expect((await call('POST', `/admin/builds/${buildId}/rescore`, { admin: true })).status).toBeLessThan(300)
+    await scoreQueued(75)
+    await settle()
+    expect(env.LB.sqlite.prepare('SELECT COUNT(*) AS n FROM recent_uploads WHERE build_id = ?').get(buildId)).toEqual({ n: 0 })
+  })
+
+  it('leaves a verified build and its player unchanged', async () => {
     onKuro = true
     await sendLink()
     await readQueued(snapshotOf('From Kuro', ['6000000', '6000001']))
@@ -145,7 +186,28 @@ describe('uploaded cards', () => {
     expect((await call('GET', `/admin/cards/${sent.body.cardId}`, { admin: true })).body).toMatchObject({ source: 'upload', imageKept: true })
   })
 
-  it('refuses images that are not a whole card', async () => {
+  it.each([['kuro card', true], ['upload', false]])('stores the image again when a %s without one is sent again', async (_, fromKuro) => {
+    onKuro = fromKuro
+    const send = () => fromKuro ? sendLink() : upload(pngOf(1920, 1080))
+    const put = vi.spyOn(env.CARDS, 'put').mockRejectedValueOnce(new Error('storage is down'))
+    expect((await send()).status).toBe(500)
+    put.mockRestore()
+    expect(env.READ_QUEUE.sent).toEqual([])
+    expect(await send()).toMatchObject({ status: 202, body: { status: 'pending', duplicate: false } })
+    expect(await readQueued(snapshotOf('Sent again', ['6000000']))).toMatchObject([{ kind: 'placed' }])
+  })
+
+  it('refuses a pending card without an image, until it is sent again', async () => {
+    onKuro = true
+    const { body: { cardId } } = await sendLink()
+    for (const { key } of (await env.CARDS.list({ prefix: 'cards/' })).objects) await env.CARDS.delete(key)
+    expect(await readQueued(snapshotOf('Gone', ['6000000']))).toEqual([{ kind: 'skipped', reason: 'image_missing' }])
+    expect((await call('GET', `/cards/${cardId}`)).body).toMatchObject({ status: 'rejected', rejectReason: 'read_failed' })
+    expect(await sendLink()).toMatchObject({ status: 202, body: { cardId, status: 'pending', duplicate: false } })
+    expect(await readQueued(snapshotOf('Back', ['6000000']))).toMatchObject([{ kind: 'placed' }])
+  })
+
+  it('rejects images that are not a whole card', async () => {
     for (const image of [new Uint8Array([1, 2, 3]), pngOf(1080, 1920), pngOf(960, 540), pngOf(7680, 4320)]) {
       expect(await upload(image)).toMatchObject({ status: 422, body: { error: { code: 'bad_image' } } })
     }
@@ -153,12 +215,40 @@ describe('uploaded cards', () => {
     expect((await call('POST', '/cards/image', { raw: pngOf(1920, 1080) })).body.error.code).toBe('turnstile_failed')
     expect(env.READ_QUEUE.sent).toEqual([])
   })
+
+  it('rejects card images while uploads are closed, and accepts links', async () => {
+    env.CARD_UPLOADS_OPEN = '0'
+    try {
+      expect(await upload(pngOf(1920, 1080))).toMatchObject({ status: 403, body: { error: { code: 'forbidden' } } })
+      expect(env.READ_QUEUE.sent).toEqual([])
+      onKuro = true
+      expect((await sendLink()).status).toBe(202)
+    } finally {
+      env.CARD_UPLOADS_OPEN = '1'
+      onKuro = false
+    }
+  })
+
+  it('accepts submissions without the bot check from staff who moderate cards', async () => {
+    const holding = async (person: string, uid: string, role: string) => {
+      const cookie = (await signIn(person, await claimSession(uid))).cookie!
+      await call('POST', `/admin/accounts/${await accountOf(cookie)}/roles`, { admin: true, body: { role, granted: true } })
+      return cookie
+    }
+    const angel = await holding('bea', B, 'angel')
+    expect((await call('POST', '/cards', { cookie: angel, body: { input: NAME } })).body.error.code).toBe('turnstile_failed')
+    const exec = await holding('ada', A, 'exec')
+    expect((await call('POST', '/cards/image', { cookie: exec, raw: pngOf(1920, 1080) })).status).toBe(202)
+    onKuro = true
+    expect((await call('POST', '/cards/batch', { cookie: exec, body: { inputs: [NAME] } })).body.results[0]).toMatchObject({ ok: true })
+    onKuro = false
+  })
 })
 
 describe('staff verification', () => {
-  it('ranks an uploaded build, and takes that back', async () => {
+  it('ranks an uploaded build on verification, and unranks it when undone', async () => {
     const { buildId } = await uploadedBuild()
-    // a name staff fill in shows once the build is verified
+    // a name set by staff shows once the build is verified
     expect((await call('POST', `/admin/builds/${buildId}/details`, { admin: true, body: { name: 'Filled in' } })).status).toBe(200)
     expect((await call('GET', `/players/${A}`)).body.name).toBeNull()
     const verify = (verified: boolean) => call('POST', `/admin/builds/${buildId}/verified`, { admin: true, body: { verified } })
@@ -177,7 +267,7 @@ describe('staff verification', () => {
 
   it('enters the activity feed when it is verified', async () => {
     const { buildId } = await uploadedBuild()
-    // posted after the upload and before the verification
+    // a time after the upload and before the verification
     await new Promise((done) => setTimeout(done, 5))
     const other = await seedPlayer(B, 'Beta', 90, { at: Date.now() })
     await new Promise((done) => setTimeout(done, 5))
@@ -188,7 +278,7 @@ describe('staff verification', () => {
     expect(await feed()).toEqual([buildId, other])
   })
 
-  it('heads the boards index once it is verified above the first', async () => {
+  it('leads the boards index once verified above the first', async () => {
     onKuro = false
     const first = await seedPlayer(B, 'Beta', 0.001)
     const { buildId } = await uploadedBuild()
@@ -206,12 +296,12 @@ describe('staff verification', () => {
       .run(resonator, at)
     write('1205', 2000)
     const before = await boardsVersion(env.LB)
-    // a summary stamped before the newest one arrives after it
+    // a summary with an older stamp arrives after the newest one
     write('1206', 1000)
     expect(await boardsVersion(env.LB)).not.toBe(before)
   })
 
-  it('shows the rank an unverified build would take', async () => {
+  it('returns an unverified build\'s rank as if verified', async () => {
     onKuro = false
     await seedPlayer(B, 'Beta', 90)
     const { buildId } = await uploadedBuild()
@@ -244,7 +334,7 @@ describe('staff verification', () => {
     expect(await waiting()).toEqual({ total: 0, builds: [] })
     await act('verified', { verified: false })
     expect((await waiting()).total).toBe(1)
-    // a kuro card of the same build ends the wait
+    // a kuro card of the same build verifies it
     onKuro = true
     await sendLink()
     await readQueued(snapshotOf('From Kuro', ['6000000', '6000001', '6000002']))
@@ -290,18 +380,34 @@ describe('a deleted build', () => {
     expect((await call('GET', `/cards/${cardId}`)).body).toMatchObject({ status: 'scored', buildId: ids[0] })
   })
 
-  it('stays deleted for anyone else, a repeated read and a staff re-read', async () => {
+  it('returns as a new build when anyone else submits its card again', async () => {
+    const { cardId, buildId } = await deletedBuild(await claimSession(A))
+    expect(await link(await claimSession(B))).toMatchObject({ status: 202, body: { cardId, status: 'pending', duplicate: false } })
+    await readQueued(build)
+    await scoreQueued(60)
+    const ids = await boardIds()
+    expect(ids).toHaveLength(1)
+    expect(ids).not.toContain(buildId)
+  })
+
+  it('returns as a new build on a staff re-read', async () => {
+    const { cardId, buildId } = await deletedBuild(await claimSession(A))
+    expect((await call('POST', `/admin/cards/${cardId}/reread`, { admin: true, body: {} })).status).toBe(202)
+    await readQueued(build)
+    await scoreQueued(60)
+    const ids = await boardIds()
+    expect(ids).toHaveLength(1)
+    expect(ids).not.toContain(buildId)
+  })
+
+  it('skips a repeated read message', async () => {
     const { cardId } = await deletedBuild(await claimSession(A))
-    for (const cookie of [undefined, await claimSession(B)]) {
-      expect((await link(cookie)).body).toMatchObject({ cardId, status: 'rejected', rejectReason: 'deleted', duplicate: true })
-    }
-    expect((await call('POST', `/admin/cards/${cardId}/reread`, { admin: true, body: {} })).status).toBe(400)
     await env.READ_QUEUE.send({ cardId })
     expect(await readQueued(build)).toEqual([{ kind: 'skipped', reason: 'deleted' }])
     expect(await boardIds()).toEqual([])
   })
 
-  it('does not stop its fresh card from claiming the uid', async () => {
+  it('allows its fresh card to claim the uid', async () => {
     const { cardId } = await deletedBuild(await claimSession(A))
     vi.spyOn(Date, 'now').mockReturnValue(DRAWN + 60_000)
     const login = await call('POST', '/auth/card', { body: { input: NAME, turnstileToken: 'ok' }, services: { reader: readerOf(build) } })
@@ -310,7 +416,7 @@ describe('a deleted build', () => {
     expect((await call('GET', `/cards/${cardId}`)).body.rejectReason).toBeUndefined()
   })
 
-  it('stays deleted for its owner once staff block its card', async () => {
+  it('stays deleted for its owner after staff block its card', async () => {
     const cookie = await claimSession(A)
     const { cardId, buildId } = await deletedBuild(cookie)
     env.LB.sqlite.prepare(`INSERT INTO reports (id, build_id, subject_uid, reason, status, created_at) VALUES ('r1', ?, ?, 'other', 'open', 1)`).run(buildId, A)
@@ -320,7 +426,7 @@ describe('a deleted build', () => {
 })
 
 describe('the card store', () => {
-  it('refuses a shard older than the oldest migratable schema', () => {
+  it('rejects a shard older than the oldest migratable schema', () => {
     const db = new DatabaseSync(':memory:')
     new RegistryStore(nodeSql(db), 3)
     db.exec(`UPDATE meta SET v = 3 WHERE k = 'schema'`)

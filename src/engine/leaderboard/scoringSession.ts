@@ -1,13 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: binds a process to one game-data snapshot and creates scenario scoring contexts.
+  description: binds a process to one game-data snapshot, and opens a scoring session on a ruleset with its
+               interpreter, echo catalog, enemy and scoring contexts.
 */
 
 import { initGameData, setGameDataReader } from '@/data/gameData'
 import { createInterpreterEnvironment, type InterpreterEnvironment } from '@/engine/rotationGen'
-import type { OpenedRuleset } from './rulesetReader'
-import { refsKey } from './rulesetReader'
-import type { RotationExecutor, ScenarioScoringContext } from './scoreScenario'
+import type { OpenedRuleset } from './ruleset'
+import type { RotationExecutor, ScenarioScoringContext } from './types'
+import type { ScenarioInputDeps } from './scenarioInput'
 import { scenarioInputDeps } from './scenarioInputDeps'
 
 export class ScoringDataConflict extends Error {
@@ -20,16 +21,16 @@ export class ScoringDataConflict extends Error {
 let boundFingerprint: string | null = null
 let bindings: Promise<void> | null = null
 
-// point the app's game data at the ruleset's snapshot (once per process)
+// load the app's game data from the ruleset's snapshot (once per process)
 export async function bindRulesetGameData(ruleset: OpenedRuleset): Promise<void> {
   if (boundFingerprint && boundFingerprint !== ruleset.gameDataFingerprint) {
     throw new ScoringDataConflict(boundFingerprint, ruleset.gameDataFingerprint)
   }
-  // record the fingerprint before asynchronous initialization so simultaneous callers cannot bind different snapshots
+  // record the fingerprint before asynchronous initialization, so simultaneous callers cannot bind different snapshots
   if (!bindings) {
     boundFingerprint = ruleset.gameDataFingerprint
     setGameDataReader(ruleset.gameDataReader)
-    // a failed initialization clears the binding and reader, allowing the same process to retry loading cleanly
+    // a failed initialization clears the binding and reader, which allows the same process to retry loading
     bindings = initGameData({ mode: ruleset.manifest.dataMode }).catch((error) => {
       boundFingerprint = null
       bindings = null
@@ -43,11 +44,11 @@ export async function bindRulesetGameData(ruleset: OpenedRuleset): Promise<void>
 export interface ScoringSession {
   ruleset: OpenedRuleset
   interpreter: InterpreterEnvironment
+  // the echo catalog and enemy that scenario inputs are built with (scenarioInputDeps.ts)
+  deps: ScenarioInputDeps
   context(execute: RotationExecutor): ScenarioScoringContext
 }
 
-// initialize the interpreter from this ruleset's data readers and expose the matching plans, teammates, and reference
-// lookup
 export async function openScoringSession(ruleset: OpenedRuleset, options: {
   // false when the process's game data was loaded elsewhere (tests)
   bindGameData?: boolean
@@ -62,14 +63,7 @@ export async function openScoringSession(ruleset: OpenedRuleset, options: {
   return {
     ruleset,
     interpreter,
-    context: (execute) => ({
-      interpreter,
-      plans: {},
-      loadPlan: ruleset.plan,
-      teammates: ruleset.teammates,
-      deps,
-      refsFor: (scenarioId, sequence) => ruleset.refs?.get(refsKey(scenarioId, sequence)) ?? null,
-      execute,
-    }),
+    deps,
+    context: (execute) => ({ interpreter, plan: ruleset.plan, teammates: ruleset.teammates, deps, execute }),
   }
 }

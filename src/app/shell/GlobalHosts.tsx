@@ -12,22 +12,22 @@ import { BetaNoticeModal } from '@/app/shell/BetaNoticeModal'
 import { useCkBnnr } from '@/app/hooks/useCookieBanner.ts'
 import { useEchoImportRequested, useGameImportRequested } from '@/modules/simulation/api/chromeRequests'
 import { useLocation } from 'react-router-dom'
-import { useLbChrome } from '@/modules/leaderboard/chrome/chrome'
+import { useSubmit } from '@/modules/leaderboard/api/submit'
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 
 const EchoImportHost = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).EchoImportHost }))
 const ImportStamp = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).ImportStamp }))
 const GameImportHost = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).Host }))
-const SubmitBar = lazy(async () => ({ default: (await import('@/modules/leaderboard/chrome/SubmitBar')).SubmitBar }))
+const SubmitBar = lazy(async () => ({ default: (await import('@/modules/leaderboard/api/submitBar')).SubmitBar }))
 const EnemyConsoleHost = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).EnemyConsoleHost }))
 
 export function GlobalHosts({ simulating }: { simulating: boolean }) {
   const cookieBanner = useCkBnnr()
   const echoImportRequested = useEchoImportRequested()
   const gameImportRequested = useGameImportRequested()
-  // the submit bar waits on the leaderboard; elsewhere it loads once a card is being submitted or followed
+  // loads with the leaderboard, or elsewhere once a card is being submitted or followed
   const onBoards = useLocation().pathname.startsWith(APP_ROUTES.leaderboard)
-  const submitting = useLbChrome((s) => s.open || s.sent.length > 0)
+  const submitting = useSubmit((s) => s.open || s.sent.length > 0)
   const [simulationVisited, setSimulationVisited] = useState(simulating)
   const [echoImportVisited, setEchoImportVisited] = useState(echoImportRequested)
   if (simulating && !simulationVisited) setSimulationVisited(true)

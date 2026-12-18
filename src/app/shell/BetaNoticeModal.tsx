@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: gates beta acknowledgement behind a timed countdown, records
-               daily confirmation, and delays unmount through modal exit.
+  description: the beta notice modal: requires a timed countdown before acknowledgement, and records it for the day.
 */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -11,8 +10,9 @@ import { ModalShell } from '@/shared/ui/AppModalShell'
 import { MODAL_EXIT_MS } from '@/shared/ui/useAppModal'
 import {
   acknowledgeBetaNotice,
+  closeBetaNotice,
   isBetaNoticeAcknowledgedToday,
-} from '@/infra/persistence/betaNotice'
+} from '@/application/persistence/betaNotice'
 
 const NOTICE_DELAY_MS = 10000
 const COUNTDOWN_TICK_MS = 100
@@ -67,6 +67,7 @@ export function BetaNoticeModal() {
     setClosing(true)
     closeTimerRef.current = window.setTimeout(() => {
       setDismissed(true)
+      closeBetaNotice()
       closeTimerRef.current = null
     }, MODAL_EXIT_MS)
   }, [canConfirm])
@@ -108,9 +109,9 @@ export function BetaNoticeModal() {
           <div id="beta-notice-description" className="amdl__prose bnm__intro">
             <p>bonjour, thanks for trying the leaderboard before at the WIP stage. Submit your builds, read the faqs, poke around the boards and profiles, and break whatever you can.</p>
             <p>
-              This is an early preview intended to help shape the new experience. Expect parts of
-              it to change while the beta is public
+              This is an early preview intended to help shape the new experience. Expect parts of it to change while the beta is public
             </p>
+            <p>IMPORTANT! for your sake and for mine, use this on a computer and not a mobile device. i cannot guarantee what you'll see on mobile if you do. (my best guess is that it looks ass)</p>
             <p>
               Found something broken or weird? Tell me on the{' '}
               <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer">Discord</a>, i can't read your mind.

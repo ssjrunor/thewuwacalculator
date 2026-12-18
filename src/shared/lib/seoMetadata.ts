@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
   description: the app's side of page identity. the route config and the generated board and docs entries
-               (npm run seo:sync) go through the same resolver the static page writer uses.
+               (tools/seo/buildSeoExtras.mjs) go through the same resolver the static page writer uses.
 */
 
 import seoConfig from '@/shared/lib/seoRoutes.json'

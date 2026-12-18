@@ -160,7 +160,7 @@ const TEXT_SLOT_META: Array<{ key: TextSlot; label: string; sample: string; weig
   { key: 'display', label: 'Display', sample: 'SSS', weight: 800, accentColor: true },
 ]
 
-// one editor writes any semantic text role selected by the caller
+// one editor for every text role, selected by the caller
 function TextStyleEditor({
   slots,
   accent,
@@ -293,8 +293,8 @@ function TuneTextarea({
   )
 }
 
-// holder identity is global, so local drafts reconcile when another writer, such as the echo parser, changes the
-// persisted identity
+// holder identity is global, so update local drafts when another writer, such as the echo parser, changes the stored
+// one
 function TuneIdentity() {
   const playerId = useAppStore((state) => state.ui.preferences.playerId)
   const playerUid = useAppStore((state) => state.ui.preferences.playerUid)
@@ -472,6 +472,7 @@ function TuneAsset({
   imageUrl,
   editing,
   onPick,
+  onLink,
   onEdit,
 }: {
   name: string
@@ -479,21 +480,57 @@ function TuneAsset({
   imageUrl: string | null
   editing: boolean
   onPick: () => void
+  // when set, a link row under the asset accepts an image's https link
+  onLink?: (url: string) => void
   onEdit: () => void
 }) {
+  const [linking, setLinking] = useState(false)
+  const [link, setLink] = useState('')
+  const trimmed = link.trim()
+  const valid = /^https:\/\/\S+$/i.test(trimmed)
+  const use = () => {
+    if (!valid || !onLink) return
+    onLink(trimmed)
+    setLink('')
+    setLinking(false)
+  }
   return (
-    <div className="ctz-asset">
-      <span className="ctz-thumb"
-        style={imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined}
-        aria-hidden="true"
-      />
-      <span className="ctz-asset-copy">
-        <strong>{name}</strong>
-        <span>{imageUrl ? 'Custom' : hint}</span>
-      </span>
-      <Chip label={imageUrl ? 'Change' : 'Add'} onClick={onPick} />
-      <Chip label={editing ? 'Done' : 'Edit on card'} on={editing} onClick={onEdit} />
-    </div>
+    <>
+      <div className="ctz-asset">
+        <span className="ctz-thumb"
+          style={imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined}
+          aria-hidden="true"
+        />
+        <span className="ctz-asset-copy">
+          <strong>{name}</strong>
+          <span>{imageUrl ? 'Custom' : hint}</span>
+        </span>
+        <Chip label={imageUrl ? 'Change' : 'Add'} onClick={onPick} />
+        {onLink ? <Chip label="Link" on={linking} onClick={() => setLinking((open) => !open)} /> : null}
+        <Chip label={editing ? 'Done' : 'Edit on card'} on={editing} onClick={onEdit} />
+      </div>
+      {linking ? (
+        <div className="ctz-link">
+          <input
+            type="text"
+            inputMode="url"
+            className={`ctz-in${trimmed && !valid ? ' is-invalid' : ''}`}
+            value={link}
+            placeholder="Paste image link"
+            spellCheck={false}
+            autoFocus
+            aria-label={`${name} link`}
+            onChange={(event) => setLink(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') use()
+              if (event.key === 'Escape') { event.stopPropagation(); setLinking(false) }
+            }}
+          />
+          <Chip label="Use" onClick={use} />
+        </div>
+      ) : null}
+      {linking && trimmed && !valid ? <span className="ctz-hint">Not an https link</span> : null}
+    </>
   )
 }
 
@@ -610,7 +647,6 @@ const LAYOUT_GRID: Record<'classic' | 'detailed', {
   },
 }
 
-// each plate is that card layer in miniature, placed on the card's own grid
 function PlateArt({ layer, preview }: { layer: Layer; preview: PlatePreview }) {
   const { slots, hidden, classic } = preview
   const grid = LAYOUT_GRID[classic ? 'classic' : 'detailed']
@@ -626,7 +662,7 @@ function PlateArt({ layer, preview }: { layer: Layer; preview: PlatePreview }) {
     )
   }
   if (layer === 'marks') {
-    // the detailed layout always shows these, so only classic can drop them
+    // required in the detailed layout; only classic can hide them
     const off = (key: keyof ShowcaseCardHidden, locked = false) => (hidden[key] && (classic || !locked) ? 'true' : undefined)
     return (
       <>
@@ -722,8 +758,8 @@ function useFrameDrag<T>(
   }
 }
 
-// a miniature of the card: the art is placed with the card's own arithmetic, so dragging it here moves it the same
-// distance on the card
+// a miniature of the card that places the art with the card's own arithmetic, so a drag moves it the same distance on
+// the card
 function PortraitFrame({
   art,
   resId,
@@ -828,7 +864,7 @@ function BackdropFrame({
     return () => { probe.onload = null }
   }, [art])
 
-  // background-position percentages move across the slack between box and image
+  // background-position percentages move across the difference between box and image
   const move = useFrameDrag(() => ({ x, y }), (dx, dy, from) => {
     const rect = win.current?.getBoundingClientRect()
     if (!rect) return
@@ -873,7 +909,7 @@ export function useSpineArt(resId: string | null, fallbackArt: string): string {
   return resId && spineManifest?.[resId]?.luckdraw ? spineSetupUrl(resId, 'luckdraw') : fallbackArt
 }
 
-// one layer's controls: the Customize panel's inspector, and the leaderboard's card looks layer
+// one layer's controls, for the Customize panel's inspector and the leaderboard's card look editor
 export function CustomizeInspector({ panel, shown, spineArt, onClose, onImport }: {
   panel: CustomizePanelProps
   shown: Pane
@@ -881,7 +917,7 @@ export function CustomizeInspector({ panel, shown, spineArt, onClose, onImport }
   onClose: () => void
   onImport?: () => void
 }) {
-  const { layout, accent, surface, text, cardOpacity, portraitX, portraitY, portraitScale, maskTop, maskRight, maskBottom, maskLeft, maskTopSharp, maskRightSharp, maskBottomSharp, maskLeftSharp, portraitImage, backdropImage, resId, backdropX, backdropY, backdropScale, backdropBlur, backdropOpacity, statsColumn, portraitCredit, backdropCredit, textSlots, customCss, editMode, onEdit, hidden, onToggleHidden, onStyleChange, onResetSection, onPickImage, onResetGroup, onExport, docked, onExpandCss, board } = panel
+  const { layout, accent, surface, text, cardOpacity, portraitX, portraitY, portraitScale, maskTop, maskRight, maskBottom, maskLeft, maskTopSharp, maskRightSharp, maskBottomSharp, maskLeftSharp, portraitImage, backdropImage, resId, backdropX, backdropY, backdropScale, backdropBlur, backdropOpacity, statsColumn, portraitCredit, backdropCredit, textSlots, customCss, editMode, onEdit, hidden, onToggleHidden, onStyleChange, onResetSection, onPickImage, onLinkImage, onResetGroup, onExport, docked, onExpandCss, board } = panel
   const [baseTypeResetKey, setBaseTypeResetKey] = useState(0)
   const openImport = onImport ?? (() => undefined)
   const shownLabel = shown === 'css' ? 'Custom CSS' : LAYERS.find((entry) => entry.key === shown)?.label
@@ -997,6 +1033,7 @@ export function CustomizeInspector({ panel, shown, spineArt, onClose, onImport }
             name="Main image" hint="Spine" imageUrl={portraitImage}
             editing={editMode === 'portrait'}
             onPick={() => onPickImage('portrait')}
+            onLink={onLinkImage ? (url) => onLinkImage('portrait', url) : undefined}
             onEdit={() => onEdit('portrait')}
           />
           <div className="ctz-pad">
@@ -1034,6 +1071,7 @@ export function CustomizeInspector({ panel, shown, spineArt, onClose, onImport }
             name="Background" hint="Splash art" imageUrl={backdropImage}
             editing={editMode === 'backdrop'}
             onPick={() => onPickImage('backdrop')}
+            onLink={onLinkImage ? (url) => onLinkImage('backdrop', url) : undefined}
             onEdit={() => onEdit('backdrop')}
           />
           <div className="ctz-pad">
@@ -1114,6 +1152,8 @@ export type CustomizePanelProps = {
   onStyleChange: (patch: Partial<ShowcaseCardStyle>) => void
   onResetSection: (section: 'show' | 'color' | 'type') => void
   onPickImage: (target: 'portrait' | 'backdrop') => void
+  // whether the look accepts an image link, as on the leaderboard; the calculator's upload modal has its own link tab
+  onLinkImage?: (target: 'portrait' | 'backdrop', url: string) => void
   onResetGroup: (group: 'portrait' | 'backdrop') => void
   onReset: () => void
   onCapture: (action: 'download' | 'clipboard') => void
@@ -1125,8 +1165,8 @@ export type CustomizePanelProps = {
   drawerOpen: boolean
   onToggleDrawer: () => void
   onExpandCss: () => void
-  // a leaderboard card look: this footer replaces capture, and the showcase-only parts (layout, import, export, css,
-  // identity) are left out
+  // for a leaderboard card look: this footer replaces capture, and the showcase-only parts (layout, import, export,
+  // css, identity) are left out
   board?: ReactNode
 }
 
@@ -1166,7 +1206,7 @@ export function ShowcaseCustomizePanel(props: CustomizePanelProps) {
   } = props
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [pane, setPane] = useState<Pane | null>(null)
-  // the inspector's last layer stays mounted while it folds shut
+  // the inspector's last layer stays mounted during the close animation
   const [shown, setShown] = useState<Pane>('marks')
   const [hot, setHot] = useState<Layer | null>(null)
   const openImport = () => fileInputRef.current?.click()

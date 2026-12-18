@@ -923,6 +923,13 @@ input[type='range'].ctz-range:focus-visible::-webkit-slider-thumb {
   margin: 0.1rem 0 0.45rem;
 }
 
+.ctz-link {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: -0.2rem 0 0.45rem;
+}
+
 .ctz-thumb {
   flex: none;
   width: 2rem;

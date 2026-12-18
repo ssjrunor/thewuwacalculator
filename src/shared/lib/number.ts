@@ -3,7 +3,7 @@
   description: shared numeric helpers for lightweight ui and state shaping.
 */
 
-import { truncTo } from '@/engine/formulas/truncTo'
+import { truncTo } from '@/shared/lib/truncTo'
 
 export { truncTo }
 

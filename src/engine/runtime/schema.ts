@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: defines the zod schema used to validate and hydrate persisted
-               application state from local storage.
+  description: the zod schema for validating and hydrating persisted application state from local storage.
 */
 
 import * as z from 'zod/mini'
@@ -20,6 +19,16 @@ import {
   makeDefaultRotationEditorPreferences,
 } from '@/domain/entities/rotationEditorPreferences'
 import {
+  LB_ACTIVITY_KINDS,
+  LB_ATTRIBUTES,
+  LB_BOARD_SORTS,
+  LB_INDEX_SORTS,
+  LB_NO_FILTER,
+  LB_PROFILE_SORTS,
+  LB_PROFILES_SORTS,
+  makeDefaultLeaderboardPreferences,
+} from '@/domain/entities/leaderboardPreferences'
+import {
   BG_THEMES,
   DARK_THEMES,
   LIGHT_THEMES,
@@ -35,7 +44,7 @@ import {
   normalizePckrFreqState,
 } from '@/engine/runtime/pickerFrequency'
 
-// strip keys outside the current layout before strict validation, so stored layouts of every version stay readable
+// remove keys outside the current layout before strict validation, so stored layouts of every version are readable
 function stripRetiredUiKeys(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return value
@@ -407,7 +416,7 @@ const condExprSchm: z.ZodMiniType<CondExpr> = z.lazy(() =>
     ]),
 )
 
-// input-only compatibility shape. rotItemsSchm migrates and removes it
+// input-only shape, which rotItemsSchm converts and removes
 const legacyRotWhenRuleS = z.lazy(() => z.strictObject({
   loops: z.optional(z.array(z.strictObject({
     loopId: z.string(),
@@ -853,7 +862,7 @@ const dormantScenarioMembersSchm = z.record(z.string(), z.strictObject({
   })),
 }))
 
-// incremental persistence reuses previously validated immutable sections
+// incremental persistence reuses validated immutable sections
 export const parseScenarioMember = (value: unknown) => scenarioMemberSchm.safeParse(value)
 export const parseScenarioTarget = (value: unknown) => enemyProfSchm.safeParse(value)
 export const parseScenarioEnvironment = (value: unknown) => scenarioEnvironmentSchm.safeParse(value)
@@ -988,12 +997,12 @@ const combatScenarioSchm = z.lazy(() => z.pipe(z.transform((value) => {
   })
 }))))
 
-// validate and normalize a standalone scenario carried by an import artifact
+// validate and normalize a standalone scenario in an import artifact
 export function parseCombatScenario(value: unknown) {
   return combatScenarioSchm.safeParse(value)
 }
 
-// saved rotation page ui preferences
+// ui preferences of the saved rotation page
 const svdRotPrefsS = z.lazy(() => z.pipe(z.transform((value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return value
@@ -1133,6 +1142,46 @@ function normalizeSimulationPrefs(value: unknown): unknown {
 // the card schema is shared with the leaderboard service, which stores public cards
 export { showcaseCardSchema }
 
+// each choice has its own default, so one unknown value leaves the rest unchanged
+const lbDefaults = makeDefaultLeaderboardPreferences()
+const lbChoice = <T extends z.ZodMiniType>(schema: T, fallback: z.core.util.NoUndefined<z.output<T>>) =>
+  z.catch(z._default(schema, fallback), fallback)
+const lbCount = z.nullable(z.number().check(z.int()))
+const lbBoardFilterS = z.object({
+  team: lbChoice(z.nullable(z.string()), null),
+  weapon: lbChoice(z.nullable(z.string()), null),
+  region: lbChoice(z.nullable(z.string()), null),
+  sequence: lbChoice(lbCount, null),
+  erMin: lbChoice(lbCount, null),
+  erMax: lbChoice(lbCount, null),
+})
+const lbPrefsS = z.lazy(() => z.object({
+  index: lbChoice(z.object({
+    sort: lbChoice(z.enum(LB_INDEX_SORTS), lbDefaults.index.sort),
+    attribute: lbChoice(z.enum(LB_ATTRIBUTES), lbDefaults.index.attribute),
+  }), lbDefaults.index),
+  board: lbChoice(z.object({
+    sort: lbChoice(z.enum(LB_BOARD_SORTS), lbDefaults.board.sort),
+    statView: lbChoice(z.boolean(), lbDefaults.board.statView),
+    filters: lbChoice(z.record(z.string(), z.catch(lbBoardFilterS, LB_NO_FILTER)), {}),
+  }), lbDefaults.board),
+  profiles: lbChoice(z.object({
+    sort: lbChoice(z.enum(LB_PROFILES_SORTS), lbDefaults.profiles.sort),
+    reverse: lbChoice(z.boolean(), lbDefaults.profiles.reverse),
+    region: lbChoice(z.string(), lbDefaults.profiles.region),
+  }), lbDefaults.profiles),
+  profile: lbChoice(z.object({
+    sort: lbChoice(z.enum(LB_PROFILE_SORTS), lbDefaults.profile.sort),
+  }), lbDefaults.profile),
+  activity: lbChoice(z.object({
+    kind: lbChoice(z.enum(LB_ACTIVITY_KINDS), lbDefaults.activity.kind),
+  }), lbDefaults.activity),
+  pinned: lbChoice(z.object({
+    tab: lbChoice(z.enum(['players', 'boards']), lbDefaults.pinned.tab),
+    order: lbChoice(z.enum(['new', 'az']), lbDefaults.pinned.order),
+  }), lbDefaults.pinned),
+}))
+
 const uiPersistSchema = z.strictObject({
   theme: z.enum(['light', 'dark', 'background']),
   themePreference: z.optional(z.enum(['system', 'light', 'dark', 'background'])),
@@ -1192,6 +1241,7 @@ const uiPersistSchema = z.strictObject({
     showLiveRotation: false,
     scaleToSelected: true,
   }),
+  leaderboardPreferences: z.catch(z._default(lbPrefsS, makeDefaultLeaderboardPreferences), makeDefaultLeaderboardPreferences),
 })
 
 export const prssUiPprnSc = z.lazy(() => z.strictObject({
@@ -1225,6 +1275,10 @@ export const prssUiLytSch = z.lazy(() => z.strictObject({
 
 export const prssUiSvdRot = z.lazy(() => z.strictObject({
   savedRotationPreferences: uiPersistSchema.shape.savedRotationPreferences,
+}))
+
+export const prssUiLb = z.lazy(() => z.strictObject({
+  leaderboardPreferences: uiPersistSchema.shape.leaderboardPreferences,
 }))
 
 const prssSimulationTools = z.lazy(() => z.strictObject({
@@ -1341,8 +1395,7 @@ export const prssCombatWorkspace = z.lazy(() => z.pipe(z.transform((value) => {
 }))))
 
 export const prssSimulationOptS = z.lazy(() => z.strictObject({
-  // optional only while reading v28 records without an owner key; initAppState fills in the selected context
-  // resonator
+  // optional only for v28 records without an owner key; initAppState fills in the selected context resonator
   optimizerSettingsResonatorId: z.optional(z.nullable(z.string())),
   optimizerSettings: optSetsSchm,
 }))
@@ -1372,8 +1425,8 @@ function makePersistSchema(version: typeof APP_STATE_VER) {
   return z.strictObject({
     version: z.literal(version),
     ui: z.pipe(z.transform(stripRetiredUiKeys), uiPersistSchema),
-    // optional only at the schema boundary, so v22 state can materialize its first scenario from its stored profiles
-    // and session during initialization
+    // optional only at the schema boundary, where v22 state builds its first scenario from its stored profiles and
+    // session during initialization
     combat: z.optional(prssCombatWorkspace),
     library: z.optional(savedArtifactLibrarySchm),
     simulation: z.strictObject({
@@ -1519,6 +1572,11 @@ export const prssUiLytSlc = z.lazy(() => z.strictObject({
 export const prssUiSvdRoh = z.lazy(() => z.strictObject({
   version: z.literal(APP_STATE_VER),
   ui: prssUiSvdRot,
+}))
+
+export const prssUiLbSlc = z.lazy(() => z.strictObject({
+  version: z.literal(APP_STATE_VER),
+  ui: prssUiLb,
 }))
 
 export const prssCmbtWrkspSlcS = z.lazy(() => z.strictObject({

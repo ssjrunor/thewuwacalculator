@@ -1,8 +1,8 @@
 /*
   Author: Runor Ewhro
-  description: resolves a path to its page identity (title, description, canonical, image, robots) and builds the
-               page's structured data. it imports nothing, so the app's head synchronizer and the build's static page
-               writer (tools/seo/writeStaticRoutes.mjs, which loads this file directly) give every page the same head.
+  description: resolves a path to its page identity (title, description, canonical, image, robots) and builds its
+               structured data. it has no imports, because the app and the build's static page writer
+               (tools/seo/writeStaticRoutes.mjs) both load it.
 */
 
 export interface SeoRoute {
@@ -19,7 +19,7 @@ export interface SeoRoute {
   parent?: string
   // the schema.org type of the page itself
   pageType?: string
-  // the page is reachable but not searchable
+  // the page is reachable and not indexed
   noindex?: boolean
 }
 
@@ -29,9 +29,6 @@ export interface SeoBoard {
   name: string
   attribute: string
   rarity: number
-  image?: string
-  imageWidth?: number
-  imageHeight?: number
 }
 
 export interface SeoDocTopic {
@@ -72,8 +69,9 @@ export interface ResolvedSeoRoute {
   fullTitle: string
   description: string
   canonicalUrl: string
-  imageUrl: string
-  imageAlt: string
+  // set only for a page with its own picture
+  imageUrl: string | null
+  imageAlt: string | null
   imageWidth: number | null
   imageHeight: number | null
   indexable: boolean
@@ -103,12 +101,14 @@ export function boardForSegment(boards: Record<string, SeoBoard>, segment: strin
   return Object.values(boards).find((board) => board.slug === segment) ?? null
 }
 
-export const boardTitle = (board: SeoBoard) => `${board.name} Leaderboard: Best ${board.name} Builds Ranked`
+export const boardTitle = (board: SeoBoard) => `${board.name} Leaderboard`
 
-export const boardDescription = (board: SeoBoard) => (
-  `The best ${board.name} builds in Wuthering Waves, ranked by simulated damage. Compare Echoes, weapons, teams, `
-  + `Crit Value and stats from real player builds, then score your own ${board.name} build.`
-)
+export const boardDescription = (board: SeoBoard) => `The best ${board.name} builds, ranked by damage.`
+
+// the composed preview pictures (1200x630): the site worker draws a board's from its current standings, and the build
+// draws a docs topic's (tools/og)
+export const boardImagePath = (board: SeoBoard) => `/og/board/${board.slug}.png`
+export const docTopicImagePath = (topic: SeoDocTopic) => `/assets/og/docs/${topic.id}.png`
 
 // the breadcrumb trail to `path`, root first, walking each route's parent (the root when none is set); the root
 // crumb is the site name
@@ -132,14 +132,16 @@ function crumbsFor(config: SeoConfig, path: string, title: string, crumb?: strin
   return trail
 }
 
-// completes a resolved route: the full title, canonical and image urls, and its crumbs. a route under a parent
-// outside the config (a board, a docs topic) is placed under that parent's trail
+// completes a resolved route with its full title, canonical and image urls, and breadcrumbs; a route under a parent
+// outside the config (a board, a docs topic) continues that parent's trail
 function finish(
   config: SeoConfig,
-  base: Omit<ResolvedSeoRoute, 'fullTitle' | 'canonicalUrl' | 'imageUrl' | 'crumbs'> & { image: string; crumb?: string; parent?: string },
+  base: Omit<ResolvedSeoRoute, 'fullTitle' | 'canonicalUrl' | 'imageUrl' | 'crumbs'> & { image: string | null; crumb?: string; parent?: string },
 ): ResolvedSeoRoute {
   const { image, crumb, parent, ...rest } = base
-  const fullTitle = rest.path === '/' ? config.homeTitle : `${rest.title} | ${config.siteName}`
+  // append the app's name to a title that does not contain it
+  const fullTitle = rest.path === '/' ? config.homeTitle
+    : rest.title.includes(config.siteName) ? rest.title : `${rest.title} | ${config.siteName}`
   let crumbs = crumbsFor(config, rest.path, rest.title, crumb)
   if (parent && crumbs.length < 3) {
     crumbs = [...crumbsFor(config, parent, parent), { name: crumb ?? rest.title, path: rest.path }]
@@ -148,13 +150,16 @@ function finish(
     ...rest,
     fullTitle,
     canonicalUrl: absoluteUrl(config, rest.path === '/' ? '/' : rest.path),
-    imageUrl: absoluteUrl(config, image),
+    imageUrl: image ? absoluteUrl(config, image) : null,
+    imageAlt: image ? rest.imageAlt : null,
+    imageWidth: image ? rest.imageWidth : null,
+    imageHeight: image ? rest.imageHeight : null,
     crumbs,
   }
 }
 
-// a path's page identity. known routes come from the config, leaderboard boards and docs topics from the extras;
-// every other path is reachable but not indexable.
+// a path's page identity: known routes from the config, leaderboard boards and docs topics from the extras, and any
+// other path as reachable and not indexed
 export function resolveRoute(config: SeoConfig, extras: SeoExtras, pathname: string): ResolvedSeoRoute {
   const path = normalizePath(pathname)
   const route = config.routes.find((r) => r.path === path)
@@ -164,8 +169,8 @@ export function resolveRoute(config: SeoConfig, extras: SeoExtras, pathname: str
       path: route.path,
       title: route.title,
       description: route.description,
-      image: route.socialImage ?? config.socialImage,
-      imageAlt: route.socialImageAlt ?? config.socialImageAlt,
+      image: route.socialImage ?? null,
+      imageAlt: route.socialImageAlt ?? null,
       imageWidth: 1200,
       imageHeight: 630,
       indexable: !route.noindex,
@@ -186,10 +191,10 @@ export function resolveRoute(config: SeoConfig, extras: SeoExtras, pathname: str
         path: `${LEADERBOARD}/${board.slug}`,
         title: boardTitle(board),
         description: boardDescription(board),
-        image: board.image ?? config.socialImage,
-        imageAlt: `${board.name} leaderboard on ${config.siteName}`,
-        imageWidth: board.image ? board.imageWidth ?? null : 1200,
-        imageHeight: board.image ? board.imageHeight ?? null : 630,
+        image: boardImagePath(board),
+        imageAlt: `${board.name} leaderboard`,
+        imageWidth: 1200,
+        imageHeight: 630,
         indexable: true,
         pageType: 'CollectionPage',
         crumb: board.name,
@@ -203,13 +208,12 @@ export function resolveRoute(config: SeoConfig, extras: SeoExtras, pathname: str
   if (`/${parts[0]}` === DOCS && parts.length === 2) {
     const topic = extras.docTopics.find((t) => t.id === parts[1])
     if (topic) {
-      const docs = config.routes.find((r) => r.path === DOCS)
       return finish(config, {
         path: `${DOCS}/${topic.id}`,
         title: topic.title,
         description: topic.description,
-        image: docs?.socialImage ?? config.socialImage,
-        imageAlt: `${topic.title} on ${config.siteName}`,
+        image: docTopicImagePath(topic),
+        imageAlt: topic.title,
         imageWidth: 1200,
         imageHeight: 630,
         indexable: true,
@@ -222,15 +226,16 @@ export function resolveRoute(config: SeoConfig, extras: SeoExtras, pathname: str
     }
   }
 
-  // player profiles and other leaderboard pages share the leaderboard's identity, unindexed
+  // player profiles and other leaderboard pages share the leaderboard's text without an index entry or picture; the
+  // site worker sets a player's or build's own
   const inLeaderboard = `/${parts[0]}` === LEADERBOARD
   const lb = config.routes.find((r) => r.path === LEADERBOARD)
   return finish(config, {
     path,
     title: inLeaderboard && lb ? lb.title : config.homeTitle,
     description: inLeaderboard && lb ? lb.description : config.defaultDescription,
-    image: (inLeaderboard ? lb?.socialImage : undefined) ?? config.socialImage,
-    imageAlt: config.socialImageAlt,
+    image: null,
+    imageAlt: null,
     imageWidth: 1200,
     imageHeight: 630,
     indexable: false,
@@ -262,7 +267,7 @@ export function buildStructuredData(config: SeoConfig, route: ResolvedSeoRoute) 
     description: route.description,
     isPartOf: { '@id': id('website') },
     about: [{ '@id': id('app') }, { '@id': id('game') }],
-    primaryImageOfPage: { '@type': 'ImageObject', url: route.imageUrl },
+    ...(route.imageUrl ? { primaryImageOfPage: { '@type': 'ImageObject', url: route.imageUrl } } : {}),
     breadcrumb: { '@id': `${route.canonicalUrl}#breadcrumb` },
     inLanguage: 'en',
   }
@@ -304,7 +309,7 @@ export function buildStructuredData(config: SeoConfig, route: ResolvedSeoRoute) 
       url: `${site}/`,
       description: config.appDescription,
       applicationCategory: 'GameApplication',
-      applicationSubCategory: 'Wuthering Waves damage calculator, Echo optimizer and build leaderboard',
+      applicationSubCategory: 'Damage calculator, Echo optimizer and build leaderboard for Wuthering Waves',
       operatingSystem: 'Any',
       browserRequirements: 'Requires JavaScript',
       image: absoluteUrl(config, config.socialImage),
@@ -344,7 +349,7 @@ export function buildStructuredData(config: SeoConfig, route: ResolvedSeoRoute) 
       author: { '@id': id('developer') },
       publisher: { '@id': id('organization') },
       about: { '@id': id('game') },
-      image: route.imageUrl,
+      ...(route.imageUrl ? { image: route.imageUrl } : {}),
       proficiencyLevel: 'Expert',
       inLanguage: 'en',
     })

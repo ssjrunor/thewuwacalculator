@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: projects rotation contribution and upgrade-path evaluation details from a completed report.
+  description: renders the rotation contribution and upgrade path of a completed evaluation report.
 */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -9,11 +9,11 @@ import type {
   EvaluationFeature,
   BuildEvaluationReport,
 } from '@/engine/evaluation/buildEvaluation.ts'
-import { GRADE_LADDER } from '@/engine/evaluation/grades.ts'
+import { GRADE_LADDER } from '@/domain/evaluation/grades.ts'
 import {
   formatBuildEvaluationScore,
   getBuildEvaluationTone,
-} from '@/modules/simulation/model/buildEvaluationDisplay.ts'
+} from '@/domain/evaluation/buildPresentation.ts'
 import { formatCompactNum } from '@/modules/simulation/model/statsView.ts'
 import { formatTruncCompact } from '@/shared/lib/number.ts'
 import { getPrimarySkill, getSkillType } from '@/domain/gameData/skillTypes'
@@ -47,7 +47,7 @@ function gradeAt(score: number): { at: number; label: string; color: string } {
   return { at: hit[0], label: hit[1], color: getBuildEvaluationTone(hit[0]).color }
 }
 
-// include the nearest grade boundaries around the current and proposed scores.
+// include the nearest grade boundaries around the current and proposed scores
 function ladderWindow(points: number[]): [number, number] {
   const low = Math.min(...points)
   const high = Math.max(...points)
@@ -71,11 +71,10 @@ function windowScale(lo: number, hi: number): string {
   return `linear-gradient(90deg, ${stops.join(', ')})`
 }
 
-/* delay hover selection equally on entry and exit; scrolling does not change
-   the selected row until the pointer settles. */
+// equal hover delay on entry and exit, so scrolling leaves the selected row unchanged until the pointer settles
 const DWELL_MS = 150
 
-/* how far apart, in percent of the window, two marks have to be to share a lane */
+// minimum distance between two marks in one lane, in percent of the window
 const MARK_GAP = 13
 
 function useDwell<T>(): [T | null, (next: T | null) => void] {
@@ -94,7 +93,7 @@ function useDwell<T>(): [T | null, (next: T | null) => void] {
   return [at, aim]
 }
 
-// each arc shows its share as a dash and offsets by the preceding shares.
+// each arc shows its share as a dash, offset by the preceding shares
 const R_OUT = 78
 const R_IN = 57
 const C_OUT = 2 * Math.PI * R_OUT
@@ -134,7 +133,7 @@ interface Ring {
   arc: Arc
 }
 
-/* whatever the ring, the key or the list is pointing at */
+// the feature hovered in the ring, the key or the list
 type Pick =
   | { kind: 'feature'; id: string }
   | { kind: 'type'; id: string }
@@ -163,8 +162,7 @@ export function EvaluationAside({
 
   const build = report.evaluation.builds[buildKey] ?? report.evaluation.builds.active
 
-  /* group features by node for contiguous inner arcs, preserving the report's
-     damage-first order within each group. */
+  // group features by node for contiguous inner arcs, preserving the report's damage-first order within each group
   const wheel = useMemo(() => {
     const ranked = groupRotationFeatureRows(build.features)
 
@@ -239,11 +237,7 @@ export function EvaluationAside({
     const [lo, hi] = ladderWindow(points)
     const at = (value: number) => ((value - lo) / (hi - lo)) * 100
 
-    /*
-      two paths can land a point apart, and their marks would then print over
-      each other. each mark takes the first lane that has room for it, so a
-      crowded stretch steps down into the next available lane.
-    */
+    // two paths can be a point apart with overlapping marks, so each mark uses the first lane with space for it
     const taken: number[] = []
     const lanes = paths.map((group) => {
       const pos = at(group.representative.score)
@@ -304,7 +298,7 @@ export function EvaluationAside({
       : lead?.typeKey === key
   )
 
-  /* the reach an arc would have had if it were a button */
+  // the width of an arc at the size of a button
   const reach = (next: Pick) => ({
     tabIndex: 0,
     onMouseEnter: () => aimPick(next),

@@ -80,7 +80,7 @@ export function useSeoMeta() {
     upsertMetaByProperty('og:image:height', height)
     upsertMetaByProperty('og:locale', SEO_CONFIG.locale)
 
-    upsertMetaByName('twitter:card', 'summary_large_image')
+    upsertMetaByName('twitter:card', route.imageUrl ? 'summary_large_image' : 'summary')
     upsertMetaByName('twitter:title', route.fullTitle)
     upsertMetaByName('twitter:description', route.description)
     upsertMetaByName('twitter:image', route.imageUrl)

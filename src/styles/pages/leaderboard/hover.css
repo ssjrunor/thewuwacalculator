@@ -1,0 +1,216 @@
+.lbs .pvc.pfs-pvc { position: absolute; z-index: 6; pointer-events: none; transition: none }
+.lbs .pvc { --me: var(--res); --me-ink: color-mix(in srgb, var(--me) var(--figmix), var(--text)); --raise: color-mix(in srgb, var(--text) 5%, var(--bg)); --d: .12s;
+  position: fixed; left: 0; top: 0; z-index: 60; width: 19rem; pointer-events: none; opacity: 0; visibility: hidden; scale: .96;
+  transition: opacity .1s, visibility 0s .1s, scale .1s }
+.lbs .pvc.on { opacity: 1; visibility: visible; scale: 1; transition: opacity .16s .12s, visibility 0s .12s, scale .3s .12s var(--ease) }
+.lbs .pvc.warm { --d: 0s; transition: opacity .1s, visibility 0s, scale .2s var(--ease) }
+.lbs .pvc-in { transform: perspective(900px) rotateY(var(--ry, 0deg)) rotateX(var(--rx, 0deg)); transition: transform .25s var(--ease) }
+.lbs .pvc-card { --me: inherit; position: relative; overflow: hidden; border-radius: .75rem; background: var(--raise); box-shadow: inset 0 0 0 1px var(--hair), 0 18px 44px rgba(var(--shade), .5) }
+.lbs .pvc-card[style] { --me-ink: color-mix(in srgb, var(--me) var(--figmix), var(--text)) }
+.lbs .pvc-card.tuned { background: linear-gradient(color-mix(in srgb, var(--me) 8%, var(--raise)), var(--raise) 60%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--me) 22%, var(--hair)), 0 18px 44px rgba(var(--shade), .5), 0 8px 34px -10px color-mix(in srgb, var(--me) 40%, transparent) }
+@keyframes pvc-spin { to { rotate: 360deg } }
+.lbs .pvc-top { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .45rem .7rem; align-items: center; padding: .8rem .85rem .65rem }
+.lbs .pvc-ban { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .38; scale: 1.08; translate: var(--bx, 0) var(--by, 0); -webkit-mask-image: linear-gradient(#000 25%, transparent); mask-image: linear-gradient(#000 25%, transparent) }
+.lbs .pvc-ban.wash { scale: 1; opacity: 1; background: radial-gradient(120% 140% at 0 0, color-mix(in srgb, var(--me) 24%, transparent), transparent 70%) }
+.lbs .pvc-top > :not(.pvc-ban) { position: relative }
+.lbs .pvc-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; opacity: 0; scale: 1.14; translate: var(--bx, 0) var(--by, 0); transition: opacity .35s, scale .7s var(--ease) }
+.lbs .pvc-art.in { opacity: 1; scale: 1.07 }
+.lbs .pvc-card.art::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hair); background:
+  linear-gradient(90deg, color-mix(in srgb, var(--raise) 78%, transparent) 12%, color-mix(in srgb, var(--raise) 52%, transparent) 52%, transparent 86%),
+  linear-gradient(180deg, color-mix(in srgb, var(--raise) 14%, transparent) 10%, color-mix(in srgb, var(--raise) 50%, transparent) 45%, color-mix(in srgb, var(--raise) 77%, transparent) 68%) }
+.lbs .pvc-card.art > :is(.pvc-top, .pvc-body) { position: relative; z-index: 2 }
+.lbs .pvc-card.art .pvc-lead { background: color-mix(in srgb, var(--bg) 70%, transparent) }
+.lbs .pvc-card.art :is(.pvc-meta, .pvc-rest .r, .pvc-lead .dp, .pvc-lead .who em) { color: color-mix(in srgb, var(--text) 78%, var(--bg)) }
+.lbs .pvc-av { width: 2.7rem; height: 2.7rem; border-radius: 50%; box-shadow: 0 0 0 2px var(--raise), 0 0 0 3.5px var(--me) }
+.lbs .pvc-av.mono { display: grid; place-items: center; font: 800 1rem/1 var(--display); color: var(--me-ink); background: color-mix(in srgb, var(--me) 18%, var(--bg)) }
+.lbs .pvc-card:not(.tuned) .pvc-av { box-shadow: 0 0 0 2px var(--raise), 0 0 0 3px var(--hair-2) }
+.lbs .pvc-res { width: 2.4rem; height: 2.4rem; border-radius: 50%; object-fit: cover }
+.lbs .pvc-nm { min-width: 0 }
+.lbs .pvc-nm h3 { margin: 0; font: 800 1.12rem/1.05 var(--display); letter-spacing: -.01em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 10px rgba(var(--shade), .45) }
+.lbs .pvc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .55rem; margin-top: .3rem; font: 400 .6rem/1 var(--mono); color: var(--muted) }
+.lbs .pvc-meta b { font-weight: 400; color: var(--text) }
+.lbs .pvc :is(.pvc-meta, .pvc-lead, .pvc-rest) .k-rg { height: .85rem; min-width: 1.5rem; font-size: .5rem }
+.lbs .pvc-pin { padding: .12rem .35rem; border-radius: .25rem; font: 700 .5rem/1 var(--mono); letter-spacing: .08em; color: var(--me-ink); background: color-mix(in srgb, var(--me) 16%, transparent) }
+.lbs .pvc-bio { grid-column: 1 / -1; margin: 0; padding-left: .55rem; font-size: .74rem; line-height: 1.35; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.lbs .pvc-body { padding: .1rem .85rem .8rem }
+.lbs .pvc-h { display: flex; align-items: baseline; gap: .5rem; padding: .15rem 0 .45rem; font: 800 .68rem/1 var(--display); color: var(--text) }
+.lbs .pvc-h span, .lbs .pvc-rel { font: 400 .58rem/1.2 var(--mono); color: var(--dim) }
+.lbs :is(.pvc-h, .pvc-rel) b { font-weight: 400; color: var(--text) }
+.lbs .pvc-rel b.me { color: var(--res-ink) }
+.lbs .pvc-rel { display: flex; flex-wrap: wrap; gap: .3rem .6rem; margin-top: .55rem }
+.lbs .pvc-feat { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: .3rem }
+.lbs .pvc-feat > div { display: grid; justify-items: center; gap: .22rem; padding: .45rem .2rem .4rem; border-radius: .45rem; background: var(--item); box-shadow: inset 0 0 0 1px var(--line-soft) }
+.lbs .pvc-card.tuned .pvc-feat > div { background: color-mix(in srgb, var(--me) 6%, var(--item)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--me) 14%, var(--line-soft)) }
+.lbs .pvc-feat img { width: 1.55rem; height: 1.55rem; border-radius: 50%; object-fit: cover }
+.lbs .pvc-card.tuned .pvc-feat img { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--me) 55%, transparent) }
+.lbs .pvc-feat b { font: 800 .74rem/1 var(--game); letter-spacing: -.02em; color: color-mix(in srgb, var(--g) var(--figmix), var(--text)) }
+.lbs .pvc-feat em { font: 400 .52rem/1 var(--mono); font-style: normal; color: var(--dim) }
+.lbs .pvc-feat i { position: relative; display: block; width: 100%; height: 2px; margin-top: .05rem; border-radius: 2px; background: var(--line); overflow: hidden }
+.lbs .pvc-feat i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--p); border-radius: inherit; background: var(--me); transform-origin: left }
+.lbs .pvc-lead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem .6rem; padding: .55rem .65rem; border-radius: .5rem; background: var(--item); box-shadow: inset 0 0 0 1px var(--line-soft) }
+.lbs .pvc-lead .who { display: flex; align-items: center; gap: .4rem; min-width: 0; font: 700 .76rem/1 var(--display); color: var(--text) }
+.lbs .pvc-lead .who em { font: 400 .6rem/1 var(--mono); font-style: normal; color: var(--dim) }
+.lbs .pvc-lead .big { grid-row: span 2; align-self: center; text-align: right; font: 800 1.25rem/1 var(--game); letter-spacing: -.03em; color: color-mix(in srgb, var(--g) var(--figmix), var(--text)) }
+.lbs .pvc-lead .big small { font-size: .65rem }
+.lbs .pvc-lead .big em { display: block; margin-top: .25rem; font: 800 .68rem/1 var(--game-font); font-style: normal; letter-spacing: .02em }
+.lbs .pvc-kr { display: flex; align-items: center }
+.lbs .pvc-kit { display: flex; align-items: center; gap: .2rem }
+.lbs .pvc-kit img { width: 1.15rem; height: 1.15rem; border-radius: 50%; object-fit: cover }
+.lbs .pvc-kit img.w { width: 1.3rem; height: 1.3rem; margin-left: .15rem; border-radius: .3rem; object-fit: contain; background: var(--well) }
+.lbs .pvc-lead .dp { margin-left: .5rem; font: 400 .6rem/1 var(--mono); color: var(--dim) }
+.lbs .pvc-lead .dp b { font-weight: 400; color: var(--text) }
+.lbs .pvc-rest { margin-top: .3rem }
+.lbs .pvc-rest > div { display: flex; align-items: center; gap: .45rem; height: 1.5rem; padding: 0 .65rem; font: 400 .66rem/1 var(--mono) }
+.lbs .pvc-rest > div + div { box-shadow: inset 0 1px 0 var(--line-soft) }
+.lbs .pvc-rest .r { width: 1.4rem; color: var(--dim) }
+.lbs .pvc-rest .p { flex: 1; font: 600 .68rem/1 var(--display); color: var(--text) }
+.lbs .pvc-rest b { font-family: var(--game); font-weight: 700; color: color-mix(in srgb, var(--g) var(--figmix), var(--text)) }
+.lbs .pvc-in .pvc-ban.frm { animation: pvc-ban .7s var(--d) var(--ease) both }
+.lbs .pvc-in .pvc-top > :not(.pvc-ban) { animation: pvc-up .45s calc(var(--d) + .04s) var(--ease) both }
+.lbs .pvc-in .pvc-top > .pvc-av { animation: pvc-up .45s calc(var(--d) + .04s) var(--ease) both, pvc-ringin .6s calc(var(--d) + .1s) var(--ease) both }
+.lbs .pvc-in :is(.pvc-feat > div, .pvc-lead, .pvc-rest > div) { animation: pvc-up .45s calc(var(--d) + .1s + var(--i, 0) * .05s) var(--ease) both }
+.lbs .pvc-in .pvc-feat i::after { animation: pvc-bar .8s calc(var(--d) + .25s + var(--i, 0) * .05s) var(--ease) both }
+@keyframes pvc-ban { from { opacity: 0; scale: 1.2 } }
+@keyframes pvc-up { from { opacity: 0; translate: 0 5px } }
+@keyframes pvc-bar { from { scale: 0 1 } }
+@keyframes pvc-ringin { from { box-shadow: 0 0 0 2px var(--raise), 0 0 0 2px transparent } }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.pvc, .pvc-in, .pvc-art) { transition: none }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.pvc-in *, .pvc-in *::before, .pvc-in *::after) { animation: none !important }
+.lbs .svv-pl .mono { display: grid; place-items: center; flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; font: 800 .66rem/1 var(--mono); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair-2) }
+.lbs .stf-d header .lk { margin-left: auto; font-size: .74rem }
+.lbs .stf-d input:not([type=checkbox]), .lbs .stf-d textarea { width: 100%; box-sizing: border-box; padding: .5rem .7rem; border: 0; border-radius: .55rem; background: var(--well); color: var(--text);
+  text-align: left; font: 500 .8rem/1.4 var(--body-font); box-shadow: inset 0 0 0 1px var(--line); outline: 0; resize: vertical }
+.lbs .stf-d input:focus, .lbs .stf-d textarea:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 60%, transparent) }
+.lbs .stf-img.avatar img { width: 8rem; height: 8rem; object-fit: cover }
+.lbs .pr .unp { display: grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%; font-style: normal; color: var(--dim); opacity: 0; transition: opacity .15s }
+.lbs .brow .k-st em { font: 600 .52rem/1 var(--mono); font-style: normal; letter-spacing: .04em; color: color-mix(in srgb, var(--text) 30%, transparent) }
+.lbs .bline-pc.in b { color: var(--res-ink) }
+.lbs .bps-i.mono { display: grid; place-items: center; font: 800 .62rem/1 var(--display); background: color-mix(in srgb, var(--me) 12%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--me) 28%, transparent) }
+.lbs .kh { --res-ink: color-mix(in srgb, var(--res) var(--figmix), var(--text)); --raise: color-mix(in srgb, var(--text) 5%, var(--bg));
+  position: fixed; left: 0; top: 0; z-index: 60; width: 0; height: 0; pointer-events: none; visibility: hidden; transition: visibility 0s .14s }
+.lbs .kh.on { visibility: visible; transition: none }
+.lbs .kh-bl { position: absolute; left: 0; top: 0; z-index: 3; width: 4.6rem; height: 4.6rem; translate: -50% -50%; scale: var(--from, .44); transition: scale .14s var(--ease) }
+.lbs .kh.on .kh-bl { scale: 1; transition: scale .32s var(--ease) }
+.lbs .kh-bl::before { content: ""; position: absolute; inset: 4%; border-radius: 50%; background: var(--raise); box-shadow: 0 0 0 1px var(--hair) }
+.lbs .kh-bl::before, .lbs .kh-bl svg { opacity: 0; transition: opacity .12s }
+.lbs .kh.on .kh-bl::before, .lbs .kh.on .kh-bl svg { opacity: 1; transition: opacity .2s .04s }
+.lbs .kh-bl > img { position: absolute; inset: 15.5%; width: 69%; height: 69%; border-radius: 50%; object-fit: cover;
+  box-shadow: 0 0 0 0 var(--raise), 0 0 0 rgba(var(--shade), 0); transition: box-shadow .14s }
+.lbs .kh.on .kh-bl > img { box-shadow: 0 0 0 3px var(--raise), 0 10px 28px rgba(var(--shade), .6); transition: box-shadow .3s .04s, opacity .2s }
+.lbs .kh-bl > img.sq { border-radius: 22%; object-fit: contain; background: transparent; transition: box-shadow .14s, background-color .14s }
+.lbs .kh.on .kh-bl > img.sq { background: color-mix(in srgb, var(--text) 8%, var(--bg)); transition: box-shadow .3s .04s, background-color .2s .04s, opacity .2s }
+.lbs .kh-bl svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+.lbs .kh-arc { fill: none; stroke-linecap: round; stroke-dasharray: var(--l) 999; animation: kh-draw .6s var(--ease) backwards }
+@keyframes kh-draw { from { stroke-dasharray: 0 999 } }
+.lbs .kh.on .kh-bl > img.out, .lbs .kh.on .kh-bl svg.out { opacity: 0; transition: opacity .16s }
+.lbs .kh-bl > img.nu, .lbs .kh-mv.nu { animation: kh-in .22s .04s var(--ease) both }
+@keyframes kh-in { from { opacity: 0 } }
+.lbs .kh-mv.out { position: absolute; left: 0; right: 0; top: 0; opacity: 0; pointer-events: none; transition: opacity .12s }
+.lbs .kh.up .kh-mv.out { top: auto; bottom: 0 }
+.lbs .kh-c { position: absolute; top: -.6rem; z-index: 1; width: 23.5rem; overflow: hidden; border-radius: .75rem; background: var(--raise);
+  box-shadow: inset 0 0 0 1px var(--hair), 0 18px 44px rgba(var(--shade), .5); transform-origin: 2.5rem .6rem; scale: .86; opacity: 0; transition: scale .1s, opacity .1s }
+.lbs .kh.on .kh-c { scale: 1; opacity: 1; transition: scale .34s .14s var(--ease), opacity .2s .14s, height .28s var(--ease) }
+.lbs .kh.up .kh-c { top: auto; bottom: -.6rem; display: flex; flex-direction: column; justify-content: flex-end; transform-origin: 2.5rem calc(100% - .6rem) }
+.lbs .kh.up .kh-mv { display: flex; flex-direction: column }
+.lbs .kh.up .kh-h { order: 1; border-top: 1px solid var(--hair) }
+.lbs .kh.up .kh-h + * { border-top: 0 }
+.lbs .kh-h { min-height: 2.25rem; padding: .55rem .95rem .5rem calc(var(--kh-in, 2.5rem) + 2.55rem); background: radial-gradient(120% 160% at 0 0, color-mix(in srgb, var(--res) 14%, transparent), transparent 60%) }
+.lbs .kh.up .kh-h { background: radial-gradient(120% 160% at 0 100%, color-mix(in srgb, var(--res) 14%, transparent), transparent 60%) }
+.lbs .kh-h h3 { display: flex; align-items: baseline; gap: .45rem; margin: 0; font: 800 1.06rem/1.05 var(--display); letter-spacing: -.01em; color: var(--text) }
+.lbs .kh-sq { font: 700 .62rem/1 var(--mono); letter-spacing: 0; color: var(--muted) }
+.lbs .kh-cap { margin: .22rem 0 0; font: 400 .64rem/1.2 var(--mono); color: var(--muted) }
+.lbs .kh-cap b { font-weight: 700; color: var(--text) }
+.lbs .kh-s { padding: .7rem .95rem .8rem; border-top: 1px solid var(--hair) }
+.lbs .kh-s h4 { display: flex; justify-content: space-between; margin: 0 0 .55rem; font: 700 .7rem/1 var(--display); color: var(--text) }
+.lbs .kh-s h4 em { font: 500 .56rem/1 var(--mono); font-style: normal; color: var(--dim) }
+.lbs .kh-note { margin: 0; padding: .7rem .95rem .8rem; border-top: 1px solid var(--hair); font: 400 .62rem/1.45 var(--mono); color: var(--dim) }
+.lbs .kh-s .kh-note { padding: 0; border: 0 }
+.lbs .kh-sp { display: flex; height: 6px; gap: 2px }
+.lbs .kh-sp i { display: block; height: 100%; border-radius: 2px; transform-origin: left; animation: kh-grow .5s var(--ease) both }
+@keyframes kh-grow { from { transform: scaleX(0) } }
+.lbs .kh-ro { display: grid; gap: .1rem; margin: .5rem 0 0; padding: 0; list-style: none }
+.lbs .kh-ro li { display: grid; grid-template-columns: .42rem minmax(0, 1fr) 2.2rem 3.3rem auto; align-items: center; column-gap: .55rem; height: 1.7rem;
+  margin: 0 -.35rem; padding: 0 .35rem; border-radius: .4rem; font: 500 .62rem/1 var(--mono); color: var(--dim); opacity: .62 }
+.lbs .kh-ro li.on { opacity: 1; color: var(--text); background: color-mix(in srgb, var(--c) 9%, transparent) }
+.lbs .kh-ro li > i { width: .42rem; height: .42rem; border-radius: 1px; background: var(--c) }
+.lbs .kh-ro-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 .68rem/1 var(--body-font, Lato, sans-serif) }
+.lbs .kh-ro li > b { justify-self: end; font-weight: 700; color: color-mix(in srgb, var(--c) var(--figmix), var(--text)) }
+.lbs .kh-ro li > small { justify-self: end; font-size: .6rem }
+.lbs .kh-ro-k { display: grid; grid-template-columns: 1.15rem 1.15rem 1rem .85rem 1.15rem; align-items: center; column-gap: .18rem; margin-left: .35rem }
+.lbs .kh-ro-k img { width: 1.15rem; height: 1.15rem; object-fit: contain }
+.lbs .kh-ro-k img.s { width: 1rem; height: 1rem }
+.lbs .kh-ro-k img.e { border-radius: 50%; background: color-mix(in srgb, var(--text) 7%, var(--bg)); box-shadow: 0 0 0 1px var(--res-ink) }
+.lbs .kh-ro-k u { font: 700 .52rem/1 var(--mono); text-decoration: none; color: var(--muted) }
+.lbs .kh-bf { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none }
+.lbs .kh-bf li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: .55rem; align-items: center }
+.lbs .kh-bf li > img { width: 1.25rem; height: 1.25rem; border-radius: 50%; object-fit: contain }
+.lbs .kh-bf li > img.f { object-fit: cover; opacity: .75; box-shadow: 0 0 0 1px var(--hair-2) }
+.lbs .kh-nm { min-width: 0; font: 600 .72rem/1.15 var(--body-font, Lato, sans-serif); color: var(--text) }
+.lbs .kh-nm small { display: block; margin-top: .12rem; font: 400 .58rem/1 var(--mono); color: var(--dim) }
+.lbs .kh-fx { display: grid; justify-items: end; gap: .25rem; font: 400 .62rem/1 var(--mono); color: var(--muted); white-space: nowrap }
+.lbs .kh-fx b { font-weight: 700; color: var(--res-ink) }
+.lbs .kh-cov { display: inline-grid; grid-template-columns: 2.2rem auto; align-items: center; gap: .35rem; font: 500 .58rem/1 var(--mono); color: var(--dim); font-variant-numeric: tabular-nums }
+.lbs .kh-cov i { display: block; height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--ink, color-mix(in srgb, var(--text) 60%, transparent)) var(--c), color-mix(in srgb, var(--text) 12%, transparent) 0) }
+.lbs .kh-st { display: flex; gap: 1.1rem; font: 400 .62rem/1 var(--mono); color: var(--muted) }
+.lbs .kh-st b { margin-left: .3rem; font-weight: 700; color: var(--text) }
+.lbs .kh-pn { margin: 0 0 .35rem; font: 700 .76rem/1.2 var(--body-font, Lato, sans-serif); color: var(--text) }
+.lbs .kh-ds { margin: 0; font: 400 .74rem/1.55 var(--body-font, Lato, sans-serif); color: color-mix(in srgb, var(--text) 78%, transparent); text-wrap: pretty }
+.lbs .kh-trs { display: grid; gap: .55rem }
+.lbs .kh-tr { display: grid; grid-template-columns: .95rem minmax(0, 1fr); gap: .55rem; opacity: .46 }
+.lbs .kh-tr.on { opacity: 1 }
+.lbs .kh-tr-m { display: grid; place-items: center; width: .95rem; height: .95rem; margin-top: .1rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 38%, transparent) }
+.lbs .kh-tr.on .kh-tr-m { box-shadow: inset 0 0 0 1.5px var(--text) }
+.lbs .kh-tr.on .kh-tr-m::after { content: ""; width: .5rem; height: .27rem; margin-top: -.12rem; border-left: 2px solid var(--text); border-bottom: 2px solid var(--text); transform: rotate(-45deg) }
+.lbs .kh-tr-h { display: flex; align-items: center; gap: .4rem; font: 700 .78rem/1.2 var(--body-font, Lato, sans-serif); color: var(--text) }
+.lbs .kh-tr-h img { width: 1.05rem; height: 1.05rem; object-fit: contain }
+.lbs .kh-tr-h em { font: 500 .64rem/1 var(--mono); font-style: normal; color: var(--dim) }
+.lbs .kh-tr .kh-ds { margin-top: .15rem }
+:is(.reduce-animation, .no-entrance-anim) .lbs .kh * { transition: none !important; animation: none !important }
+.lbs .pix-row.tuned { background: linear-gradient(90deg, color-mix(in srgb, var(--pa) 18%, transparent), color-mix(in srgb, var(--pa) 7%, transparent) 42%, color-mix(in srgb, var(--pa) 14%, transparent)) }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.pix-row, .pix-list) { transition: none }
+.lbs .sdk { --b100: #b9cd2f; --b200: #ff0033; --sdk-ink: color-mix(in srgb, var(--res) 78%, var(--text));
+  position: fixed; inset: 0; z-index: 60; pointer-events: none; visibility: hidden; transition: visibility 0s .16s }
+.lbs .sdk.on { visibility: visible; transition: none }
+.lbs .sdk-p { position: absolute; left: 0; top: 0; overflow: hidden; border-radius: .7rem; background: color-mix(in srgb, var(--text) 3%, var(--bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent), 0 1px 2px color-mix(in srgb, #000 30%, transparent),
+    0 20px 46px -14px color-mix(in srgb, #000 62%, transparent);
+  opacity: 0; transition: opacity .12s }
+.lbs .sdk.on .sdk-p { opacity: 1; transition: opacity .2s }
+.lbs .sdk-tab { position: absolute; left: 0; top: 0; width: 3px; border-radius: 2px; background: var(--sdk-ink); opacity: 0; transition: opacity .12s }
+.lbs .sdk-ln { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0; transition: opacity .12s }
+.lbs .sdk-ln path { fill: none; stroke: color-mix(in srgb, var(--sdk-ink) 55%, transparent); stroke-width: 1 }
+.lbs .sdk.on:not(.drop) :is(.sdk-tab, .sdk-ln) { opacity: 1; transition: opacity .2s }
+.lbs .sdk-sw { position: relative; transition: height .26s var(--ease) }
+.lbs .sdk-mv { transition: opacity .12s }
+@keyframes sdk-in { from { opacity: 0 } }
+.lbs .sdk-id { display: flex; align-items: baseline; gap: .45rem; padding: .7rem .6rem 0; white-space: nowrap }
+.lbs .sdk-rk { font: 400 .6rem/1 var(--mono); color: var(--dim) }
+.lbs .sdk-h { display: flex; align-items: center; gap: .5rem; padding: .55rem .6rem .45rem; font: 500 .55rem/1 var(--mono); letter-spacing: .2em;
+  text-transform: uppercase; color: var(--muted); white-space: nowrap }
+.lbs .sdk-fill { flex: 1 }
+.lbs .sdk-grid { display: grid; grid-template-columns: auto repeat(var(--n), auto); gap: .08rem .5rem; padding: .05rem .6rem .6rem;
+  font: 400 .62rem/1.62 var(--mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--text); white-space: nowrap }
+.lbs .sdk-k { display: flex; align-items: center; gap: .38rem; text-align: left; color: var(--muted) }
+.lbs .sdk-k.ld { color: var(--text) }
+.lbs .sdk-hd { padding-bottom: .1rem; font-size: .5rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted) }
+.lbs .sdk-k.sdk-hd { padding-bottom: 0 }
+.lbs .sdk-hd.is-build { color: color-mix(in srgb, var(--text) 62%, transparent) }
+.lbs .sdk-hd.is-bench { color: color-mix(in srgb, var(--b100) 78%, var(--text)) }
+.lbs .sdk-hd.is-perfect { color: color-mix(in srgb, var(--b200) 78%, var(--text)) }
+.lbs .sdk-nil { color: color-mix(in srgb, var(--text) 34%, transparent) }
+.lbs .sdk-sep { grid-column: 1 / -1; height: 1px; margin: .3rem 0 .25rem; background: color-mix(in srgb, var(--text) 7%, transparent) }
+.lbs .sdk-g { display: inline-block; flex: none; width: .7rem; height: .7rem; background: var(--gc, color-mix(in srgb, var(--muted) 55%, var(--text)));
+  -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat }
+.lbs .sdk-lit { animation: sdk-in .24s ease both }
+.lbs .sdk-pd { position: relative; color: transparent }
+.lbs .sdk-pd::after { content: ""; position: absolute; right: 0; top: 50%; width: 2.6rem; height: .32rem; margin-top: -.16rem; border-radius: 2px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--text) 8%, transparent), color-mix(in srgb, var(--text) 22%, transparent), color-mix(in srgb, var(--text) 8%, transparent));
+  background-size: 200% 100%; animation: sdk-sh .9s linear infinite }
+@keyframes sdk-sh { to { background-position: -200% 0 } }
+.lbs .sdk-range { padding: .1rem .6rem .7rem }
+.lbs .sdk-track { position: relative; height: 4px; margin: .2rem 0 .4rem; border-radius: 2px; background: color-mix(in srgb, var(--text) 9%, transparent) }
+.lbs .sdk-track em { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: color-mix(in srgb, var(--sdk-ink) 55%, transparent) }
+.lbs .sdk-ends { display: flex; justify-content: space-between; font: 400 .5rem/1 var(--mono); color: var(--dim) }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.sdk-p, .sdk-tab, .sdk-ln, .sdk-sw, .sdk-mv) { transition: none }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.sdk-mv.nu, .sdk-lit, .sdk-pd::after) { animation: none }

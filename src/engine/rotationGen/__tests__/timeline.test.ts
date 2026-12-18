@@ -1481,7 +1481,7 @@ describe('reference timeline replay', () => {
     expect(grants.find((entry: RuntimeRecord) => entry.frame === 60)?.until).toBe(120)
     expect(grants.find((entry: RuntimeRecord) => entry.frame === 160)?.until).toBe(220)
   })
-  it('lands only the hits the reference landed', () => {
+  it('lands only the hits in the reference', () => {
     const all = play({ seconds: 1, events: [[0, 'swap', 0], [0, 'cast', 0, 'Basic - Press', -1]] })
     const two = play({ seconds: 1, events: [[0, 'swap', 0], [0, 'cast', 0, 'Basic - Press', 2]] })
     const none = play({ seconds: 1, events: [[0, 'swap', 0], [0, 'cast', 0, 'Basic - Press', 0]] })
@@ -1501,8 +1501,8 @@ describe('reference timeline replay', () => {
     expect(stacksOf(state, 8)).toBe(1)
   })
 
-  it('exposes to a cast\'s own rules the state it spends just ahead of it in the reference', () => {
-    // the reference reads a cast's held state at its hits: Unison spent by its Outro ends first
+  it('applies a state spent just before a cast to the cast\'s own rules', () => {
+    // the reference reads a cast's held state at its hits, so a Unison spent by its Outro ends first
     const answer = [{ id: 1, when: 'afterCast', actions: [10], conditions: [{ path: 'effects.7.stacks', operator: 'gte', value: 1 }],
       operations: [{ op: 'grantEffect', effect: 8, recipient: 'self', stacks: 1 }] }]
     const { state } = play({ seconds: 1, events: [[0, 'swap', 0], [0, 'state', 0, 'Kit: Stance', 1, 0],
@@ -1540,7 +1540,7 @@ describe('reference timeline replay', () => {
       [30, 'cast', 0, 'Basic - Press', -1]] }, [], rules, [], effects)
     expect(capped.kits[1].inflicts.has('glacioChafe')).toBe(true)
     expect(stacksOf(capped.state, 8)).toBe(1)
-    // the held rise itself is not a second application
+    // a rise in the held state is not a second application
     const rising = play({ seconds: 1, events: [[0, 'swap', 0], [0, 'status', 0, 'glacioChafe', 1]] }, [], rules, [], effects)
     expect(stacksOf(rising.state, 8)).toBe(0)
   })
@@ -1555,9 +1555,9 @@ describe('reference timeline replay', () => {
     const { kits, state } = play({ seconds: 2, events: [[0, 'swap', 0], [0, 'state', 0, 'Tune Strain - Shifting', 1, -2],
       [0, 'cast', 0, 'Basic - Press', -1], [30, 'cast', 0, 'Basic - Press', -1]] }, [], rules, [], effects)
     expect(kits[1].inflicts.has('tuneStrainShifting')).toBe(false)
-    // both presses apply it again: each is an application the equipment responds to
+    // both presses apply it again, and equipment responds to each application
     expect(stacksOf(state, 7)).toBe(2)
-    // and a Shifting is not a negative status
+    // a Shifting is not a negative status
     expect(stacksOf(state, 8)).toBe(0)
   })
 
@@ -1589,12 +1589,34 @@ describe('reference timeline replay', () => {
       .map((row: RuntimeRecord) => [row.frame, row.stacks, row.until])).toEqual([[5, 1, 65], [55, 1, 115]])
   })
 
-  it('writes a control only where the editor can, and skips the rest', () => {
+  it('writes only controls supported by the editor', () => {
     const events: ActionTimeline['events'] = [[0, 'swap', 0], [5, 'control', 'enemy.status.tuneStrain', 1]]
     const open = play({ seconds: 1, events }, ['enemy.status.tuneStrain'])
     const closed = play({ seconds: 1, events })
     expect(open.state.trace.some((entry: RuntimeRecord) => entry.type === 'control' && entry.path === 'enemy.status.tuneStrain')).toBe(true)
     expect(open.skipped).toHaveLength(0)
     expect(closed.skipped).toHaveLength(1)
+  })
+
+  it('drives weapon stacks from captured Interfered controls after landed hits', () => {
+    const { kits, combat } = setup([], [])
+    const weapon = structuredClone(gear.weapons['21040045'].variants[0])
+    combat.members[0].weapon = weapon
+    const [effectId] = Object.keys(weapon.effects)
+    const path = 'enemy.status.tuneStrain'
+    const { state } = playTimeline(kits, combat, { seconds: 4, events: [
+      [0, 'cast', 0, 'Basic - Press', -1],
+      [20, 'control', path, 2],
+      [25, 'cast', 0, 'Basic - Press', -1],
+      [55, 'cast', 0, 'Basic - Press', -1],
+      [80, 'control', path, 0],
+      [90, 'cast', 0, 'Basic - Press', -1],
+    ] }, new Set([path]), new Set())
+    const grants = state.trace.filter((row: RuntimeRecord) =>
+      row.type === 'effect' && String(row.effectId) === effectId && row.stacks > 0)
+    expect(grants.map((row: RuntimeRecord) => [row.frame, row.stacks, row.until]))
+      .toEqual([[25, 1, 205], [55, 2, 235]])
+    expect(state.enemy.tuneStrainInterfered).toBe(false)
+    expect(state.enemy.tuneStrainInterferedStacks).toBe(0)
   })
 })

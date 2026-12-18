@@ -1,50 +1,50 @@
 /*
   Author: Runor Ewhro
-  description: POST /benchmarks: scores a cell's 100% (bench) and 200% (perfect) builds for the board's stat and dpr
-               readout. the cards come from the ruleset's benchmark file (scripts/anchorgen benchmarks.ts, beside the
-               ruleset in LB_DATA): the anchor state whose bench and perfect damage are the cell's anchors names them,
-               so the builds scored are the ones the anchors were measured on. reachable only through the api's SCORER
-               binding (api/board/benchmarks.ts), which stores each answer.
+  description: POST /benchmarks: scores a cell's 100% (bench) and 200% (perfect) builds for the board's stat and DPR
+               readout, from the ruleset's benchmark file (scripts/anchorgen benchmarks.ts). the cell's anchors
+               identify the anchor state, so the scored builds are the ones its anchors were measured on.
 */
 
 import type { BuildSnapshot } from '@lb/contract/snapshot'
 import type { CellBenchmark } from '@lb/contract/api'
-import type { ScenarioBenchmarksFile } from '@lb/contract/ruleset'
-import { benchmarksKey, getRuleset } from '../db/rulesets.ts'
+import { scenarioParts, type ScenarioBenchmarksFile } from '@lb/contract/ruleset'
+import { getRuleset } from '../db/rulesets.ts'
 import type { ScorerEnv } from '../env.ts'
-import { groupScores, type ScorerServices } from './job.ts'
+import { scoreBuilds } from './score.ts'
+import type { ScorerServices } from './session.ts'
+import { benchmarksKey } from '../shared/r2.ts'
 
 export interface BenchmarkRequest {
   rid: string
   // the scenario within its ruleset: <resonator>:<team>:<weapon>
   key: string
   seq: number
-  // the cell's anchors, which name its state
+  // the cell's anchors, which identify its state
   bench: number
   perfect: number
 }
 
 export interface BenchmarkReply {
   mode: ScenarioBenchmarksFile['mode']
-  // outside need, null. else the lowest and highest states' energy regen, and every state whose anchors are the
-  // cell's: neighbouring states often share both builds, and the build's own energy regen picks among them
+  // null outside `need`; else the lowest and highest states' energy regen, and every state with the cell's anchors,
+  // because neighbouring states can share both builds
   energyRegen: { states: number[]; low: number; high: number } | null
   bench: CellBenchmark | null
   perfect: CellBenchmark | null
 }
 
-export const isBenchmarkRequest = (value: unknown): value is BenchmarkRequest => {
+const isBenchmarkRequest = (value: unknown): value is BenchmarkRequest => {
   const body = value as BenchmarkRequest
   return !!body && typeof body.rid === 'string' && typeof body.key === 'string' && /^\d+:[^:]+:\d+$/.test(body.key)
     && Number.isInteger(body.seq) && body.seq >= 0 && body.seq <= 6 && Number.isFinite(body.bench) && Number.isFinite(body.perfect)
 }
 
-// anchors are written once from the generator's numbers and stored as read, so a state matches to rounding at most
+// anchors are written once from the generator's numbers and stored unchanged, so a state matches to rounding at most
 const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
 
-// the cell's benchmark builds scored, or null when the ruleset has no benchmark cards for its state
-export async function scoreBenchmarks(env: ScorerEnv, request: BenchmarkRequest, services: ScorerServices = {}): Promise<BenchmarkReply | null> {
-  const [resonator, team, weapon] = request.key.split(':') as [string, string, string]
+// the scores of the cell's benchmark builds, or null when the ruleset has no benchmark cards for its state
+async function scoreBenchmarks(env: ScorerEnv, request: BenchmarkRequest, services: ScorerServices = {}): Promise<BenchmarkReply | null> {
+  const { resonatorId: resonator, teamId: team, weaponId: weapon } = scenarioParts(request.key)
   const object = await env.LB_DATA.get(benchmarksKey(request.rid, `${resonator}/${team}-${weapon}.json`))
   if (!object) return null
   const file = await object.json<ScenarioBenchmarksFile>()
@@ -53,7 +53,7 @@ export async function scoreBenchmarks(env: ScorerEnv, request: BenchmarkRequest,
   if (!states || !state) return null
   const ruleset = await getRuleset(env.LB, request.rid)
   if (!ruleset) throw new Error(`ruleset ${request.rid} is not published`)
-  // the card as the anchor generator's verify stage scores it: the scenario's weapon, levels maxed by scoring
+  // the card in the form the anchor generator's verify stage scores: the scenario's weapon, levels maxed by scoring
   const snapshotOf = (card: number): BuildSnapshot => ({ v: 1, gameVer: ruleset.game_ver, uid: '', name: null,
     resonator: { id: resonator, level: 90, sequence: request.seq, skillLevels: {} }, weapon: { id: weapon, level: 90 },
     echoes: file.cards[card]!.map((at, slot) => {
@@ -63,7 +63,7 @@ export async function scoreBenchmarks(env: ScorerEnv, request: BenchmarkRequest,
     }) } as BuildSnapshot)
   const cards = [state[3], state[4]]
   const present = cards.filter((card): card is number => card != null)
-  const { scores } = await groupScores(env, request, present.map(snapshotOf), services, 'full')
+  const { scores } = await scoreBuilds(env, request, present.map(snapshotOf), { detail: 'full', lane: 'bulk', checks: true }, services)
   const scored = new Map(present.map((card, index) => [card, scores[index]!]))
   const benchmark = (card: number | null): CellBenchmark | null => {
     const score = card == null ? null : scored.get(card)

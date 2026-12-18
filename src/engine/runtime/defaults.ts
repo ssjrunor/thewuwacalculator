@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: provides default state factories and initialization helpers for
-               resonators, teams, optimizer settings, and persisted app state.
+  description: default state factories and initialization helpers for resonators, teams, optimizer settings and
+               persisted app state.
 */
 
 import {
@@ -141,6 +141,7 @@ export type PersistedUnknown = Omit<PersistedState, 'version' | 'ui' | 'simulati
     | 'preferences'
     | 'suggsViewMode'
     | 'rotationEditorPreferences'
+    | 'leaderboardPreferences'
   > & {
     themePreference?: UiState['themePreference']
     historyMax?: UiState['historyMax']
@@ -148,6 +149,7 @@ export type PersistedUnknown = Omit<PersistedState, 'version' | 'ui' | 'simulati
     preferences?: UiState['preferences']
     suggsViewMode?: UiState['suggsViewMode']
     rotationEditorPreferences?: UiState['rotationEditorPreferences']
+    leaderboardPreferences?: UiState['leaderboardPreferences']
   }
 }
 import type {
@@ -190,6 +192,7 @@ import {
 } from '@/engine/runtime/weaponState'
 import { APP_STATE_VER } from '@/domain/entities/appStateVersion'
 import { makeDefaultRotationEditorPreferences } from '@/domain/entities/rotationEditorPreferences'
+import { makeDefaultLeaderboardPreferences } from '@/domain/entities/leaderboardPreferences'
 import {
   repairEchoLoadoutForCatalog,
   repairSavedEchoForCatalog,
@@ -492,6 +495,7 @@ export function cloneOptSets(
   }
 }
 
+// a weapon with its catalog attack, or the resonator's default when its id is unknown
 function normWeaponForSeed(
     seed: Pick<ResSeed, 'defaultWeaponId' | 'weaponType'>,
     weapon: Pick<WeaponState, 'id' | 'level' | 'rank'>,
@@ -501,6 +505,7 @@ function normWeaponForSeed(
     : mkDefSeedWpnMkSt(seed)
 }
 
+// a weapon with its catalog attack; an unknown weapon is returned with its stored values
 function preserveWeaponForSeed(
     seed: Pick<ResSeed, 'defaultWeaponId' | 'weaponType'> | null,
     weapon: Pick<WeaponState, 'id' | 'level' | 'rank'> & Partial<Pick<WeaponState, 'baseAtk'>>,
@@ -537,8 +542,7 @@ function isKnownCombatTarget(enemy: EnemyProfile): boolean {
     return false
   }
 
-  // custom targets and default placeholders are scenario identities without
-  // effect source packages.
+  // custom targets and default placeholders are scenario identities without effect source packages
   if (
     enemy.source === 'custom'
     || enemy.id === NONE_ENEMY_ID
@@ -551,9 +555,8 @@ function isKnownCombatTarget(enemy: EnemyProfile): boolean {
     return true
   }
 
-  // most catalog enemies have no effect package, so sourcesByKey cannot be
-  // used as catalog membership. preserve numeric catalog ids and drop the
-  // obviously unknown ones used by cross-catalog repair.
+  // accept numeric catalog ids and drop the unknown ones used by cross-catalog repair; sourcesByKey does not list every
+  // catalog enemy, because most have no effect package
   return enemy.source === 'catalog' && /^\d+$/.test(enemy.id)
 }
 
@@ -565,6 +568,7 @@ function normEnemyForCatalog(enemy: EnemyProfile | undefined): EnemyProfile {
   return cloneEnemyPr(enemy)
 }
 
+// every feature id in the catalog, or an empty set before the catalog loads
 function getCatalogFeatureIds(): ReadonlySet<string> {
   try {
     return getKnownFeatureIds()
@@ -573,6 +577,7 @@ function getCatalogFeatureIds(): ReadonlySet<string> {
   }
 }
 
+// remove feature nodes and attachments missing from the catalog, recursing into repeat, uptime and loop bodies
 function normFeatureNodesForCatalog(
   nodes: RotationNode[],
   featureIds: ReadonlySet<string>,
@@ -636,6 +641,7 @@ function normFeatureNodesForCatalog(
   return next
 }
 
+// migrate a stored rotation's items and drop features missing from the catalog
 function normRotationForCatalog(rotation: RotationState, resonatorId: string): RotationState {
   const featureIds = getCatalogFeatureIds()
   const previousSequence = normFeatureNodesForCatalog(
@@ -644,8 +650,7 @@ function normRotationForCatalog(rotation: RotationState, resonatorId: string): R
   const defaultSequence = getDefaultRotation(resonatorId)?.items ?? []
   return {
     ...rotation,
-    // preserve only legacy advanced content until it can be archived. compact
-    // manual sequences no longer participate in or persist with a scenario.
+    // return advanced rotation content for archiving; compact manual sequences are not part of a scenario
     sequence: previousSequence.length > 0 && !isRotationSequence(previousSequence, resonatorId)
       ? previousSequence
       : cloneRotationNodes(defaultSequence),
@@ -808,6 +813,7 @@ function applySttDflt(seed: ResSeed, runtime: ResRuntime): ResRuntime {
   }, runtime)
 }
 
+// write the default values of a resonator's states into copied controls
 export function applySeedStt(
     seed: ResSeed,
     localState: SlotLocalState,
@@ -842,6 +848,7 @@ export function cloneSlotRml(routing?: SlotRatingState): SlotRatingState {
   }
 }
 
+// put the active resonator first and clear unknown or repeated teammates
 export function normProfTeam(
     actResId: string,
     team: TeamSlots,
@@ -940,6 +947,7 @@ export function makeTeamMember(seed: ResSeed): TeamMemRt {
   }
 }
 
+// expand a stored teammate into a full runtime: max level, skills, traces and weapon level
 export function matTeamMemRt(
     seed: ResSeed,
     teamMember: TeamMemRtVie,
@@ -968,6 +976,7 @@ export function matTeamMemRt(
   }
 }
 
+// point equipped echoes at the inventory entry with the same signature when their stored uid matches none
 function relinkEquippedEchoUids(
     profiles: LegacyProfileMap,
     inventoryEchoes: SavedEcho[],
@@ -1034,6 +1043,8 @@ function relinkEquippedEchoUids(
   return changed ? nextProfiles : profiles
 }
 
+// split a profile's controls by member: the primary reads unprefixed keys and its own team prefix, and a teammate
+// reads its prefix with the prefix removed and manual buff keys excluded
 function legacyMemberControls(
   controls: Record<string, boolean | number | string>,
   resonatorId: string,
@@ -1056,6 +1067,7 @@ function legacyMemberControls(
   )
 }
 
+// build a scenario member from a full profile and its controls
 function profileScenarioMember(
   profile: ResProf,
   controls: Record<string, boolean | number | string>,
@@ -1091,6 +1103,7 @@ export function makeScenarioMemberFromProfile(profile: ResProf): ScenarioTeamMem
   )
 }
 
+// build a scenario member from a stored teammate, or null for an unknown resonator
 function compactScenarioMember(
   compact: TeamMemRt,
   activeProfile: ResProf,
@@ -1126,6 +1139,8 @@ function compactScenarioMember(
   }
 }
 
+// convert target routes keyed by resonator id into routes keyed by member id; routes to resonators outside the team
+// are dropped
 function legacyScenarioRouting(
   profile: ResProf,
   members: readonly ScenarioTeamMember[],
@@ -1156,6 +1171,8 @@ function legacyScenarioRouting(
   return { bySourceMemberId }
 }
 
+// build the workspace scenario from stored profiles: the active profile first, then its teammates, with their manual
+// buffs, target and program
 export function makeScenarioFromProfiles(
   profiles: LegacyProfileMap,
   session: CombatSession | null | undefined,
@@ -1209,6 +1226,7 @@ export function makeScenarioFromProfiles(
   }
 }
 
+// a member repaired against the catalog, or none for an unknown resonator
 function normalizeScenarioMember(member: ScenarioTeamMember): ScenarioTeamMember[] {
   const seed = getResSeedBy(member.resonatorId)
   if (!seed) return []
@@ -1233,6 +1251,8 @@ function normalizeScenarioMember(member: ScenarioTeamMember): ScenarioTeamMember
   } satisfies ScenarioTeamMember]
 }
 
+// repair a stored scenario against the catalog: drop unknown members with their routes and manual effects, and fill
+// missing fields from `fallback`; a scenario without known members returns `fallback`
 function normalizeScenario(
   scenario: CombatScenario,
   fallback: CombatScenario,
@@ -1258,6 +1278,7 @@ function normalizeScenario(
     ...(scenario.dormantMembersByResonatorId ? {
       dormantMembersByResonatorId: Object.fromEntries(
         Object.entries(scenario.dormantMembersByResonatorId).flatMap(([resonatorId, saved]) => {
+          // drop a dormant member stored under another id or present in the team
           if (saved.member.resonatorId !== resonatorId
             || members.some((member) => member.resonatorId === resonatorId)) return []
           const member = normalizeScenarioMember(saved.member)[0]
@@ -1335,15 +1356,17 @@ interface InitializedData {
   runtimeRevision: number
 }
 
-// legacy calculator payloads mixed workspace state with saved artifacts.
+// calculator payloads can mix workspace state with saved artifacts
+// normalize stored profiles, inventory and settings, accepting each collection from the library or the simulation
+// domain
 function mkInitData(
   base?: PersistedUnknown['simulation'],
   saved?: PersistedUnknown['library'],
 ): InitializedData {
   const runtimeRevision = Math.max(0, Math.floor(base?.runtimeRevision ?? 0))
   const baseProfiles = normProfsCat(structuredClone(base?.profiles ?? {}))
-  // equipped echoes reserve their uids before inventory duplicates are repaired,
-  // preserving references from loadouts into the saved inventory.
+  // equipped echoes reserve their uids before inventory duplicates are repaired, which preserves references from
+  // loadouts into the saved inventory
   const invChs: SavedEcho[] = dedupeEchoUids(
     structuredClone(saved?.echoes ?? base?.inventoryEchoes ?? []).map((entry) => ({
       ...entry,
@@ -1403,6 +1426,7 @@ function normTmCat(teamMember: TeamMemRt): TeamMemRt {
   }
 }
 
+// the controls under `prefix`, with the prefix removed
 function xtrNsCtrls(
   controls: Record<string, boolean | number | string>,
   prefix: string,
@@ -1418,6 +1442,7 @@ function xtrNsCtrls(
   return scoped
 }
 
+// normalize each teammate's prefixed controls against a maxed runtime of that teammate
 function normTmNsCtrls(
   runtime: ResRuntime,
   controls: Record<string, boolean | number | string>,
@@ -1471,6 +1496,7 @@ function normTmNsCtrls(
   return nextControls
 }
 
+// normalize a profile's controls and combat state against its repaired build
 function normPrfLcl(
   resonatorId: string,
   profile: ResProf,
@@ -1513,6 +1539,7 @@ function normPrfLcl(
   }
 }
 
+// repair a stored profile's weapon, echoes, controls, rotation and teammates against the catalog
 function normProfCat(
   resonatorId: string,
   profile: ResProf,
@@ -1602,6 +1629,7 @@ type LegacySavedRotation = {
   updatedAt: number
 }
 
+// the scenario for a saved rotation without one, from its profile snapshot or the resonator's defaults
 function savedRotationFallbackScenario(entry: LegacySavedRotation): CombatScenario {
   const scenarioContextId = entry.scenario?.team.members[0]?.resonatorId
   const requestedId = entry.resonatorId ?? scenarioContextId
@@ -1617,7 +1645,7 @@ function savedRotationFallbackScenario(entry: LegacySavedRotation): CombatScenar
   )
 }
 
-/** normalizes all legacy saved-rotation shapes into scenario-backed artifacts. */
+// normalizes every stored saved-rotation shape into scenario-backed artifacts
 function normRotsCat(rotations: LegacySavedRotation[]): SavedRotation[] {
   return rotations.map((entry) => {
     const fallback = savedRotationFallbackScenario(entry)
@@ -1645,6 +1673,7 @@ function normRotsCat(rotations: LegacySavedRotation[]): SavedRotation[] {
   })
 }
 
+// repair saved scenarios and name the unnamed ones after their context resonator
 function normScenariosCat(entries: SavedScenario[]): SavedScenario[] {
   return entries.map((entry) => {
     const context = entry.scenario.team.members.find(
@@ -1670,6 +1699,8 @@ function normScenariosCat(entries: SavedScenario[]): SavedScenario[] {
   })
 }
 
+// build the app state from any accepted persisted shape: normalize the library, select one scenario per context
+// resonator, create scenarios for profiles without one, and fill missing ui preferences
 export function initAppState(
     state: PersistedUnknown,
 ): HydratedAppState {
@@ -1695,6 +1726,7 @@ export function initAppState(
     const normalized = normalizeScenario(candidate, scenario, runtimeRevision)
     return [scenarioId, { ...normalized, id: scenarioId }]
   })) as ScenarioWorkspace['scenariosById']
+  // the stored selection, else the current workspace scenario
   const selectedStoredId = state.combat?.selectedScenarioId
   const selectedStored = selectedStoredId ? normalizedScenarios[selectedStoredId] : null
   const selectedScenario = selectedStored ?? scenario
@@ -1707,6 +1739,7 @@ export function initAppState(
   ].filter((id, index, values) => values.indexOf(id) === index && Boolean(normalizedScenarios[id]))
   const selectedContextId = contextScenarioMember(selectedScenario).resonatorId
   const contextIds = new Set<string>()
+  // store one scenario per context resonator, which is the selected one for its own context
   const order = sourceOrder.filter((id) => {
     const candidate = normalizedScenarios[id]
     if (!candidate) return false
@@ -1724,6 +1757,7 @@ export function initAppState(
     scenariosById: Object.fromEntries(order.map((id) => [id, normalizedScenarios[id]])),
   }
 
+  // add a scenario for each profile whose resonator has none
   for (const profile of Object.values(profiles)) {
     if (scenarioIdForContextResonator(combat, profile.resonatorId)) continue
     const id = combatScenarioId(`legacy:${profile.resonatorId}`)
@@ -1780,19 +1814,21 @@ export function initAppState(
         ...defaultSavedPrefs(),
         ...rawUi.savedRotationPreferences,
       },
+      leaderboardPreferences: rawUi.leaderboardPreferences ?? makeDefaultLeaderboardPreferences(),
     },
     combat,
     library,
     simulation: {
       ...simulation,
-      // v28 snapshots predate the owner key. their one settings object belongs
-      // to the scenario that was selected when the snapshot was written.
+      // v28 snapshots have no owner key, and their one settings object belongs to the scenario selected when the snapshot
+      // was written
       optimizerSettingsResonatorId:
         simulation.optimizerSettingsResonatorId ?? selectedContextId,
     },
   }
 }
 
+// the state of a first visit: one scenario on the fallback resonator and default preferences
 export function makeAppState(
     theme: ThemeMode = 'dark',
 ): HydratedAppState {
@@ -1836,6 +1872,7 @@ export function makeAppState(
       compressedExports: true,
       rotationEditorPreferences: makeDefaultRotationEditorPreferences(),
       savedRotationPreferences: defaultSavedPrefs(),
+      leaderboardPreferences: makeDefaultLeaderboardPreferences(),
     },
     simulation: {},
   })

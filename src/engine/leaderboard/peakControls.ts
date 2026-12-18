@@ -1,28 +1,23 @@
 /*
   Author: Runor Ewhro
-  description: the conditions a rotation reaches, each at its highest value
-               during the run: a toggle on once it is ever on, a number or stack
-               count at its largest value, a select at its highest option index.
-               scoring reads them from its existing run and stores them on the
-               scored input, so a card's scenario starts with every effect its
-               rotation enables and its combat stats include them. runs are
-               unaffected because the preamble writes every state before the
+  description: a rotation's conditions at their highest values during the run (toggles on, the largest number or stack
+               count, the highest option index), stored on the scored input so a card's combat stats include every
+               effect its rotation enables. runs are unaffected, because the preamble writes every state before the
                first hit.
 */
 
 import type { CombatScenario } from '@/domain/entities/combatScenario'
 import type { ScenarioInput } from '@/domain/leaderboard/scenarioInput'
 import type { ResRuntime } from '@/domain/entities/runtime'
-import type { RotationNode, RuntimeValue, SourceState } from '@/domain/gameData/contracts'
+import type { RuntimeValue, SourceState } from '@/domain/gameData/contracts'
 import type { InspectEntry } from '@/engine/rotation/runTypes'
-import { executeCombatScenarioProgram, prepareCombatScenario } from '@/engine/pipeline/combatScenario'
 import { rotationMemberStates } from '@/engine/rotation/openingChoices'
 import { projectScenarioEngineRuntimes } from '@/engine/runtime/scenarioRuntime'
 
-/** each member's peak control values, by resonator id. */
+// each member's peak control values, by resonator id
 export type PeakControls = Record<string, Record<string, RuntimeValue>>
 
-/** the higher of two values of one control; strings that are not known select options keep the earlier value. */
+// the higher of two values of one control; a string outside the known select options leaves the earlier value
 function higher(state: SourceState | undefined, held: RuntimeValue, next: RuntimeValue): RuntimeValue {
   if (state?.kind === 'select') {
     const at = (value: RuntimeValue) => (state.options ?? []).findIndex((option) => String(option.id) === String(value))
@@ -33,10 +28,10 @@ function higher(state: SourceState | undefined, held: RuntimeValue, next: Runtim
   return held
 }
 
-/** every member control at the highest value a hit of the run saw it at, read off the run's inspection snapshots. */
+// the highest value of every member control at a hit of the run, read from the run's inspection snapshots
 export function peaksOfRun(scenario: CombatScenario, inspection: readonly InspectEntry[]): PeakControls {
   const { subjectRuntime } = projectScenarioEngineRuntimes(scenario)
-  // a member's states depend on its equipment, which the run never changes, so one lookup per member covers every snapshot
+  // look up a member's states once, because they depend on its equipment, which is fixed during a run
   const statesById = new Map<string, Map<string, SourceState>>()
   const statesOf = (runtime: ResRuntime) => {
     let states = statesById.get(runtime.id)
@@ -59,13 +54,7 @@ export function peaksOfRun(scenario: CombatScenario, inspection: readonly Inspec
   return peaks
 }
 
-/** runs the scenario's program and returns its peaks. */
-export function peakControls(scenario: CombatScenario, program: RotationNode[] = scenario.program.program): PeakControls {
-  const result = executeCombatScenarioProgram(prepareCombatScenario(scenario), program)
-  return result ? peaksOfRun(scenario, result.inspection) : {}
-}
-
-/** the input with each member's peaks applied for createScenario to seed; members the run never reached are unchanged. */
+// the input with each member's peaks, for createScenario; members without recorded peaks are unchanged
 export function withInputPeaks(input: ScenarioInput, peaks: PeakControls): ScenarioInput {
   return { ...input, members: input.members.map((member) => {
     const peak = peaks[member.resonatorId]

@@ -1,11 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: prepares player, ownership-claim and session records. a uid only
-               groups builds; a session acts for its account's linked uids, or,
-               signed out, for the uids it claimed with fresh cards.
+  description: player, uid claim and session records. a session acts for its account's linked uids or, signed out, for
+               the uids it claimed with fresh cards.
 */
 
-import { uuidv7 } from '../lib/ids.ts'
+import { uuidv7 } from '../shared/ids.ts'
 import { blocking } from './sanctions.ts'
 
 export interface PlayerRow {
@@ -23,12 +22,12 @@ export interface PlayerRow {
   ver: number
 }
 
-// bumps ver for a board-relevant change stored outside the players row (a ban issued or lifted)
+// increment ver for a board-relevant change stored outside the players row (a ban issued or lifted)
 export const bumpPlayerStatement = (db: D1Database, uid: string) => db.prepare('UPDATE players SET ver = ver + 1 WHERE uid = ?').bind(uid)
 
 export interface SessionRow {
   token_hash: string
-  // the signed-in account; null for a claim session, which acts only for its held uids
+  // the signed-in account; null for a claim session, which acts only for its claimed uids
   account_id: string | null
   claim_id: string | null
   created_at: number
@@ -36,42 +35,41 @@ export interface SessionRow {
   revoked_at: number | null
 }
 
-// the server a uid belongs to is its first digit, stored as is; the app maps digits to server names, so stored rows
-// never contain a server name
-export function regionOf(uid: string): string | null {
+// a uid's server digit, its first; the app maps digits to server names
+function regionOf(uid: string): string | null {
   return /^\d{9}$/.test(uid) ? uid[0] : null
 }
 
-// the condition for showing a player without a name or profile: their own choice. `p` is a players row alias, and
-// every query naming players selects it as `masked`
+// the sql condition for showing a player without a name or profile (the player's choice); `p` is the players row
+// alias, selected as `masked` by every query naming players
 export const maskedSql = (p: string) => `(${p}.anonymous = 1)`
 export const isMasked = (player: Pick<PlayerRow, 'anonymous'>): boolean => player.anonymous === 1
 
 export const getPlayer = (db: D1Database, uid: string) =>
   db.prepare('SELECT * FROM players WHERE uid = ?').bind(uid).first<PlayerRow>()
 
-// a player anyone may look up (listed_players: not banned)
+// a player visible to lookups (listed_players: not banned)
 export const getListedPlayer = (db: D1Database, uid: string) =>
   db.prepare('SELECT * FROM listed_players WHERE uid = ?').bind(uid).first<PlayerRow>()
 
-// the row of a uid an uploaded image names, with nothing read off that image: it is only a key until a card is
-// verified
+// a players row for a uid read from an uploaded image, without its name until a card is verified
 export const addPlayerStatement = (db: D1Database, uid: string, now: number) =>
   db.prepare(`INSERT INTO players (uid, region, last_name, name_at, hide_uid, first_seen_at, last_seen_at)
     VALUES (?, ?, NULL, NULL, 0, ?, ?) ON CONFLICT (uid) DO NOTHING`).bind(uid, regionOf(uid), now, now)
 
-// repeat reads update the display name and last-seen time without resetting privacy settings.
-// whether the name on the incoming row (`excluded`) replaces the stored one: it is read, and its card was drawn no
-// earlier than the stored name's (an undated stored name is always replaced)
+// repeat reads update the display name and last-seen time and leave privacy settings unchanged. an incoming name
+// (`excluded`) replaces the stored one when it was read and its card was drawn at or after the stored name's, or the
+// stored name is undated
 const NEWER_NAME = `(excluded.last_name IS NOT NULL AND (players.name_at IS NULL OR excluded.name_at >= players.name_at))`
 
-// staff name a player as their card shows them; the name dates from that card, or stays dated by a newer one
+// staff set a player's name from their card; the name uses that card's date, or the stored date when that is newer
 export function renamePlayerStatement(db: D1Database, uid: string, name: string, drawnAt: number) {
   return db.prepare(`UPDATE players SET last_name = ?1, name_at = MAX(COALESCE(name_at, 0), ?2), ver = ver + (last_name IS NOT ?1)
     WHERE uid = ?3`).bind(name, drawnAt, uid)
 }
 
-// records a uid seen on a card; `nameAt` is the card's first-drawn date, and an older card does not rename the player
+// records a uid read from a card; `nameAt` is the card's first-drawn date, and an older card does not rename the
+// player
 export function upsertPlayerStatement(db: D1Database, player: { uid: string; name: string | null; nameAt: number }, now: number) {
   return db.prepare(`INSERT INTO players (uid, region, last_name, name_at, hide_uid, first_seen_at, last_seen_at)
     VALUES (?, ?, ?, ?, 0, ?, ?)
@@ -96,44 +94,81 @@ export function insertClaimStatement(db: D1Database, claim: { uid: string; cardI
 }
 
 // only unrevoked sessions expiring strictly after the request time authenticate; `stopped` is 1 when a sanction
-// blocks the session's account, and such a session acts for no uid
+// blocks the session's account, which leaves the session without uids
 export const findLiveSession = (db: D1Database, tokenHash: string, now: number) =>
   db.prepare(`SELECT s.*,
       EXISTS (SELECT 1 FROM sanctions x WHERE x.subject_kind = 'account' AND x.subject_id = s.account_id AND ${blocking('x', '?2')}) AS stopped
     FROM sessions s WHERE s.token_hash = ?1 AND s.revoked_at IS NULL AND s.expires_at > ?2`)
     .bind(tokenHash, now).first<SessionRow & { stopped: 0 | 1 }>()
 
+export interface ActingRow {
+  token_hash: string
+  account_id: string | null
+  expires_at: number
+  acted_by: string
+  staff_token: string
+  uid: string | null
+}
+
+// a live acting session (auth/acting.ts): valid with the live session of the curator who started it (`staffToken`,
+// the token hash of the request's lb_session) while that curator has a role in `actingRoles`
+export const findActingSession = (db: D1Database, tokenHash: string, staffToken: string, actingRoles: readonly string[], now: number) =>
+  db.prepare(`SELECT s.token_hash, s.account_id, s.expires_at, a.acted_by, a.staff_token, a.uid
+    FROM sessions s JOIN acting_sessions a ON a.token_hash = s.token_hash
+    WHERE s.token_hash = ?1 AND s.revoked_at IS NULL AND s.expires_at > ?2 AND a.staff_token = ?3
+      AND EXISTS (SELECT 1 FROM sessions c WHERE c.token_hash = a.staff_token AND c.account_id = a.acted_by
+        AND c.revoked_at IS NULL AND c.expires_at > ?2)
+      AND EXISTS (SELECT 1 FROM account_roles r WHERE r.account_id = a.acted_by AND r.role IN (SELECT value FROM json_each(?4)))`)
+    .bind(tokenHash, now, staffToken, JSON.stringify(actingRoles)).first<ActingRow>()
+
+// the sessions and acting_sessions rows of an acting session; the sessions row names the account acted as, or none
+// for a uid with no account
+export const insertActingStatements = (db: D1Database, acting: { tokenHash: string; accountId: string | null; uid: string | null;
+  actedBy: string; staffToken: string; now: number; expiresAt: number }) => [
+  db.prepare(`INSERT INTO sessions (token_hash, account_id, claim_id, created_at, expires_at, revoked_at) VALUES (?, ?, NULL, ?, ?, NULL)`)
+    .bind(acting.tokenHash, acting.accountId, acting.now, acting.expiresAt),
+  db.prepare(`INSERT INTO acting_sessions (token_hash, acted_by, staff_token, uid) VALUES (?, ?, ?, ?)`)
+    .bind(acting.tokenHash, acting.actedBy, acting.staffToken, acting.uid),
+]
+
+// the acting session for a token, live or ended
+export const actingRowOf = (db: D1Database, tokenHash: string) =>
+  db.prepare(`SELECT s.token_hash, s.account_id, s.expires_at, a.acted_by, a.staff_token, a.uid
+    FROM sessions s JOIN acting_sessions a ON a.token_hash = s.token_hash WHERE s.token_hash = ? AND s.revoked_at IS NULL`)
+    .bind(tokenHash).first<ActingRow>()
+
 export interface SessionUidRow {
   uid: string
-  // 1 when the uid is linked to the session's account, 0 when only this claim session holds it
+  // 1 when the uid is linked to the session's account, 0 when only this claim session has it
   linked: 0 | 1
   last_name: string | null
   hide_uid: 0 | 1
   anonymous: 0 | 1
 }
 
-// every uid a session acts for, oldest first: its account's linked uids, or a claim session's held uids; uids
-// blocked by a sanction are excluded
+// every uid a session acts for, oldest first: its account's linked uids, its claimed uids, or a curator's target uid,
+// without uids blocked by a sanction
 export async function sessionUids(db: D1Database, session: { tokenHash: string; accountId: string | null }, now = Date.now()): Promise<SessionUidRow[]> {
   const { results } = await db.prepare(`SELECT m.uid, m.linked, p.last_name, p.hide_uid, p.anonymous FROM (
       SELECT l.uid, 1 AS linked, l.linked_at AS at FROM account_uids l WHERE l.account_id = ?2
       UNION ALL
-      SELECT h.uid, 0, h.created_at FROM uid_holds h WHERE h.token_hash = ?1 AND ?2 IS NULL) m
+      SELECT h.uid, 0, h.created_at FROM uid_holds h WHERE h.token_hash = ?1 AND ?2 IS NULL
+      UNION ALL
+      SELECT a.uid, 0, 0 FROM acting_sessions a WHERE a.token_hash = ?1 AND a.uid IS NOT NULL) m
     JOIN players p ON p.uid = m.uid
     WHERE NOT EXISTS (SELECT 1 FROM sanctions x WHERE x.subject_kind = 'uid' AND x.subject_id = m.uid AND ${blocking('x', '?3')})
     ORDER BY m.at, m.uid`).bind(session.tokenHash, session.accountId, now).all<SessionUidRow>()
   return results
 }
 
-// whether a session acts for a uid
+// whether a session can act for a uid
 export const sessionHasUid = async (db: D1Database, session: { tokenHash: string; accountId: string | null }, uid: string, now = Date.now()) =>
   (await sessionUids(db, session, now)).some((row) => row.uid === uid)
 
 export const revokeSessionStatement = (db: D1Database, tokenHash: string, now: number) =>
   db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL').bind(now, tokenHash)
 
-// uid_holds: the claim session holding each uid, proved by a fresh card; one holder per uid, counted only while its
-// session is live
+// uid_holds: the claim session that claimed each uid with a fresh card, one per uid, valid while its session is live
 
 export interface HoldRow {
   uid: string
@@ -142,18 +177,18 @@ export interface HoldRow {
   created_at: number
 }
 
-// the live holder of a uid, or null; holds of ended sessions do not count
+// the live claim session of a uid, or null
 export const liveHolder = (db: D1Database, uid: string, now: number) =>
   db.prepare(`SELECT h.* FROM uid_holds h JOIN sessions s ON s.token_hash = h.token_hash
     WHERE h.uid = ? AND s.revoked_at IS NULL AND s.expires_at > ?`).bind(uid, now).first<HoldRow>()
 
-// a claim session's held uids with the claim that proved each, oldest first
+// a claim session's uids with the claim that proved each, oldest first
 export async function holdsOf(db: D1Database, tokenHash: string): Promise<HoldRow[]> {
   const { results } = await db.prepare('SELECT * FROM uid_holds WHERE token_hash = ? ORDER BY created_at').bind(tokenHash).all<HoldRow>()
   return results
 }
 
-// assigns a uid to a claim session, replacing a stale hold from an ended session
+// assigns a uid to a claim session, replacing an ended session's claim
 export const upsertHoldStatement = (db: D1Database, hold: { uid: string; tokenHash: string; claimId: string; now: number }) =>
   db.prepare(`INSERT INTO uid_holds (uid, token_hash, claim_id, created_at) VALUES (?, ?, ?, ?)
     ON CONFLICT (uid) DO UPDATE SET token_hash = excluded.token_hash, claim_id = excluded.claim_id, created_at = excluded.created_at`)
@@ -168,7 +203,16 @@ export const deleteSessionHoldsStatement = (db: D1Database, tokenHash: string) =
 export const extendSessionStatement = (db: D1Database, tokenHash: string, expiresAt: number) =>
   db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND revoked_at IS NULL').bind(expiresAt, tokenHash)
 
-// a claim session, started by the fresh card that proved its first uid
+// create a claim session from the fresh card that proved its first uid
 export const insertClaimSessionStatement = (db: D1Database, session: { tokenHash: string; claimId: string; now: number; expiresAt: number }) =>
   db.prepare(`INSERT INTO sessions (token_hash, account_id, claim_id, created_at, expires_at, revoked_at) VALUES (?, NULL, ?, ?, ?, NULL)`)
     .bind(session.tokenHash, session.claimId, session.now, session.expiresAt)
+
+// claims of ended sessions, at most `limit`; the table has one row per claimed uid, so it is read whole
+export const pruneEndedHoldsStatement = (db: D1Database, endedBefore: number, limit: number) => db.prepare(`DELETE FROM uid_holds
+  WHERE uid IN (SELECT h.uid FROM uid_holds h JOIN sessions s ON s.token_hash = h.token_hash
+    WHERE s.expires_at < ? OR s.revoked_at IS NOT NULL LIMIT ?)`).bind(endedBefore, limit)
+
+// sessions that expired before `before`, at most `limit`
+export const pruneSessionsStatement = (db: D1Database, before: number, limit: number) => db.prepare(`DELETE FROM sessions
+  WHERE token_hash IN (SELECT token_hash FROM sessions WHERE expires_at < ? LIMIT ?)`).bind(before, limit)

@@ -1,0 +1,31 @@
+.lbs .gfind { position: relative; width: 17rem }
+.lbs .gres { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + .35rem); padding: .3rem; border-radius: .8rem; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(16px); box-shadow: 0 0 0 1px var(--line), 0 18px 40px -16px rgba(0, 0, 0, .5); display: none }
+.lbs .gres.on { display: block; animation: lbs-drop .22s var(--ease) }
+.lbs .gres h6 { margin: .45rem .5rem .25rem; font: 700 .52rem/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim) }
+.lbs .gres button { display: flex; align-items: center; gap: .55rem; width: 100%; height: 2rem; padding: 0 .5rem; border-radius: .5rem; font-size: .84rem }
+.lbs .gres button:hover, .lbs .gres button.hl { background: color-mix(in srgb, var(--res) 10%, transparent) }
+.lbs .gres button img, .lbs .mono { width: 1.3rem; height: 1.3rem; border-radius: 50%; flex: none }
+.lbs .gres small { margin-left: auto; font: 500 .62rem var(--mono); color: var(--dim) }
+.lbs .gres .none { padding: .6rem .5rem; font: 500 .66rem var(--mono); color: var(--dim) }
+.lbs .chb::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(50% - 50vw); background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: 0 1px 0 var(--line-soft); opacity: 0; transition: opacity .2s }
+.lbs :is(.chb, .av-bar, .av-bar + .colh, .av-bar + .pf-room > .colh, .day)[data-stuck]::before { opacity: 1 }
+.lbs .ch.on .k-well { color: var(--res-ink); background: color-mix(in srgb, var(--res) 14%, var(--bg)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--res) 70%, transparent) }
+.lbs .ch.on .ch-t b { color: var(--text) }
+.lbs .ch-t small { font: 500 .58rem/1 var(--mono); color: var(--dim); white-space: nowrap }
+.lbs .chb .sp { flex: 1 }
+.lbs .chb .gfind { margin-right: .5rem }
+.lbs .ch.pinch.open { background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent) }
+.lbs .pinw { position: relative }
+.lbs .bpop { position: absolute; z-index: 40; right: 0; top: calc(100% + .3rem); width: 25rem; padding: .7rem; border-radius: .9rem; background: color-mix(in srgb, var(--bg) 97%, transparent); box-shadow: 0 0 0 1px var(--line), 0 24px 50px -18px rgba(0, 0, 0, .7); animation: lbs-drop .22s var(--ease) }
+.lbs .bpop-h .k-ttl { font-size: .95rem }
+.lbs .bpop-h .flt { margin-left: auto }
+.lbs .bpop-l { max-height: min(56vh, 30rem); overflow: auto; margin: 0 -.3rem; padding: 0 .3rem; overscroll-behavior: contain }
+.lbs .bpop-l h6 { position: sticky; top: 0; z-index: 1; margin: 0; padding: .55rem .5rem .35rem; font: 700 .52rem/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); background: color-mix(in srgb, var(--bg) 97%, transparent) }
+.lbs .bpop-l h6 b { color: var(--accent) }
+.lbs .bpop-l .empty { padding: 1.4rem .5rem }
+.lbs .pr-n small { font: 500 .6rem var(--mono); color: var(--dim); overflow: hidden; text-overflow: ellipsis }
+.lbs .pr-r .nw { font-weight: 700; color: var(--accent) }
+.lbs .pr:hover .unp, .lbs .pr:focus-within .unp { opacity: 1 }
+.lbs .pr .unp:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent) }
+.lbs .ch.bad .k-well { color: var(--warn); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warn) 70%, transparent), 0 0 0 3px color-mix(in srgb, var(--warn) 12%, transparent) }
+.lbs .ch.bad .ch-t small { color: var(--warn) }

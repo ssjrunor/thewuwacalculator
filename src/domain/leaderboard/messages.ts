@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: fallback copy for leaderboard error codes and card rejection
-               statuses that do not include a message.
+  description: fallback copy for leaderboard error codes and card rejection statuses without a message.
 */
 
 import type { ApiError } from './api'
@@ -31,6 +30,7 @@ const REASONS: Record<Code, string> = {
   internal: 'something broke on our end (x_x)',
   suspended: 'suspended',
   muted: 'muted for now',
+  not_ready: 'still getting that ready, try again in a bit',
 }
 
 export const reasonText = (code: Code | undefined): string => (code && REASONS[code]) || REASONS.internal

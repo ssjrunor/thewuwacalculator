@@ -1,15 +1,15 @@
 /*
   Author: Runor Ewhro
-  description: the board's keys and formats: packed snapshots round-trip field for field (key order too), q and
-               buckets cover every score, and the id formats parse only what they print.
+  description: checks the board's keys and formats: lossless packed snapshots, q and buckets for every score, and
+               strict id parsing.
 */
 
 import { describe, expect, it } from 'vitest'
 import type { BuildSnapshot } from '@lb/contract/snapshot'
-import { packSnapshot, snapshotEchoSets, unpackSnapshot } from '../../src/lib/snapshotPack.ts'
-import { BUCKETS, bucketHigh, bucketLow, bucketOf, fromQ, toQ } from '../../src/lib/score.ts'
+import { packSnapshot, snapshotEchoSets, unpackSnapshot } from '../../src/shared/snapshotPack.ts'
+import { BUCKETS, bucketHigh, bucketLow, bucketOf, fromQ, toQ } from '../../src/shared/score.ts'
 import { cardShardOf, formatBuildId, formatCardId, fromGbid, isSeedUid, LOCAL_SPAN, parseBuildId, parseCardId,
-  SEED_LOCAL_FLOOR, toGbid, uidToInt, uidToText } from '../../src/lib/ids.ts'
+  SEED_LOCAL_FLOOR, toGbid, uidToInt, uidToText } from '../../src/shared/ids.ts'
 
 const card: BuildSnapshot = {
   v: 1, gameVer: '3.8/beta', uid: '512345678', name: 'Rover',
@@ -23,7 +23,7 @@ const card: BuildSnapshot = {
   ],
 }
 
-// a deterministic random snapshot with odd shapes mixed in: unknown keys, text ids, nulls, floats, empty parts
+// a deterministic random snapshot with unusual shapes mixed in: unknown keys, text ids, nulls, floats, empty parts
 function randomSnapshot(seed: number): BuildSnapshot {
   let state = seed >>> 0 || 1
   const next = () => (state = (state * 1_103_515_245 + 12_345) >>> 0) / 2 ** 32
@@ -59,7 +59,7 @@ describe('packed snapshots', () => {
     }
   })
 
-  it('refuses truncated, padded and unknown input', () => {
+  it('rejects truncated, padded and unknown input', () => {
     const packed = packSnapshot(card)
     expect(() => unpackSnapshot(packed.slice(0, -3))).toThrow(/truncated/)
     expect(() => unpackSnapshot(Uint8Array.from([...packed, 0]))).toThrow(/trailing/)
@@ -72,11 +72,11 @@ describe('packed snapshots', () => {
 })
 
 describe('scores as q', () => {
-  it('preserves the shown precision, so shown ties are q ties', () => {
+  it('preserves the shown precision, so equal shown scores have equal q', () => {
     expect(toQ(99.76)).toBe(997_600)
     expect(fromQ(toQ(157.1234))).toBe(157.1234)
     expect(toQ(88.12344)).toBe(toQ(88.12341))
-    // cut toward zero, never rounded up
+    // truncated toward zero
     expect(toQ(99.99996)).toBe(999_999)
     expect(toQ(-1.23456)).toBe(-12_345)
     expect(() => toQ(Number.NaN)).toThrow()
@@ -105,7 +105,7 @@ describe('ids', () => {
     expect(() => toGbid({ resonator: 10_000, local: 1 })).toThrow()
   })
 
-  it('parses only the build and card ids it prints', () => {
+  it('parses only valid build and card ids', () => {
     expect(formatBuildId({ resonator: 1506, local: 190_521 })).toBe('1506-4309')
     expect(parseBuildId('1506-4309')).toEqual({ resonator: 1506, local: 190_521 })
     for (const bad of ['1506-04309', '0506-1', '1506-0', '1506-', '1506-ABC', 'x-1', '1506-1-2', '15060-1']) expect(parseBuildId(bad)).toBeNull()
@@ -115,7 +115,7 @@ describe('ids', () => {
     expect(cardShardOf('f00d')).toBe(15)
   })
 
-  it('stores uids as integers and prints them as 9 digits, seeds below the ceiling', () => {
+  it('stores uids as integers and prints them as 9 digits, with seeds below the ceiling', () => {
     expect(uidToInt('512345678')).toBe(512_345_678)
     expect(uidToInt('012345678')).toBe(12_345_678)
     expect(uidToInt('12345678')).toBeNull()

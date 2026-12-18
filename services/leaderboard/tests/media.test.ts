@@ -1,12 +1,11 @@
 /*
   Author: Runor Ewhro
-  description: the media store reads an image's width and height from its
-               header, for every type it accepts, without decoding it.
+  description: checks that the media store reads an image's width and height from the header of every accepted type.
 */
 
 import { describe, expect, it } from 'vitest'
-import { imageSize } from '../src/api/media/store.ts'
 import { pngOf } from './accountHarness.ts'
+import { imageSize } from '../src/shared/imageBytes.ts'
 
 // a webp header: RIFF, WEBP, then one chunk's name, a zero size, and `body` from byte 20
 const riff = (chunk: string, body: number[]) => {
@@ -25,7 +24,7 @@ describe('imageSize', () => {
 
   it('walks a jpeg\'s segments to its frame header', () => {
     const app0 = [0xff, 0xe0, 0x00, 0x10, ...new Array(14).fill(0)]
-    // a progressive frame (SOF2) after a DHT segment, which is not a frame header
+    // a progressive frame (SOF2) after a DHT segment, which has no frame header
     const dht = [0xff, 0xc4, 0x00, 0x04, 0, 0]
     const sof = [0xff, 0xc2, 0x00, 0x11, 0x08, 0x02, 0x58, 0x04, 0x00, 0x03, ...new Array(9).fill(0)]
     expect(imageSize(new Uint8Array([0xff, 0xd8, ...app0, ...dht, ...sof]), 'image/jpeg')).toEqual({ width: 1024, height: 600 })

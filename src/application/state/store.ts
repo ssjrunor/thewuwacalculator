@@ -117,7 +117,7 @@ function applyPrssSna(
 export interface AppStore extends Omit<PersistedState, 'simulation' | 'combat'> {
   combat: ScenarioWorkspace
   simulation: SimulationState
-  // echoes and builds remain resident for saved-status checks.
+  // load echoes and builds at startup for saved-status checks
   invHydr: boolean
   savedRotationsHydrated: boolean
   history: PrssHistStt
@@ -136,8 +136,7 @@ export interface AppStore extends Omit<PersistedState, 'simulation' | 'combat'> 
   acquireSavedRotationsLease: () => () => void
   ensureFullLibrary: () => void
   flushPrssNow: () => void
-  // preference actions wrap persisted ui writes; the action names are short,
-  // while the underlying saved ui keys remain unchanged inside each updater.
+  // preference actions write persisted ui fields under shorter action names; each updater uses the saved ui key
   setTheme: (theme: ThemeMode) => void
   setThemePref: (themePref: ThemePref) => void
   syncTheme: (theme: RslvSystThem) => void
@@ -177,6 +176,7 @@ export interface AppStore extends Omit<PersistedState, 'simulation' | 'combat'> 
   setOptHint: (seen: boolean) => void
   setCmprXprts: (compressed: boolean) => void
   setRotEditorPrefs: (patch: Partial<UiState['rotationEditorPreferences']>) => void
+  setLbPrefs: (updater: (preferences: UiState['leaderboardPreferences']) => UiState['leaderboardPreferences']) => void
   setRotPrefs: (
       updater: (
           preferences: UiState['savedRotationPreferences'],
@@ -219,7 +219,7 @@ export interface AppStore extends Omit<PersistedState, 'simulation' | 'combat'> 
     scenarioId: CombatScenarioId,
     modifiers: EnvironmentTargetModifiers,
   ) => void
-  // resonator actions manage profiles, runtimes, and simulation targets.
+  // resonator actions update profiles, runtimes, and simulation targets
   setEnemy: (enemy: EnemyProfile) => void
   setActRes: (resonatorId: ResonatorId) => void
   actRes: (seed: ResSeed) => void
@@ -281,8 +281,7 @@ export interface AppStore extends Omit<PersistedState, 'simulation' | 'combat'> 
   cleanInvEcho: () => number
   rmInvEcho: (entryId: string) => void
   clrInvEcho: () => void
-  // inventory actions keep persisted entry fields descriptive because saved
-  // builds and rotations are user data, even though the store methods are short.
+  // inventory entry field names are persisted user data for saved builds and rotations
   addInvBuild: (input: {
     name?: string
     resonatorId: ResonatorId
@@ -327,7 +326,7 @@ export interface AppStore extends Omit<PersistedState, 'simulation' | 'combat'> 
   rmSavedScenario: (entryId: string) => void
   clrSavedScenarios: () => void
   loadSavedScenario: (entryId: string) => CombatScenarioId | null
-  // optimizer actions update optimizer-only settings and run packed workers.
+  // optimizer actions update optimizer-only settings and run packed workers
   updOptSets: (
       updater: (settings: OptSets) => OptSets,
       resonatorId?: ResonatorId,
@@ -336,8 +335,7 @@ export interface AppStore extends Omit<PersistedState, 'simulation' | 'combat'> 
       input: OptStartPay,
       hooks?: {
         onProgress?: (progress: OptPrgr) => void
-        // optional gate before synchronous compilation; the caller resolves
-        // it after its run-start transition settles.
+        // optional gate before synchronous compilation, resolved by the caller after its run-start transition finishes
         settle?: () => Promise<unknown>
       },
   ) => void
@@ -349,7 +347,7 @@ export interface AppStore extends Omit<PersistedState, 'simulation' | 'combat'> 
 
 // main zustand store
 const ntlPrssStt = mkNtlAppStt()
-// only complete saved scenarios are evicted. gear is used throughout the app.
+// only complete saved scenarios are evicted; gear is read throughout the app
 const SAVED_ROTATIONS_IDLE_EVICT_MS = 15_000
 let savedRotationsLeaseCount = 0
 let savedRotationsEvictTimer: number | null = null

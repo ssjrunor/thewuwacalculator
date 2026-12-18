@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: generates rotation share payloads through the remote-token path
-               with an inline-token fallback, while keeping export and clipboard
-               state scoped to the selected saved rotation.
+  description: creates rotation share links through a remote token, or an inline token as the fallback, with export
+               and clipboard actions for the selected saved rotation.
 */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -10,6 +9,7 @@ import { Check, Copy, Download } from 'lucide-react'
 import { AppModal } from '@/shared/ui/AppModal.tsx'
 import { ModalHeader } from '@/shared/ui/AppModalShell'
 import type { SavedRotation } from '@/domain/entities/inventoryStorage.ts'
+import type { RotationComparisonSummary } from '@/domain/entities/rotationSummary.ts'
 import { useTstStr } from '@/shared/util/toastStore.ts'
 import {
   makeRotationShare,
@@ -24,6 +24,8 @@ interface RotationShareModalProps {
   open: boolean
   closing?: boolean
   entry: SavedRotation | null
+  // the entry's damage for the shared link's preview; null while it is being simulated
+  summary?: RotationComparisonSummary | null
   onClose: () => void
 }
 
@@ -34,6 +36,7 @@ export function RotationShareModal({
   open,
   closing = false,
   entry,
+  summary = null,
   onClose,
 }: RotationShareModalProps) {
   const showToast = useTstStr((state) => state.show)
@@ -41,9 +44,11 @@ export function RotationShareModal({
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState<Channel | null>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // read only when a share is made, so a later summary does not create a second link
+  const summaryRef = useRef(summary)
+  useEffect(() => { summaryRef.current = summary }, [summary])
 
-  // regenerate share output for each entry and open. remote kv availability
-  // can change between attempts.
+  // generate share output for each entry and open, because the remote kv can become available between attempts
   /* eslint-disable react-hooks/set-state-in-effect -- this effect handles async share generation for the modal. */
   useEffect(() => {
     if (!visible || !entry) return
@@ -53,7 +58,7 @@ export function RotationShareModal({
     setShare(null)
     setCopied(null)
 
-    void makeRotationShare(entry).then((result) => {
+    void makeRotationShare(entry, summaryRef.current).then((result) => {
       if (active) {
         setShare(result)
         setLoading(false)

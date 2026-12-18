@@ -1,69 +1,104 @@
 /*
   Author: Runor Ewhro
-  description: leaderboard controls in the app header: card submit and the inbox.
+  description: leaderboard controls in the app header: card submit, the inbox, and while a curator acts as someone,
+               that account's name with the time left and a stop button.
 */
 
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { Bell, Upload } from 'lucide-react'
-import { APP_ROUTES } from '@/shared/lib/appRoutes'
+import { useLocation } from 'react-router-dom'
+import { useReturnParam } from './useReturnParam'
+import { Bell, Upload, VenetianMask, X } from 'lucide-react'
+import type { MeResponse } from '@/domain/leaderboard/api'
+import { LB } from '../core/routes'
 import { isDtblVntTgt } from '@/shared/lib/isEditableEventTarget'
 import { Tooltip } from '@/shared/ui/Tooltip'
-import { syncPins } from '../model/pins'
-import { syncSaves } from '../model/saves'
-import { looksLikeCard, noteViewerChanged, notify, openSubmit, useLbChrome, watchMe } from './chrome'
-import { said } from './toasts'
+import { syncPins } from '../viewer/pins'
+import { syncSaves } from '../viewer/saves'
+import { looksLikeCard } from './cardText'
+import { viewerChanged, stopActing, useSession, watchMe } from '../viewer/session'
+import { failed, notify, messages } from '../core/toasts'
+import { openSubmit } from '../viewer/submit'
+import { useKeys } from '../core/dom'
 
 const Inbox = lazy(async () => ({ default: (await import('./Inbox')).Inbox }))
 
 const SIGNED: Record<string, [string, boolean]> = {
-  ok: [said.signedIn, false],
-  denied: [said.signInCancelled, true],
-  failed: [said.signInFailed, true],
-  suspended: [said.suspended, true],
+  ok: [messages.signedIn, false],
+  denied: [messages.signInCancelled, true],
+  failed: [messages.signInFailed, true],
+  suspended: [messages.suspended, true],
+  duplicate: [messages.signInDuplicate, true],
 }
 
-let handledReturn: string | null = null
+// a sign-in returning from the provider: report the result and reload the viewer; a suspended account opens its
+// status page
+const signInResult = (result: string, params: URLSearchParams) => {
+  notify(...(SIGNED[result] ?? SIGNED.failed))
+  void viewerChanged()
+  if (result !== 'suspended') return
+  params.set('s', 'status')
+  return `${LB}/me/account`
+}
 
-// a sign-in returning from the provider: report the result, remove it from the address, and reload the viewer
-function useSignInResult() {
-  const location = useLocation()
-  const navigate = useNavigate()
-  const result = new URLSearchParams(location.search).get('signin')
+// discord linked roles returning from the connect callback (the service's features/discord/roles.ts ConnectResult)
+const LINKED: Record<string, [string, boolean]> = {
+  solon: [messages.discordSolon, false],
+  son: [messages.discordSon, false],
+  none: [messages.discordNone, false],
+  no_account: [messages.discordNoAccount, true],
+  denied: [messages.discordCancelled, true],
+  failed: [messages.discordFailed, true],
+}
+
+// acting session results from its start page: act=on, or act=<error code>
+const actResult = (result: string) => {
+  notify(result === 'on' ? messages.actingOn : messages.actingFailed, result !== 'on')
+  void viewerChanged()
+}
+
+// the account a curator is acting as, the minutes left, and the button to end it
+function Acting({ me, acting }: { me: MeResponse; acting: NonNullable<MeResponse['acting']> }) {
+  const [now, setNow] = useState(() => Date.now())
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
-    // one report per return, because the effect can run twice before the address drops the result
-    if (!result || handledReturn === location.key) return
-    handledReturn = location.key
-    const params = new URLSearchParams(location.search)
-    params.delete('signin')
-    const said = SIGNED[result] ?? SIGNED.failed
-    notify(...said)
-    void noteViewerChanged()
-    if (result === 'suspended') params.set('s', 'status')
-    navigate({ pathname: result === 'suspended' ? `${APP_ROUTES.leaderboard}/me/account` : location.pathname, search: params.toString() }, { replace: true })
-  }, [result, location.key, location.pathname, location.search, navigate])
+    const tick = setInterval(() => setNow(Date.now()), 20_000)
+    // the service ends an expired acting session itself, so read the viewer again then
+    const lapse = setTimeout(() => void viewerChanged(), Math.max(0, acting.expiresAt - Date.now()) + 1_000)
+    return () => { clearInterval(tick); clearTimeout(lapse) }
+  }, [acting.expiresAt])
+  const name = me.account?.slug ?? me.uids[0]?.name ?? me.uids[0]?.uid ?? 'someone'
+  const left = Math.max(0, Math.ceil((acting.expiresAt - now) / 60_000))
+  const stop = () => {
+    setBusy(true)
+    stopActing().then(() => notify(messages.actingOff), failed).finally(() => setBusy(false))
+  }
+  return (
+    <div className="lbi-act" role="status">
+      <VenetianMask aria-hidden="true" />
+      <span>acting as <b>{name}</b></span>
+      <time>{left}m</time>
+      <Tooltip content="Stop acting" placement="bottom">
+        <button type="button" className="ax-g" aria-label="Stop acting" disabled={busy} onClick={stop}><X aria-hidden="true" /></button>
+      </Tooltip>
+    </div>
+  )
 }
-
 
 export function LbHeadTools() {
-  const me = useLbChrome((s) => s.me)
+  const me = useSession((s) => s.me)
   const [inbox, setInbox] = useState(false)
-  useSignInResult()
+  useReturnParam('signin', signInResult)
+  useReturnParam('discord', (result) => { notify(...(LINKED[result] ?? LINKED.failed)) })
+  useReturnParam('act', actResult)
   const anchor = useRef<HTMLDivElement>(null)
   const bell = useRef<HTMLButtonElement>(null)
-  // mount on first open, then stay mounted so the popup can play its exit
+  // mount on first open, then remain mounted so the popup can play its exit
   const [inboxAsked, setInboxAsked] = useState(false)
   if (inbox && !inboxAsked) setInboxAsked(true)
 
   useEffect(() => {
     // the viewer, requested first on every page, then each minute in view and when the tab is shown
     watchMe()
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== 'u' && event.key !== 'U') return
-      if (event.metaKey || event.ctrlKey || event.altKey || isDtblVntTgt(event.target)) return
-      event.preventDefault()
-      openSubmit()
-    }
     const paste = (event: ClipboardEvent) => {
       if (isDtblVntTgt(event.target)) return
       const text = event.clipboardData?.getData('text') ?? ''
@@ -71,25 +106,30 @@ export function LbHeadTools() {
       event.preventDefault()
       openSubmit(text.trim())
     }
-    window.addEventListener('keydown', key)
     window.addEventListener('paste', paste)
-    return () => {
-      window.removeEventListener('keydown', key)
-      window.removeEventListener('paste', paste)
-    }
+    return () => window.removeEventListener('paste', paste)
   }, [])
+  // U opens the submit sheet from any page
+  useKeys((event) => {
+    if ((event.key !== 'u' && event.key !== 'U') || event.metaKey || event.ctrlKey || event.altKey) return
+    event.preventDefault()
+    openSubmit()
+  })
 
-  // pins sync to the session's account once the leaderboard is open (nothing elsewhere shows them); saves merge as
-  // soon as an account is known. undefined until the service first responds
+  // pins sync to the session's account when the leaderboard is open, and saves merge once the account is known;
+  // undefined until the service first responds. while a curator acts as someone, that account's pins show without
+  // merging this browser's
   const accountId = me ? me.account?.id ?? null : undefined
-  const onBoards = useLocation().pathname.startsWith(APP_ROUTES.leaderboard)
-  useEffect(() => { if (accountId !== undefined) void syncSaves(accountId) }, [accountId])
-  useEffect(() => { if (accountId !== undefined && (onBoards || !accountId)) void syncPins(accountId) }, [accountId, onBoards])
+  const acting = Boolean(me?.acting)
+  const onBoards = useLocation().pathname.startsWith(LB)
+  useEffect(() => { if (accountId !== undefined && !acting) void syncSaves(accountId) }, [accountId, acting])
+  useEffect(() => { if (accountId !== undefined && (onBoards || !accountId)) void syncPins(accountId, { acting }) }, [accountId, onBoards, acting])
 
   const unread = me?.account?.unread.notifications ?? 0
 
   return (
     <>
+      {me?.acting ? <Acting me={me} acting={me.acting} /> : null}
       <Tooltip content="Submit a card (U)" placement="bottom">
         <button type="button" className="ax-g" aria-label="Submit a card" onClick={() => openSubmit()}>
           <Upload aria-hidden="true" />

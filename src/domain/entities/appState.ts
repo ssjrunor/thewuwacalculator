@@ -16,6 +16,7 @@ import type {
 import type { AttributeKey } from './stats'
 import type { UiPrefs } from './preferences'
 import type { RotationEditorPreferences } from './rotationEditorPreferences'
+import type { LeaderboardPreferences } from './leaderboardPreferences'
 import type { ScenarioWorkspace } from './scenarioLibrary'
 import type { ResonatorId } from './runtime'
 
@@ -85,7 +86,7 @@ export type PckrFreqUpd =
     activeResonatorId?: string | null
   }
 
-// shared unset enemy id
+// the unset enemy's id
 export const NONE_ENEMY_ID = '0'
 
 export type EnemyResistN = 0 | 1 | 2 | 3 | 4 | 5 | 6
@@ -112,9 +113,8 @@ export interface EnemyProfile {
   status?: EnemyStatus
 }
 
-// enemy combat-state values set in the enemy pane. tuneStrain is always present; additional
-// keys are per-enemy debuff states (toggles/stacks/selects) declared by enemy source data and
-// read by effects via the `enemy.status.<field>` path.
+// enemy combat-state values from the enemy pane: tuneStrain, and per-enemy debuff states (toggles, stacks, selects)
+// declared by enemy source data and read by effects via the `enemy.status.<field>` path
 export type EnemyStateValue = number | boolean | string
 
 export interface EnemyStatus {
@@ -159,10 +159,11 @@ export interface UiState {
     showLiveRotation: boolean
     scaleToSelected: boolean
   }
+  leaderboardPreferences: LeaderboardPreferences
 }
 
 export interface SimulationState {
-  /** resonator whose derived build choices the current optimizer settings belong to. */
+  // resonator of the current optimizer settings' derived build choices
   optimizerSettingsResonatorId: ResonatorId | null
   optimizerSettings: OptSets
   weaponSuggests: WeaponPlanSet
@@ -174,9 +175,9 @@ export type LegacyProfileMap = Record<string, ResProf>
 export interface PersistedState {
   version: 28
   ui: UiState
-  /** canonical live combat state, independent of simulation tooling. */
+  // canonical live combat state, separate from simulation tooling
   combat: ScenarioWorkspace
-  /** user-authored snapshots, independent from any simulation surface. */
+  // user-authored snapshots, independent of any simulation surface
   library: SavedArtifactLibrary
   simulation: SimulationState
 }

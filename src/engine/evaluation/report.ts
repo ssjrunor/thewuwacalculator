@@ -23,7 +23,7 @@ import type { EvaluationAlternative, EvaluationReportOpts, EvaluationReportSecti
 import { ENERGY_REGEN, scorePercent, scorePercentX100 } from './stats.ts';
 import { cloneEchoSlot, makeSetSummary, preservedMainEchoFor, retainsUtilityPlan, utilityPlanFor } from './echoDiscovery.ts';
 import { assembleEvaluation, equippedFeatureBreakdown, evaluateEquippedDamage, evaluationErTarget, buildEvaluation, buildEvaluationAnchors, type EvaluationCancelCheck, type EvaluationAnchors, type BuildEvaluationOptions } from './search.ts';
-import { repairEnergyRegen } from './erRepair.ts';
+import { repairEnergyRegen, type ErRepairResult } from './erRepair.ts';
 import { makeEvaluationKey } from '@/engine/evaluation/buildEvaluationKey';
 import { getGameDataMode } from '@/data/gameData';
 import { EVALUATION_ANCHOR_CACHE_REVISION, loadPersistedAnchors, persistAnchor } from './anchorStore.ts';
@@ -36,12 +36,10 @@ export function cloneEchoes(equipped: Array<EchoInstance | null>): Array<EchoIns
   return equipped.map((echo) => echo ? cloneEchoSlot(echo) : null)
 }
 
-// the 0%/100%/200% anchors are the expensive part of an evaluation and depend on the equipped build only through
-// the er target and the retained utility plan. the anchor bundle is cached on everything that moves it, so a build
-// edit that leaves those untouched (substats, main stats, non-utility sets) skips the candidate search and only
-// re-scores the live build. the cache is mirrored to IndexedDB (anchorStore) so the search survives worker idle
-// teardown and page reloads. anchor snapshots include the generated 0/100/200% build details, and a small lru bounds
-// how many large object graphs stay in memory across scenarios
+// the cache of 0%/100%/200% anchors, the expensive part of an evaluation, keyed by every input that changes them, so
+// an edit to the equipped build's substats, main stats or non-utility sets only scores the live build again. it is
+// mirrored to IndexedDB (anchorStore) across worker teardown and reloads, and an lru limits the stored snapshots,
+// which include the generated builds
 const MAX_ANCHOR_CACHE_ENTRIES = 2
 const anchorCache = new Map<string, EvaluationAnchors>()
 
@@ -80,8 +78,7 @@ function touchAnchors(key: string): EvaluationAnchors | undefined {
   return cached
 }
 
-// in-memory lru insert only, used for freshly computed anchors and for entries rehydrated from disk (which are not
-// written back)
+// in-memory lru insert, for new anchors and for entries read from disk, which are not written back
 function cacheAnchors(key: string, anchors: EvaluationAnchors): EvaluationAnchors {
   anchorCache.delete(key)
   anchorCache.set(key, anchors)
@@ -100,9 +97,8 @@ function rememberAnchors(key: string, anchors: EvaluationAnchors): EvaluationAnc
   return anchors
 }
 
-// load persisted anchors into the in-memory cache once before the first search. the worker boundary performs this
-// async step, and compute stays synchronous. re-inserting oldest-first preserves lru order, and entries computed this
-// session take precedence over persisted anchors
+// load persisted anchors into the in-memory cache once before the first search, at the worker boundary, because
+// compute is synchronous. insert oldest first for lru order; entries computed this session take precedence
 let anchorHydration: Promise<void> | null = null
 export function ensureAnchorStoreHydrated(): Promise<void> {
   if (!anchorHydration) {
@@ -119,9 +115,8 @@ export function ensureAnchorStoreHydrated(): Promise<void> {
   return anchorHydration
 }
 
-// echo payloads are the live build input to the evaluation score, but not the input to the anchor search once the
-// anchor-specific channels below are separated. the key includes runtime state and team composition and removes
-// nested echo instances, which would make every stat edit a new anchor problem
+// the anchor search key: runtime state and team composition without nested echo instances, because the equipped
+// echoes reach the anchors only through the channels below
 function stripEchoesForAnchorKey(runtime: ResRuntime): ResRuntime {
   return {
     ...runtime,
@@ -165,13 +160,12 @@ export function evaluationAnchorCacheKey(
     kind: 'evaluation-anchors',
     revision: EVALUATION_ANCHOR_CACHE_REVISION,
     gameDataMode: getGameDataMode(),
-    // the suggestion context already contains the compiled team effects used by the anchor search, and its raw
-    // runtime references are normalized above; runtimesById is left out because it would add every teammate echo stat
-    // as a false cache dependency
+    // the key uses the suggestion context's compiled team effects and excludes runtimesById, whose teammate echo stats
+    // are not read by the anchor search
     context: stripContextEchoesForAnchorKey(ctx),
     runtime: stripEchoesForAnchorKey(runtime),
     enemy,
-    // the channels through which the equipped build reaches the anchors:
+    // the equipped build's inputs to the anchors:
     targetEr: evaluationErTarget(ctx, equipped),
     utility: utilityPlan
       .map((entry) => `${entry.setId}:${entry.pieces}`)
@@ -227,8 +221,8 @@ function withUtilitySetRows(
   }
 }
 
-// build an evaluation reusing cached anchors when the anchor inputs are unchanged. `runtime` here is the evaluation
-// runtime (default rotation), so user rotation edits do not fragment the cache
+// build an evaluation, reusing cached anchors for unchanged anchor inputs. `runtime` is the evaluation runtime
+// (default rotation), so user rotation edits share one cache entry
 function cachedEvaluationAnchors(
   ctx: SuggestContext,
   runtime: ResRuntime,
@@ -312,8 +306,8 @@ export function buildEvaluationAlternatives(
   const ctx = inputCtx
   const resultLimit = typeof limit === 'number' ? Math.max(0, Math.floor(limit)) : 12
   if (resultLimit === 0) return []
-  // alternatives are ranked after scoring under a small deterministic evaluation budget, so a report simulates a
-  // handful of swaps and not every legal one; the ranking is lossy for latency
+  // alternatives are ranked after scoring with a small deterministic evaluation budget, which simulates a few of the
+  // legal swaps
   const evaluationLimit = Math.max(24, Math.min(96, resultLimit * 6))
   let evaluations = 0
   const takeEvaluation = (): boolean => {
@@ -600,7 +594,7 @@ function prepareRotationEvaluation(input: Omit<DefRotEvaluationIn, 'simulation'>
   return { evaluationContext, evaluationRuntime, defaultRotation }
 }
 
-// saved programs use the app's normal ER, utility-gear, anchor search and team-damage evaluator; only the selected
+// saved programs use the app's standard ER, utility-gear, anchor search and team-damage evaluator; only the selected
 // rotation changes
 export function evaluateProgramBuild(input: Omit<DefRotEvaluationIn, 'simulation'>,
   program: { items: RotationNode[]; combatSetup?: RotationCombatSetup }, checkCancel?: EvaluationCancelCheck,
@@ -617,18 +611,18 @@ export function evaluateProgramBuild(input: Omit<DefRotEvaluationIn, 'simulation
     anchors: { baselineDamage: anchors.baselineDamage, benchDamage: anchors.referenceDamage, perfectDamage: anchors.maximumDamage } }
 }
 
-// the equipped build's damage and final energy regen on a program without the anchor search, for scoring against
-// anchors made elsewhere (the offline anchor generator). with `erRequirement`, a build under `below` final energy
-// regen is first repaired up to `target` (erRepair.ts), and damage and energy regen are the repaired build's, with
+// the equipped build's damage and final energy regen on a program, without an anchor search, for anchors made
+// elsewhere (the offline anchor generator). with `erRequirement`, a build below it is repaired first
+// (measureProgramDamage, assuming the reference build's buffs), and the values are the repaired build's, with
 // `repair` listing the changes
 export function evaluateProgramDamage(input: Omit<DefRotEvaluationIn, 'simulation'>,
   program: { items: RotationNode[]; combatSetup?: RotationCombatSetup },
-  erRequirement?: { target: number; below: number } | null) {
+  erRequirement?: ErRequirement | null) {
   const prepared = prepareProgramEvaluation(input, program)
   return prepared ? measureProgramDamage(prepared, input.runtime.build.echoes, erRequirement) : null
 }
 
-// an evaluation context for one program, as evaluateProgramDamage builds it, for measuring any number of builds
+// an evaluation context for one program, built as in evaluateProgramDamage, for measuring any number of builds
 export type ProgramEvaluation = NonNullable<ReturnType<typeof prepareRotationEvaluation>>
 
 // the program's evaluation context for `input`; evaluateProgramDamage's first half
@@ -637,16 +631,16 @@ export function prepareProgramEvaluation(input: Omit<DefRotEvaluationIn, 'simula
   return prepareRotationEvaluation(input, program)
 }
 
-// hash of prepareProgramEvaluation's inputs: everything except the subject's echoes, of which it reads only the
-// utility set plan (prepareRotationEvaluation), and the subject's rotation, which the program replaces; builds with
-// equal keys can share one context
+// hash of prepareProgramEvaluation's inputs, without the subject's echoes except their utility set plan
+// (prepareRotationEvaluation), and without the subject's rotation, which the program replaces; builds with equal keys
+// can share one context
 export function programEvaluationKey(input: Omit<DefRotEvaluationIn, 'simulation'>,
   program: { items: RotationNode[]; combatSetup?: RotationCombatSetup }): string {
   const { runtime, runtimesById } = input
-  // every teammate's runtime includes a compact copy of the team with the subject's echoes, used only for members
-  // missing from runtimesById (runtimeAdapters.ts), which never includes the subject, so it is excluded. a teammate's
-  // rotation is the scenario program with its own default sequence (scenarioRuntime.ts projectedRotation), arrays
-  // shared by every build of a scenario, so each is keyed once by identity (itemsKey)
+  // exclude each teammate runtime's compact copy of the team with the subject's echoes, which is read only for members
+  // missing from runtimesById (runtimeAdapters.ts). a teammate's rotation is the scenario program with its default
+  // sequence (scenarioRuntime.ts projectedRotation), arrays shared by every build of a scenario, so each is keyed
+  // once by identity (itemsKey)
   const withoutSubject = (other: ResRuntime): ResRuntime => ({ ...other, rotation: rotationKey(other.rotation),
     teamRuntimes: other.teamRuntimes.map((member) =>
       member?.id === runtime.id ? { ...member, build: { ...member.build, echoes: [] } } : member) as ResRuntime['teamRuntimes'] })
@@ -656,7 +650,7 @@ export function programEvaluationKey(input: Omit<DefRotEvaluationIn, 'simulation
       build: { ...runtime.build, echoes: null, utilityPlan: utilityPlanFor(runtime.build.echoes) } }, program: programKey(program) })
 }
 
-// the key of a program's items: builds sharing one program (read-only, rebaseInterpretation) walk it once
+// the key of a program's items, which builds sharing one program (read-only, rebaseInterpretation) compute once
 const itemKeys = new WeakMap<RotationNode[], string>()
 
 function itemsKey(items: RotationNode[]): string {
@@ -669,7 +663,7 @@ function programKey(program: { items: RotationNode[]; combatSetup?: RotationComb
   return { items: itemsKey(program.items), combatSetup: program.combatSetup }
 }
 
-// a rotation with each of its node lists as its key: the same content keys alike, and a shared list is walked once
+// a rotation with each node list replaced by its key: equal content has equal keys, and a shared list is walked once
 function rotationKey(rotation: ResRuntime['rotation']): ResRuntime['rotation'] {
   if (!rotation) return rotation
   const keyed: Record<string, unknown> = {}
@@ -679,32 +673,50 @@ function rotationKey(rotation: ResRuntime['rotation']): ResRuntime['rotation'] {
   return keyed as unknown as ResRuntime['rotation']
 }
 
-// a build's damage and final energy regen on a prepared program; a compiled measure also reports the subject's own
-// damage as a run's breakdown does (`dpr`: tune breaks included, loops per run), which the replay leaves to the run
+// a build's damage and final energy regen on a prepared program; a compiled measure also returns the subject's own
+// damage as in a run's breakdown (`dpr`: tune breaks included, loops per run), and the replay does not
 export interface ProgramMeasurement { damage: number; energyRegen: number; dpr?: number }
 // how a prepared program measures a build: replayed (replayMeasure) or compiled (compiledMeasure.ts)
 export type ProgramMeasure = (echoes: Array<EchoInstance | null>) => ProgramMeasurement
 
-// the program replayed for the build: the exact measure every other is checked against
+// the program replayed for the build: the exact measure that others are checked against
 export function replayMeasure(prepared: ProgramEvaluation): ProgramMeasure {
   const ctx = prepared.evaluationContext
   return (candidate) => ({ damage: evaluateEquippedDamage(ctx, candidate), energyRegen: evaluationErTarget(ctx, candidate) })
 }
 
-// a build's damage and final energy regen on a prepared program, repaired to `erRequirement` when short; `measure`
-// takes every measurement, including the repair's candidates, and defaults to the replay
+// a case's energy regen requirement: the reference build's character screen energy regen (`target`, with `below` its
+// float tolerance) plus the in-fight energy regen of its runtime buffs (`buff`)
+export interface ErRequirement { target: number; below: number; buff: number }
+
+// a build's damage and final energy regen on a prepared program, repaired when it is short of `erRequirement` in the
+// fight (erRepair.ts: the repaired energy regen, and the damage after its payment). `measure` takes every
+// measurement, including the repair's candidates, and defaults to the replay. `fightEnergyRegen` (leaderboard/run.ts)
+// runs only when the build's own buffs change the result; without it, the reference build's buffs are assumed.
+// example: a requirement of 200 in the fight and a build showing 100 with a 100 buff need no repair
 export function measureProgramDamage(prepared: ProgramEvaluation, echoes: Array<EchoInstance | null>,
-  erRequirement?: { target: number; below: number } | null, measure: ProgramMeasure = replayMeasure(prepared)) {
+  erRequirement?: ErRequirement | null, measure: ProgramMeasure = replayMeasure(prepared),
+  fightEnergyRegen?: () => number | null)
+  : ProgramMeasurement & { repair: ErRepairResult | null; fightEnergyRegen?: number } {
   const ctx = prepared.evaluationContext
   const own = measure(echoes)
-  const repaired = erRequirement && own.energyRegen < erRequirement.below
-    ? repairEnergyRegen(ctx, echoes, own.energyRegen, erRequirement.target, measure)
-    : null
-  if (!repaired || repaired.repair.short) return { ...own, repair: repaired }
-  return { ...measure(repaired.echoes), repair: repaired }
+  if (!erRequirement) return { ...own, repair: null }
+  // a build at the requirement plus the reference's buffs meets it from its character screen alone
+  if (own.energyRegen >= erRequirement.below + erRequirement.buff) return { ...own, repair: null }
+  const required = erRequirement.target + erRequirement.buff
+  const fight = fightEnergyRegen?.() ?? null
+  const buffs = fight != null ? fight - own.energyRegen : erRequirement.buff
+  const measured = fight != null ? { fightEnergyRegen: fight } : {}
+  // the character screen energy regen that meets the in-fight requirement with the build's own buffs
+  const target = required - buffs
+  const repaired = repairEnergyRegen(ctx, echoes, own.energyRegen, target, measure)
+  if (!repaired) return { ...own, repair: null, ...measured }
+  repaired.repair.required = required
+  if (repaired.repair.short) return { ...own, repair: repaired, ...measured }
+  return { damage: repaired.damage, energyRegen: repaired.energyRegen, repair: repaired, ...measured }
 }
 
-// calculate the equipped build first; only the returned grading operation needs reference anchors, so callers can
+// calculate the equipped build first; only the returned grading operation reads reference anchors, so callers can
 // publish damage before loading or searching them
 export function prepareRotationBuildScore(input: Omit<DefRotEvaluationIn, 'simulation'>) {
   const prepared = prepareRotationEvaluation(input)
@@ -730,8 +742,8 @@ export function prepareRotationBuildScore(input: Omit<DefRotEvaluationIn, 'simul
   }
 }
 
-// the build's damage on its resonator's default rotation, split by feature, without anchors, cheap enough for a page
-// that only reads a build
+// the build's damage on its resonator's default rotation, split by feature, without anchors, for pages that only
+// display a build
 export function rotationFeatureBreakdown(input: Omit<DefRotEvaluationIn, 'simulation'>) {
   const prepared = prepareRotationEvaluation(input)
   if (!prepared) return null

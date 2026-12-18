@@ -1,62 +1,27 @@
 /*
   Author: Runor Ewhro
-  description: board reads: a page at any offset, totals per team and weapon,
-               a build's rank per cell, its standing, and the score field. each
-               read costs its page plus at most one bucket (rank.ts), independent
-               of board size. rows are returned in board form (integer ids,
-               packed stats, player flags), and the api converts them to BoardRow
-               and related types.
+  description: board reads: pages, totals per team and weapon, a build's rank per cell, its standing, the score field
+               and the stat sample. each read costs its page plus at most one bucket (rank.ts), and rows are in board
+               form for the api to convert.
 */
 
 import type { BuildSnapshot } from '@lb/contract/snapshot'
 import { countEchoSets } from '@lb/scoring'
-import { BUCKETS, bucketHigh, bucketLow, fromQ } from '../lib/score.ts'
-import { snapshotEchoSets, unpackSnapshot } from '../lib/snapshotPack.ts'
-import { bucketStartNs, NO_FILTER, srSql, type SrFilter } from './rank.ts'
-import { CELL_STATUS, JOB, STATE, type BoardStore, type RulesetInfo } from './store.ts'
+import { bucketHigh, bucketLow, BUCKETS, fromQ } from '../shared/score.ts'
+import { snapshotEchoSets, unpackSnapshot } from '../shared/snapshotPack.ts'
+import { bucketStartNs, NO_FILTER, srSql } from './rank.ts'
+import type { BoardStore } from './store.ts'
+import type {
+  BuildView, CellView, Counts, ErCursor, ErPage, ErRange, FacetPick, Page, PageRow, RowView, SrFilter, Standing,
+} from '../shared/board.ts'
+import { type BuildRow, CELL_STATUS, JOB, namesOf, type RulesetInfo, shownBuild, STATE } from './model.ts'
 
-export interface FacetPick {
-  // a team key; any weapon when weapon is null
-  team: string | null
-  weapon: number | null
-}
-
-// the facet a team and weapon pick, or null when the ruleset has no such team, weapon or pair (an empty board)
+// the facet a team and weapon select, or null when the ruleset has no such team, weapon or pair (an empty board)
 export function facetOf(info: RulesetInfo, pick: FacetPick): number | null {
   if (pick.team != null && pick.weapon != null) return info.pairs.get(`${pick.team}|${pick.weapon}`)?.cellFacet ?? null
   if (pick.team != null) return info.teams.get(pick.team) ?? null
   if (pick.weapon != null) return info.weapons.get(pick.weapon) ?? null
   return 0
-}
-
-export interface PageRow {
-  rank: number
-  local: number
-  // the resonator on the card (a rover's gender form)
-  formId: string
-  uid: number
-  name: string | null
-  region: number | null
-  hideUid: boolean
-  masked: boolean
-  seq: number
-  score: number
-  damage: number | null
-  dpr: number | null
-  drawnAt: number
-  // the cell the row is listed by
-  cell: number
-  weapon: number
-  // packed stats (lib/statsPack.ts) in the cell's weapon; the card's stats until the cell is scored with stats
-  stats: Uint8Array | null
-  sets: Array<{ id: number; pieces: number }>
-}
-
-export interface Page {
-  rulesetId: string
-  total: number
-  offset: number
-  rows: PageRow[]
 }
 
 interface EntryRow {
@@ -66,8 +31,8 @@ interface EntryRow {
   cell: number
 }
 
-// ranks for a page in board order, matching RANK(): the first row is one more than the entries above its score,
-// later rows take their own position for a lower score and share the previous rank for an equal score
+// ranks for a page in board order, matching RANK(): the first row is one more than the entries above its score, a
+// lower score takes its own position, and an equal score shares the rank above
 export function rankPage<T extends { q: number }>(rows: T[], offset: number, firstRank: number): Array<T & { rank: number }> {
   let rank = firstRank
   return rows.map((row, index) => {
@@ -77,7 +42,7 @@ export function rankPage<T extends { q: number }>(rows: T[], offset: number, fir
 }
 
 // the entries at `offset`..`offset + limit` of a facet, in rank order
-export function entryPage(store: BoardStore, rs: number, facet: number, filter: SrFilter, offset: number, limit: number): EntryRow[] {
+function entryPage(store: BoardStore, rs: number, facet: number, filter: SrFilter, offset: number, limit: number): EntryRow[] {
   const index = store.rank(rs)
   const at = index.locate(facet, filter, offset)
   if (!at) return []
@@ -86,7 +51,7 @@ export function entryPage(store: BoardStore, rs: number, facet: number, filter: 
     ORDER BY ns, build LIMIT ? OFFSET ?`, facet, bucketStartNs(at.bucket), ...sr.binds, limit, at.skip)
 }
 
-// one board page: the live ruleset unless one is given, a team/weapon facet, and a seq/server filter
+// one board page: the live ruleset by default, a team/weapon facet, and a seq/server filter
 export function page(store: BoardStore, query: { rs?: number; pick?: FacetPick; filter?: SrFilter; offset: number; limit: number }): Page | null {
   const rs = query.rs ?? store.liveRs
   const info = rs == null ? undefined : store.ruleset(rs)
@@ -101,6 +66,84 @@ export function page(store: BoardStore, query: { rs?: number; pick?: FacetPick; 
   const first = index.rank(facet, filter, entries[0].q)
   const rows = rankPage(entries, query.offset, first).map((entry) => rowOf(store, info, entry))
   return { rulesetId: info.id, total, offset: query.offset, rows }
+}
+
+export const erCursorText = (cursor: ErCursor) => `${cursor.ns}.${cursor.build}.${cursor.before}`
+
+// the most entries one Energy Regen page reads, in chunks of ER_CHUNK; a page that reaches it returns a cursor
+const ER_SCAN = 20_000
+const ER_CHUNK = 1_000
+
+// the number of the facet's entries in an Energy Regen range under a seq/server filter, from the band counts
+export function erTotal(store: BoardStore, rs: number, facet: number, filter: SrFilter, er: ErRange): number {
+  const sr = srSql(filter)
+  return store.sql.first<{ n: number }>(`SELECT COALESCE(SUM(n), 0) AS n FROM k${rs} WHERE facet = ? AND er >= ? AND er < ?${sr.sql}`,
+    facet, er.lo, er.hi, ...sr.binds)!.n
+}
+
+// one page of a facet's builds in an Energy Regen range, in rank order from `after`: walks the facet's entries,
+// counting each one's rank under the seq/server filter, and collects those in the range until `limit` rows or `scan`
+// entries. null while the ruleset's bands are being rebuilt (store.erReady)
+export function erPage(store: BoardStore, query: { rs?: number; pick?: FacetPick; filter?: SrFilter; er: ErRange; after: ErCursor | null
+  limit: number; scan?: number }): ErPage | 'pending' | null {
+  const rs = query.rs ?? store.liveRs
+  const info = rs == null ? undefined : store.ruleset(rs)
+  if (!info) return null
+  if (!store.entries.erReady(info.rs)) return 'pending'
+  const filter = query.filter ?? NO_FILTER
+  const before = query.after?.before ?? 0
+  const facet = facetOf(info, query.pick ?? { team: null, weapon: null })
+  if (facet == null) return { rulesetId: info.id, total: 0, offset: before, rows: [], next: null, searched: 0 }
+  const index = store.rank(info.rs)
+  const sr = srSql(filter)
+  // the walk's position: entries passed, the rank of the last one, and its score
+  let passed = 0
+  let rank = 0
+  let lastQ: number | null = null
+  let at: [number, number] | null = null
+  if (query.after) {
+    const q = query.after.ns === 0 ? 0 : -query.after.ns
+    const above = index.rank(facet, filter, q) - 1
+    const tied = store.sql.first<{ n: number }>(`SELECT COUNT(*) AS n FROM e${info.rs} WHERE facet = ? AND ns = ? AND build <= ?${sr.sql}`,
+      facet, query.after.ns, query.after.build, ...sr.binds)!.n
+    passed = above + tied
+    rank = above + 1
+    lastQ = q
+    at = [query.after.ns, query.after.build]
+  }
+  const scan = query.scan ?? ER_SCAN
+  const found: Array<EntryRow & { q: number; rank: number }> = []
+  let read = 0
+  let end = false
+  while (found.length < query.limit && read < scan) {
+    // ns >= seeks to the cursor in the key; skip the cursor's own row and its ties
+    const past = at ? ' AND ns >= ? AND (ns > ? OR build > ?)' : ''
+    const want = Math.min(ER_CHUNK, scan - read)
+    const chunk = store.sql.all<EntryRow & { er: number | null }>(`SELECT ns, build, sr, cell, er FROM e${info.rs} WHERE facet = ?${past}${sr.sql}
+      ORDER BY ns, build LIMIT ?`, facet, ...(at ? [at[0], at[0], at[1]] : []), ...sr.binds, want)
+    let used = 0
+    for (const entry of chunk) {
+      used += 1
+      read += 1
+      at = [entry.ns, entry.build]
+      const q = entry.ns === 0 ? 0 : -entry.ns
+      passed += 1
+      if (lastQ == null || q < lastQ) rank = passed
+      lastQ = q
+      if (entry.er != null && entry.er >= query.er.lo && entry.er < query.er.hi) {
+        found.push({ ns: entry.ns, build: entry.build, sr: entry.sr, cell: entry.cell, q, rank })
+        if (found.length === query.limit) break
+      }
+    }
+    // a short read that was fully used reached the facet's end
+    if (chunk.length < want && used === chunk.length) { end = true; break }
+  }
+  return {
+    rulesetId: info.id, total: erTotal(store, info.rs, facet, filter, query.er), offset: before,
+    rows: found.map((entry) => rowOf(store, info, entry)),
+    next: end || !at ? null : { ns: at[0], build: at[1], before: before + found.length },
+    searched: passed,
+  }
 }
 
 function rowOf(store: BoardStore, info: RulesetInfo, entry: EntryRow & { q: number; rank: number }): PageRow {
@@ -119,17 +162,10 @@ function rowOf(store: BoardStore, info: RulesetInfo, entry: EntryRow & { q: numb
   }
 }
 
-// a card's echo sets as pieces per set, most pieces first
-export function setsOf(snapshot: BuildSnapshot): Array<{ id: number; pieces: number }> {
+// a card's echo sets with the pieces of each, most pieces first
+function setsOf(snapshot: BuildSnapshot): Array<{ id: number; pieces: number }> {
   return Object.entries(countEchoSets(snapshotEchoSets(snapshot))).map(([id, pieces]) => ({ id: Number(id), pieces }))
     .sort((a, b) => b.pieces - a.pieces || a.id - b.id)
-}
-
-export interface Counts {
-  rulesetId: string
-  total: number
-  teams: Record<string, number>
-  weapons: Record<string, number>
 }
 
 // a board's size, and the size of each team's and each weapon's board, under a filter
@@ -160,32 +196,8 @@ export function cellRanks(store: BoardStore, rs: number, local: number): Map<num
   return out
 }
 
-export interface Standing {
-  local: number
-  uid: number
-  state: 'active' | 'deleted' | 'hidden'
-  ownerHidden: boolean
-  // kuro served the card's image, or staff confirmed it; an unverified build has no rank, and only its owner and
-  // staff open it
-  verified: boolean
-  seq: number
-  drawnAt: number
-  createdAt: number
-  // the live job's state: scoring, scored or failed; null without a live ruleset or a job on it
-  scoring: 'scoring' | 'scored' | 'failed' | null
-  // the best cell and its score on the live ruleset
-  bestCell: number | null
-  score: number | null
-  // place on the live board while listed
-  rank: number | null
-  // the place an unverified build's score would take on the live board
-  wouldRank: number | null
-  total: number
-}
-
-// by state code (store's STATE; a literal, because this module loads inside store's import cycle)
-const STATE_NAMES: Record<number, Standing['state']> = { 0: 'active', 2: 'deleted', 3: 'hidden' }
-const JOB_NAMES = ['scoring', 'scored', 'failed'] as const
+const STATE_NAMES = namesOf(STATE)
+const JOB_NAMES = namesOf(JOB)
 
 // a build's standing on the live ruleset
 export function standing(store: BoardStore, local: number): Standing | null {
@@ -207,20 +219,22 @@ export function standing(store: BoardStore, local: number): Standing | null {
   }
 }
 
-// a player's builds here, each ranked as itself: for the owner, hidden or not; for anyone else, only listed ones
+// a player's builds here, each ranked as itself: all of them for the owner, else every build that may be shown
+// (shownBuild), ranked or not
 export function playerBuilds(store: BoardStore, uid: number, { withHidden = false }: { withHidden?: boolean } = {}): Standing[] {
+  const flags = store.player(uid)?.flags ?? 0
   // `+state` makes the planner search builds_player (the player's few builds) and skip builds_state (nearly every
   // build)
-  return store.sql.all<{ id: number }>(`SELECT id FROM builds WHERE uid = ? AND +state = ${STATE.active}`, uid)
-    .map((row) => standing(store, row.id)!)
-    .filter((row) => withHidden || (!row.ownerHidden && row.rank != null))
+  return store.sql.all<BuildRow>(`SELECT * FROM builds WHERE uid = ? AND +state = ${STATE.active}`, uid)
+    .filter((build) => withHidden || shownBuild(build, flags))
+    .map((build) => standing(store, build.id)!)
 }
 
 // at most this many points describe a board's score field
-export const FIELD_MAX = 480
+const FIELD_MAX = 480
 
-// a facet's scores from the top down, at most FIELD_MAX evenly spaced by rank. small boards are read exactly; large
-// boards read each point from its bucket's counts, spaced evenly inside the bucket (exact to a bucket's width)
+// a facet's scores from the top down, at most FIELD_MAX evenly spaced by rank: exact on small boards, and from bucket
+// counts on large ones, spaced evenly inside the bucket (exact to a bucket's width)
 export function field(store: BoardStore, rs: number, facet = 0, filter: SrFilter = NO_FILTER): number[] {
   const index = store.rank(rs)
   const total = index.total(facet, filter)
@@ -236,7 +250,7 @@ export function field(store: BoardStore, rs: number, facet = 0, filter: SrFilter
     const low = bucketLow(bucket)
     const high = bucketHigh(bucket)
     if (!Number.isFinite(low) || !Number.isFinite(high)) {
-      // an open-ended edge bucket has no width to spread over: read the entry itself
+      // an open-ended edge bucket has no width to interpolate over, so read the entry itself
       out.push(fromQ(-entryPage(store, rs, facet, filter, offset, 1)[0].ns))
       continue
     }
@@ -247,14 +261,14 @@ export function field(store: BoardStore, rs: number, facet = 0, filter: SrFilter
 }
 
 // at most this many builds sample a board's stats
-export const SAMPLE_MAX = 240
-// a sampled entry is read at most this far into its bucket, so a sample costs SAMPLE_MAX short index reads on any
-// board; past it the entry is the bucket's, whose score is within the bucket's width of the exact one
+const SAMPLE_MAX = 240
+// how far into its bucket a sampled entry is read, which limits a sample to SAMPLE_MAX short index reads; past it the
+// bucket's entry is used, whose score is within the bucket's width
 const SAMPLE_SKIP = 64
 
-// builds evenly spaced by rank from the top down, at most SAMPLE_MAX, each with its place on the board (0 is the top)
-// and packed stats (lib/statsPack.ts) in its listed cell's weapon, the card's stats before that cell scores. small
-// boards are read whole; builds without stats are left out
+// builds evenly spaced by rank from the top down, at most SAMPLE_MAX, each with its place (0 is the top) and packed
+// stats (shared/statsPack.ts) in its listed cell's weapon, or the card's stats before that cell scores. small boards
+// are read whole; builds without stats are left out
 export function statSample(store: BoardStore, rs: number, facet = 0, filter: SrFilter = NO_FILTER): Array<{ at: number; stats: Uint8Array }> {
   const info = store.ruleset(rs)
   const index = store.rank(rs)
@@ -284,54 +298,15 @@ export function statSample(store: BoardStore, rs: number, facet = 0, filter: SrF
   return out
 }
 
-// what a job's status reads as on a build page
+// the status a build page shows for a job's status
 export function scoringStatus(store: BoardStore, local: number): 'scoring' | 'scored' | 'insufficient_data' {
   const rs = store.liveRs
-  // a board the live ruleset does not score installs no ruleset, and its builds have nothing to score
+  // a board the live ruleset does not score has no ruleset, and its builds have nothing to score
   if (rs == null) return 'insufficient_data'
   const job = store.job(rs, local)
   if (!job) return 'scoring'
   if (job.status === JOB.scoring) return 'scoring'
   return job.best_cell != null ? 'scored' : 'insufficient_data'
-}
-
-// a build as a row outside its board (profile, feed): its live-ruleset standing, the source cell of its
-// score, and the row's display fields
-export interface RowView {
-  local: number
-  // the resonator on the card (a rover's gender form)
-  formId: string
-  uid: number
-  state: Standing['state']
-  ownerHidden: boolean
-  verified: boolean
-  // scoring on the live ruleset
-  scoring: boolean
-  rank: number | null
-  // as Standing.wouldRank
-  wouldRank: number | null
-  total: number
-  // a listed build's board score, or an unlisted build's own best on the live ruleset
-  score: number | null
-  damage: number | null
-  dpr: number | null
-  seq: number
-  drawnAt: number
-  submittedAt: number
-  rulesetId: string | null
-  // the ruleset whose detail object has this build's live detail: the live id, or an earlier ruleset's when a
-  // rollout kept every cell
-  detailId: string | null
-  // the scenario key ('<resonator>:<team>:<weapon>') the score comes from
-  cellKey: string | null
-  // the weapon the card was read with
-  weaponId: string | null
-  // packed stats in the scored cell's weapon; the card's stats until a cell scores
-  stats: Uint8Array | null
-  sets: Array<{ id: number; pieces: number }>
-  // live score of the player's previous upload on this board, for the change between them; a verified build is
-  // compared with verified ones
-  previousScore: number | null
 }
 
 export function rowView(store: BoardStore, local: number): RowView | null {
@@ -355,38 +330,13 @@ export function rowView(store: BoardStore, local: number): RowView | null {
     scoring: base.scoring === 'scoring',
     rank: base.rank, wouldRank: base.wouldRank, total: base.total, score: base.score, damage: score?.damage ?? null, dpr: score?.dpr ?? null, seq: base.seq,
     drawnAt: base.drawnAt, submittedAt: base.createdAt, rulesetId: info?.id ?? null,
-    detailId: rs == null ? null : store.detailIdOf(rs, local), cellKey: cell?.key ?? null,
+    detailId: rs == null ? null : store.details.detailIdOf(rs, local), cellKey: cell?.key ?? null,
     weaponId: snapshot.weapon?.id ?? null, stats: stats ?? build.card_stats, sets: setsOf(snapshot),
     previousScore: previous == null ? null : fromQ(previous),
   }
 }
 
-export interface CellView {
-  cell: number
-  key: string
-  status: 'ok' | 'unsupported' | 'error'
-  reason: string | null
-  score: number | null
-  damage: number | null
-  dpr: number | null
-  flags: number
-  rank: number | null
-  total: number | null
-}
-
-// a build page's board data: its row, its snapshot, every live-ruleset cell with its rank, and its stats in each
-// scored weapon
-export interface BuildView {
-  row: RowView
-  card: string
-  snap: Uint8Array
-  cardStats: Uint8Array | null
-  scoringStatus: 'scoring' | 'scored' | 'insufficient_data'
-  cells: CellView[]
-  statsByWeapon: Record<string, Uint8Array>
-}
-
-const CELL_STATUS_NAMES = ['ok', 'unsupported', 'error'] as const
+const CELL_STATUS_NAMES = namesOf(CELL_STATUS)
 
 export function buildView(store: BoardStore, local: number): BuildView | null {
   const row = rowView(store, local)

@@ -3,13 +3,13 @@
   description: shared evaluation score band used by every build-analysis page.
 */
 
-import { GRADE_LADDER } from '@/engine/evaluation/grades.ts'
+import { GRADE_LADDER } from '@/domain/evaluation/grades.ts'
 import type { EvaluationSummary } from '@/engine/evaluation/buildEvaluationWorkerTypes'
 import {
   formatBuildEvaluationScore,
   getBuildEvaluationEmoji,
   getBuildEvaluationTone,
-} from '@/modules/simulation/model/buildEvaluationDisplay.ts'
+} from '@/domain/evaluation/buildPresentation.ts'
 import { formatCompactNum } from '@/modules/simulation/model/statsView.ts'
 import type { CssVars } from '@/modules/simulation/workspace/ui.tsx'
 
@@ -62,8 +62,8 @@ export function EvaluationBand({
   tone: string
 }) {
   const evaluation = report?.evaluation ?? null
-  // the band remains mounted while a run is pending. unknown readings go quiet
-  // and the marker hunts until the shared evaluation report resolves.
+  // the band stays mounted during a run, with unknown readings dimmed and the marker moving until the shared evaluation
+  // report resolves
   const reading = !evaluation || score == null || grade == null
   const pct = reading ? 0 : Math.max(0, Math.min(100, score / 2))
 

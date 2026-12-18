@@ -4,7 +4,7 @@
 */
 
 export * from './types.ts'
-export { GRADE_LADDER } from './grades.ts'
+export { GRADE_LADDER } from '@/domain/evaluation/grades.ts'
 export { buildEvaluation } from './search.ts'
 export { buildEvaluationFeatureBreakdown } from './features.ts'
 export {

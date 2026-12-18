@@ -1,24 +1,22 @@
 #!/usr/bin/env node
 /*
   Author: Runor Ewhro
-  description: the moderation and health desk from a terminal, over the
-               deployed api's /admin routes (lib/admin.mjs: an access service
-               token and LB_API_ORIGIN). every write is audited by the api with
-               the service token's identity.
-
-  node services/leaderboard/tools/admin.mjs <command> [args] [--api ORIGIN] [--json]
-    health [--hours N]                    pipeline numbers for the last N hours (default 24)
-    submit <link or card name> [--wait]   submit a card without turnstile; --wait polls until the read finishes
-    reports                               open reports, oldest first
-    resolve <reportId> [--hide] [--block] [--note TEXT]
-    dismiss <reportId> [--note TEXT]
-    hide <buildId>                        take a build off every board
-    restore <buildId>                     a hidden build returns as history; its owner may make it active again
-    block <cardId>                        refuse the card's link for good (hide its build separately)
+  description: moderation and health commands for a terminal, over the deployed api's /admin routes (lib/admin.mjs: an
+               access service token and LB_API_ORIGIN).
 */
 
+// usage: node services/leaderboard/tools/admin.mjs <command> [args] [--api ORIGIN] [--json]
+// health [--hours N]: pipeline numbers for the last N hours (default 24)
+// submit <link or card name> [--wait]: submit a card without turnstile; --wait waits until its read ends
+// reports: open reports, oldest first
+// resolve <reportId> [--hide] [--block] [--note TEXT]
+// dismiss <reportId> [--note TEXT]
+// hide <buildId>: take a build off every board
+// restore <buildId>: show a hidden build again
+// block <cardId>: refuse the card's link permanently (its build is hidden separately)
+
 import { parseArgs } from 'node:util'
-import { adminClient } from './lib/admin.mjs'
+import { adminClient, apiOrigin, readCards } from './lib/admin.mjs'
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   api: { type: 'string' }, json: { type: 'boolean' }, hours: { type: 'string' }, hide: { type: 'boolean' },
@@ -43,7 +41,8 @@ if (values.help || !command || (needsSubject.includes(command) && !subject)) {
   process.exit(values.help ? 0 : 1)
 }
 
-const admin = adminClient(values.api)
+const client = adminClient({ origin: apiOrigin({ api: values.api, remote: true }), remote: true })
+const { admin } = client
 const print = (value) => console.log(JSON.stringify(value, null, 2))
 
 function printHealth(report) {
@@ -87,23 +86,9 @@ switch (command) {
     else if (printHealth(report)) process.exitCode = 3
     break
   }
-  case 'submit': {
-    const started = Date.now()
-    let status = await admin('POST', '/cards', { input: subject })
-    console.log(`card ${status.cardId}: ${status.status}${status.duplicate ? ' (already known)' : ''}`)
-    if (values.wait) {
-      // the public status route needs no access token; poll it every 2s while the card is pending or reading, and
-      // stop after 180s
-      const origin = (values.api ?? process.env.LB_API_ORIGIN).replace(/\/$/, '')
-      while ((status.status === 'pending' || status.status === 'reading') && Date.now() - started < 180_000) {
-        await new Promise((resolve) => setTimeout(resolve, 2000))
-        status = await (await fetch(`${origin}/api/lb/cards/${status.cardId}`)).json()
-      }
-      console.log(`${status.status}${status.rejectReason ? ` (${status.rejectReason})` : ''} after ${((Date.now() - started) / 1000).toFixed(1)}s`)
-      if (status.buildId) console.log(`build ${status.buildId}`)
-    }
+  case 'submit':
+    await readCards(client, [subject], { wait: values.wait === true, out: console.log })
     break
-  }
   case 'reports': {
     const reports = await admin('GET', '/reports')
     if (values.json) print(reports)

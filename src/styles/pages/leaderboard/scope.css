@@ -1,0 +1,148 @@
+.lbs {
+  --res: var(--accent);
+  --figmix: 62%;
+  --res-ink: color-mix(in srgb, var(--res) var(--figmix), var(--text));
+  --muted: color-mix(in srgb, var(--text) 62%, var(--bg));
+  --dim: color-mix(in srgb, var(--text) 46%, var(--bg));
+  --line: color-mix(in srgb, var(--text) 9%, transparent);
+  --line-soft: color-mix(in srgb, var(--text) 6%, transparent);
+  --item: color-mix(in srgb, var(--text) 3%, var(--bg));
+  --display: var(--display-font);
+  --mono: var(--mono-font);
+  --game: var(--game-font);
+  --warn: var(--danger, #e5534b);
+  --say: color-mix(in srgb, var(--text) 72%, transparent);
+  --whisper: color-mix(in srgb, var(--text) 48%, transparent);
+  --faint: color-mix(in srgb, var(--text) 24%, transparent);
+  --hair: color-mix(in srgb, var(--text) 12%, transparent);
+  --hair-2: color-mix(in srgb, var(--text) 18%, transparent);
+  --panel: var(--bg);
+  --shade: 0, 0, 0;
+  --head: rgba(var(--shade), .22); --zebra: rgba(var(--shade), .16); --sorted: rgba(var(--shade), .3); --well: rgba(var(--shade), .18);
+  --ease: cubic-bezier(.16, 1, .3, 1);
+
+  --band: 3.6rem;
+  --art-top: linear-gradient(180deg, transparent, #000 3.2rem);
+  position: relative;
+  min-width: 1200px;
+  padding-bottom: 6rem;
+  color: var(--text);
+  font-family: var(--body-font);
+
+  overflow-x: clip;
+}
+.light-text .lbs { --figmix: 78%; --shade: 31, 43, 63; --head: rgba(var(--shade), .06); --zebra: rgba(var(--shade), .035); --sorted: rgba(var(--shade), .07); --well: rgba(var(--shade), .045) }
+.lbs :where(button:not(.fcard *, .ctz *)) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit }
+.lbs :where(img:not(.fcard *, .ctz *)) { display: block }
+.lbs :focus-visible { outline: 2px solid color-mix(in srgb, var(--res) 70%, transparent); outline-offset: 3px }
+.lbs * { box-sizing: border-box }
+.lbs :focus-visible { outline: 2px solid color-mix(in srgb, var(--res) 70%, transparent); outline-offset: 3px; border-radius: .25rem }
+.lbs .gl { display: inline-block; flex: none; width: .9rem; height: .9rem; -webkit-mask: var(--g) center / contain no-repeat; mask: var(--g) center / contain no-repeat }
+.lbs .k-card { position: relative; border-radius: 1.1rem; background: radial-gradient(135% 90% at 50% -20%, color-mix(in srgb, var(--res) 7%, transparent), transparent 62%), var(--bg); box-shadow: inset 0 0 0 1px var(--line-soft) }
+.lbs .k-card::before { content: ""; position: absolute; inset: 0 1.3rem auto; height: 1px; border-radius: 999px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--res) 42%, transparent), transparent); pointer-events: none }
+.lbs .k-band { position: relative; isolation: isolate; border-radius: 1.1rem; border: 1px solid color-mix(in srgb, var(--res) 32%, var(--line)); overflow: hidden;
+  background: radial-gradient(62% 150% at 5% 50%, color-mix(in srgb, var(--res) 10%, transparent), transparent 56%), radial-gradient(80% 170% at 102% 130%, color-mix(in srgb, var(--res) 5%, transparent), transparent 55%), var(--item);
+  box-shadow: 0 20px 52px -22px color-mix(in srgb, var(--res) 23%, transparent), 0 16px 36px -18px color-mix(in srgb, var(--bg) 72%, transparent) }
+.lbs .k-line { display: flex; align-items: center; gap: .8rem; min-width: 0 }
+.lbs .k-ttl { margin: 0; font: 700 1.02rem/1 var(--display); letter-spacing: -.01em; white-space: nowrap }
+.lbs .k-read { font: 600 .64rem/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); white-space: nowrap }
+.lbs .k-tools { margin-left: auto; display: flex; align-items: center }
+.lbs .k-tool { font: 700 .6rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: color-mix(in srgb, var(--text) 58%, var(--surface)); white-space: nowrap; transition: color 180ms ease }
+.lbs .k-tool:hover { color: var(--text) }
+.lbs .k-tool.go { padding: .34rem .62rem; border-radius: .45rem; color: color-mix(in srgb, var(--res) 84%, var(--text)); background: color-mix(in srgb, var(--res) 12%, transparent) }
+.lbs .k-sep { width: 1px; height: .7rem; margin: 0 .55rem; background: color-mix(in srgb, var(--text) 12%, transparent) }
+.lbs .k-rule { display: flex; align-items: center; gap: .55rem; margin-top: .5rem }
+.lbs .k-rule i { height: 1px; background: var(--line-soft) }
+.lbs .k-rule i:first-child { flex: none; width: 1.6rem }
+.lbs .k-rule i:last-child { flex: 1 }
+.lbs .k-rule b { font: 700 .56rem/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); white-space: nowrap }
+.lbs .k-fig { font: normal 3.4rem/.8 var(--game); letter-spacing: -.03em; color: var(--res-ink); text-shadow: 0 0 32px color-mix(in srgb, var(--res) 42%, transparent) }
+.lbs .k-sub { display: inline-flex; align-items: baseline; gap: .32rem; font: 600 .56rem/1 var(--mono); text-transform: uppercase; letter-spacing: .14em; color: var(--muted); white-space: nowrap }
+.lbs .k-sub em { font: 700 .92rem/1 var(--mono); font-style: normal; letter-spacing: -.02em; text-transform: none; color: color-mix(in srgb, var(--res) 70%, var(--text)) }
+.lbs .k-well { position: relative; display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: color-mix(in srgb, var(--text) 4%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); font: 700 .56rem/1 var(--mono); letter-spacing: .04em; color: var(--muted) }
+.lbs .k-well img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover }
+.lbs .k-well.on { color: var(--res-ink); background: color-mix(in srgb, var(--res) 14%, var(--bg)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--res) 75%, transparent), 0 0 16px color-mix(in srgb, var(--res) 30%, transparent) }
+.lbs .k-key { position: absolute; left: -.3rem; bottom: -.3rem; display: grid; place-items: center; min-width: .95rem; height: .95rem; padding: 0 .16rem; border-radius: .22rem; background: var(--bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); font: 700 .5rem/1 var(--mono); color: var(--muted) }
+.lbs .k-flag { padding: .14rem .5rem; border-radius: .4rem; background: var(--bg); border: 1px solid color-mix(in srgb, var(--res) 60%, var(--line)); color: var(--res-ink); font: 800 .68rem/1.2 var(--game); white-space: nowrap; box-shadow: 0 4px 12px rgba(0, 0, 0, .3), 0 0 16px color-mix(in srgb, var(--res) 35%, transparent) }
+.lbs .k-rg { display: inline-grid; place-items: center; min-width: 1.9rem; height: 1rem; padding: 0 .3rem; border-radius: .25rem; font: 700 .56rem/1 var(--mono); letter-spacing: .08em; color: color-mix(in srgb, var(--rc) 78%, var(--text)); background: color-mix(in srgb, var(--rc) 16%, transparent) }
+.lbs .k-n { font: 500 .78rem/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted) }
+.lbs .k-b { font: 700 .84rem/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--text) }
+.lbs .k-g { font: 800 .72rem/1 var(--game-font); color: color-mix(in srgb, var(--gc) var(--figmix), var(--text)); margin-left: .4rem }
+.lbs .k-you { font: 700 .5rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin-left: .5rem }
+.lbs .k-kit { --kf: 1.4rem; display: grid; grid-template-columns: var(--kf) var(--kf) auto; align-items: center; justify-content: start; gap: .2rem }
+.lbs .k-kit img { width: var(--kf); height: var(--kf); border-radius: 50%; background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: 0 0 0 1px var(--line) }
+.lbs .k-kit img.w { grid-column: 3; border-radius: 0; background: none; box-shadow: none; width: 1.55rem; height: 1.55rem; margin-left: .2rem }
+.lbs .k-sets { display: flex; gap: .15rem }
+.lbs .k-sets img { width: 1.4rem; height: 1.4rem }
+.lbs .k-pins { display: flex; align-items: center; height: 2rem; padding: 0 2rem; margin-top: .2rem }
+.lbs .k-pins .gap { width: 1.6rem }
+.lbs .k-pin { display: inline-flex; align-items: center; gap: .4rem; height: 1.5rem; padding: 0 .5rem 0 .3rem; margin-right: .4rem; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); font: 600 .62rem/1 var(--mono); letter-spacing: .06em; color: var(--muted) }
+.lbs .k-pin img { width: 1rem; height: 1rem; border-radius: 50% }
+.lbs .k-pin i { font-style: normal; color: var(--dim) }
+.lbs .k-ex { position: relative }
+.lbs .lpage { position: relative; width: 73rem; margin: 0 auto; padding: 0 0 9rem }
+.lbs .fld { display: flex; align-items: center; gap: .45rem; height: 1.8rem; padding: 0 .65rem; border-radius: .55rem; background: color-mix(in srgb, var(--text) 3%, var(--bg)); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .2s }
+.lbs .fld:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 60%, transparent), 0 0 0 3px color-mix(in srgb, var(--res) 12%, transparent) }
+.lbs .fld svg { flex: none; color: var(--dim) }
+.lbs .fld input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--text); font: 500 .7rem var(--mono) }
+.lbs .fld input::placeholder { color: var(--dim) }
+.lbs .fld kbd { font: 700 .52rem/1 var(--mono); padding: .18rem .3rem; border-radius: .22rem; color: var(--dim); box-shadow: inset 0 0 0 1px var(--line) }
+@keyframes lbs-drop { from { opacity: 0; transform: translateY(-4px) } }
+.lbs .mono { display: grid; place-items: center; font: 800 .6rem/1 var(--display); color: var(--muted); background: color-mix(in srgb, var(--text) 6%, var(--bg)); box-shadow: inset 0 0 0 1px var(--line) }
+.lbs .acts { display: flex; gap: .5rem }
+.lbs .act { display: inline-flex; align-items: center; gap: .4rem; height: 2.2rem; padding: 0 .85rem; border-radius: .7rem; font: 700 .62rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); background: color-mix(in srgb, var(--text) 3%, var(--bg)); white-space: nowrap; transition: color .2s, box-shadow .2s }
+.lbs .act:hover { color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent) }
+.lbs .act.on, .lbs .act.go { color: var(--res-ink); background: color-mix(in srgb, var(--res) 12%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 60%, transparent) }
+.lbs .flt { display: flex; align-items: center; gap: .2rem }
+.lbs .flt > span { margin-right: .35rem; font: 700 .52rem/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--dim) }
+.lbs .chip { display: inline-flex; align-items: center; gap: .35rem; height: 1.45rem; padding: 0 .3rem 0 .5rem; border-radius: 999px; font: 600 .6rem/1 var(--mono); color: var(--res-ink); background: color-mix(in srgb, var(--res) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 40%, transparent); white-space: nowrap }
+.lbs .chip.tm { gap: .1rem; padding-left: .18rem }
+.lbs .chip.tm img { width: 1.1rem; height: 1.1rem; border-radius: 50%; background: color-mix(in srgb, var(--res) 18%, transparent) }
+.lbs .chip.tm b { margin-left: .2rem; max-width: 9rem }
+@keyframes lbs-rowin { from { opacity: 0; transform: translateY(6px) } }
+.lbs a.ref { color: inherit }
+.lbs .k-sq { font-weight: 700; color: oklch(.8 .16 var(--sqh)) }
+.lbs .empty { padding: 2.4rem 1rem; text-align: center; font: 500 .74rem var(--mono); color: var(--dim) }
+.lbs .foot { display: flex; align-items: center; gap: .6rem; justify-content: center; padding: 1.4rem 0 0; font: 500 .66rem var(--mono); color: var(--dim) }
+@keyframes lbs-barin { from { transform: scaleY(0) } }
+@keyframes lbs-fillin { from { transform: scaleX(0) } }
+@keyframes lbs-dotin { from { transform: scale(0) } }
+.lbs.still :is(.row:not(.flash), .tile, .ev, .av-hist i, .lad-fill, .lad-dot, .avs-c) { animation: none }
+.lbs .k-nc-bg { position: absolute; inset: 0; z-index: -1; --fx: 60%; --fy: 28%; background-color: color-mix(in srgb, var(--me) 34%, #141014); -webkit-mask-image: linear-gradient(90deg, #000 30%, rgba(0, 0, 0, .55)); mask-image: linear-gradient(90deg, #000 30%, rgba(0, 0, 0, .55));
+  transition: scale .5s var(--ease), filter .3s }
+.lbs .k-nc-bg > img { mix-blend-mode: multiply }
+.lbs .k-nc a { color: #fff; font-weight: 700; text-shadow: 0 1px 8px rgba(0, 0, 0, .7) }
+.lbs .k-nc a.ref::after { content: ""; position: absolute; inset: 0; border-radius: inherit }
+.lbs .k-nc a.ref:focus-visible { outline: none }
+.lbs .k-nc a.ref { --ln: #fff }
+.lbs .k-nc a.ref:hover { color: #fff }
+:is(.reduce-animation, .no-entrance-anim) .lbs .k-nc-bg { transition: none }
+.lbs .act.ib:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent) }
+.lbs .act.ib:active .lu { transform: scale(.88) }
+.lbs .act.ib.on, .lbs .act.ib.go { color: var(--res-ink) }
+.lbs .act.ib.on .lu path:last-child { fill: color-mix(in srgb, currentColor 30%, transparent) }
+.lbs .act.ib.go .lu { stroke-width: 2.1 }
+.lbs .k-tool.ibs:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent) }
+.lbs .k-tool.ibs .lu { width: .82rem; height: .82rem }
+.lbs .k-tool.ibs[data-drop]:hover { color: var(--warn) }
+.lbs .lu.ok { display: none }
+.lbs .done > .lu { display: none }
+.lbs .done > .lu.ok { display: block; color: var(--res-ink); animation: lbs-ib-ok .3s var(--ease, ease) }
+@keyframes lbs-ib-ok { from { transform: scale(.6); opacity: 0 } }
+:is(.reduce-animation, .no-entrance-anim) .lbs .done > .lu.ok { animation: none }
+.lbs [data-l].ib:hover::after, .lbs [data-l].ib:focus-visible::after, .lbs [data-l].ibs:hover::after, .lbs [data-l].ibs:focus-visible::after { opacity: 1; transform: translate(-50%, 0) }
+@keyframes lbs-avs-in { from { opacity: 0 } }
+.lbs .tint { --res-ink: color-mix(in srgb, var(--res) var(--figmix), var(--text)) }
+.lbs .status .bar i.run { animation: lbs-run 1.4s var(--ease) infinite alternate }
+@keyframes lbs-run { from { left: 0 } to { left: 60% } }
+:is(.reduce-animation, .no-entrance-anim) .lbs .status .bar i.run { animation: none }
+.lbs :where(button:disabled) { cursor: default }
+.lbs .fld { cursor: text }
+.lbs .fld:hover:not(:focus-within) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent) }
+.lbs .chip i { cursor: pointer }
+.lbs .k-kit img:hover, .lbs .k-sets img:hover { transform: scale(1.14); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 40%, transparent) }
+.lbs .k-kit img.w:hover, .lbs .k-sets img:hover { box-shadow: none; filter: brightness(1.2) }
+.lbs::after { content: ""; display: block; height: 4.4rem }
+@keyframes lbs-flash { 0%, 30% { background: color-mix(in srgb, var(--res) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 70%, transparent) } }
+@keyframes lkw-in { from { opacity: 0; transform: translateX(-30px) } }
+@keyframes lkp-in { from { opacity: 0; transform: translateY(8px) } }

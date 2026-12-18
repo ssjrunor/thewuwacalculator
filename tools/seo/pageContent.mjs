@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: the readable body each page ships in its html before the app starts: a heading, what the page does, and
-               the questions people search for. readers without javascript, search engines that do not run it, ai
-               crawlers and link previews all read this. the app replaces it when it mounts.
+  description: the readable body in each page's built html: a heading, the page's purpose and common questions, for
+               readers without javascript, crawlers and link previews. the app replaces it when it mounts.
 */
 
 const tool = (name, href, text) => ({ name, href, text })
@@ -32,7 +31,7 @@ const SCORE_ANSWER = 'A build score compares your build\'s damage with three gen
 
 export const pages = {
   '/': {
-    h1: 'thewuwacalculator: Wuthering Waves calculator, Echo optimizer and leaderboards',
+    h1: 'thewuwacalculator',
     lead: [
       'thewuwacalculator is a free, fan-made toolkit for Wuthering Waves. It calculates a Resonator\'s stats and damage, simulates whole team rotations, searches for the best Echoes, ranks main stats, Echo sets and weapons by damage, makes showcase build cards, and ranks real player builds on leaderboards.',
       'Everything runs in your browser. No account is needed, your builds stay on your device, and an optional Google Drive backup keeps them across devices.',
@@ -49,7 +48,7 @@ export const pages = {
     ],
     resonatorList: true,
     faq: [
-      ['What is thewuwacalculator?', 'thewuwacalculator is a free Wuthering Waves damage calculator, build planner, Echo optimizer, rotation simulator and build leaderboard, made by a fan of the game.'],
+      ['What is thewuwacalculator?', 'thewuwacalculator is a free damage calculator, build planner, Echo optimizer, rotation simulator and build leaderboard for Wuthering Waves, made by a fan of the game.'],
       ['Is thewuwacalculator free?', 'Yes. Every tool is free and needs no account. Builds are saved in your browser, with an optional Google Drive backup.'],
       ['How do I find the best Echoes for my character?', 'Open the Optimizer, pick the skill or rotation to maximize, and search your saved Echoes or theoretical ones. Suggestions ranks main stats, Sonata sets and weapons by the damage each one adds.'],
       ['What is a build score?', SCORE_ANSWER],
@@ -59,7 +58,7 @@ export const pages = {
   },
 
   '/modulation': {
-    h1: 'Wuthering Waves damage calculator and build planner',
+    h1: 'Modulation',
     lead: [
       'Modulation is where a build is made and measured. Choose a Resonator and set its level, Resonance Chain, skill levels and trace nodes, its weapon and rank, five Echoes with their main stats, substats and Sonata sets, and the teammates whose buffs reach it.',
       'The page reads back the build\'s final stats, the damage of every skill, the effects that apply and a build score with its grade.',
@@ -88,7 +87,7 @@ export const pages = {
   },
 
   '/optimizer': {
-    h1: 'Wuthering Waves Echo optimizer',
+    h1: 'Build Optimizer',
     lead: [
       'The Optimizer finds the Echo build that deals the most damage. Choose a target, one skill or a whole rotation, then search the Echoes you have saved or theoretical Echoes with ideal rolls.',
       'Searches run on your GPU when the browser supports it, covering billions of combinations in seconds, and fall back to the CPU otherwise.',
@@ -113,7 +112,7 @@ export const pages = {
   },
 
   '/rotation': {
-    h1: 'Wuthering Waves rotation and team DPS calculator',
+    h1: 'Rotations',
     lead: [
       'Rotation simulates a whole team. Add skills in order, set conditions and loops, run it, and read damage per member, per skill and along a timeline.',
       'Save rotations, share them as links, and compare saved rotations side by side.',
@@ -136,7 +135,7 @@ export const pages = {
   },
 
   '/suggestions': {
-    h1: 'Wuthering Waves main stat, Echo set and weapon suggestions',
+    h1: 'Suggestions',
     lead: [
       'Suggestions answers "what should I change?". It ranks Echo main stats, Sonata sets and weapons by how much damage each one adds to your build for the target you choose, and lets you preview any option on the build before applying it.',
     ],
@@ -157,17 +156,17 @@ export const pages = {
   },
 
   '/showcase': {
-    h1: 'Wuthering Waves build card maker',
+    h1: 'Showcase',
     lead: [
       'Showcase turns a build into a card to share: Resonator art, stats, weapon, Echoes, team and build score. Choose the Seal or Classic card, change its look, edit the build from the card itself and export an image.',
     ],
     faq: [
-      ['How do I make a Wuthering Waves build card?', 'Set up the build in Modulation, open Showcase, pick a card style and export the image.'],
+      ['How do I make a showcase card for my build?', 'Set up the build in Modulation, open Showcase, pick a card style and export the image.'],
     ],
   },
 
   '/leaderboard': {
-    h1: 'Wuthering Waves leaderboards',
+    h1: 'Leaderboards',
     lead: [
       'The leaderboards rank real player builds for every Resonator. Submit a Kuro build card link and the build is read from the card, simulated in a fixed set of team and weapon scenarios for its Resonator, and ranked by its best build score.',
       'Every scenario result is kept, so each board can be filtered by team and weapon and each build has a full breakdown: stats, Crit Value, damage per rotation and the buffs it received.',
@@ -188,41 +187,41 @@ export const pages = {
   },
 
   '/leaderboard/boards': {
-    h1: 'Wuthering Waves character leaderboards',
+    h1: 'Resonator Leaderboards',
     lead: ['Pick a Resonator to see its best builds, ranked by build score, with each build\'s Echoes, weapon, team and stats.'],
     boardList: true,
   },
 
   '/leaderboard/profiles': {
-    h1: 'Wuthering Waves player profiles',
+    h1: 'Players',
     lead: ['Players on the leaderboards and their ranked builds. Open a profile to see every build a player has submitted and where each one stands.'],
   },
 
   '/docs': {
-    h1: 'Wuthering Waves damage formula, build score and optimizer docs',
+    h1: 'Docs',
     lead: ['How thewuwacalculator does its math, written out step by step with the formulas used in the app.'],
     docList: true,
   },
 
   '/guides': {
-    h1: 'How to use thewuwacalculator',
+    h1: 'Guides',
     lead: ['Illustrated guides for every page of the app, from the first build to the optimizer.'],
     guides: true,
   },
 
   '/changelog': {
-    h1: 'thewuwacalculator changelog',
+    h1: 'Changelog',
     lead: ['New Resonators and weapons for each Wuthering Waves patch, new features and fixes.'],
     changelog: true,
   },
 
   '/privacy': {
-    h1: 'Privacy policy',
+    h1: 'Privacy Policy',
     lead: ['thewuwacalculator keeps your builds and settings in your browser. Google Drive backup is optional and stores your data in your own Drive.'],
   },
 
   '/terms': {
-    h1: 'Terms of service',
+    h1: 'Terms of Service',
     lead: ['thewuwacalculator is provided as is, without warranty. Results are simulations and can differ from the game.'],
   },
 
@@ -232,28 +231,28 @@ export const pages = {
   },
 }
 
-// docs topics: the search title and description each topic's own page uses
+// docs topics: the search title and description of each topic's page
 export const docTopicSeo = {
   'build-evaluation': {
-    title: 'Wuthering Waves Build Score, Echo Score & Crit Value Explained',
-    description: 'How thewuwacalculator scores a Wuthering Waves build against 0%, 100% and 200% reference builds, how Echo scores and stat weights work, and how Crit Value is counted.',
+    title: 'Build Score and Crit Value',
+    description: 'How a build is scored against reference builds, and how Echo scores and Crit Value work.',
   },
   'optimizer-engine': {
-    title: 'How the Wuthering Waves Echo Optimizer Works',
-    description: 'How thewuwacalculator\'s Echo optimizer turns a build into damage templates, searches inventory and theoretical Echoes on the CPU and GPU, and ranks main stats, sets and weapons.',
+    title: 'How the Optimizer Works',
+    description: 'How the Echo optimizer searches for builds and ranks them.',
   },
   'negative-effects': {
-    title: 'Wuthering Waves Tune Break & Negative Effect Damage Formula',
-    description: 'The Wuthering Waves damage formulas for level-based Tune Break and stack-based negative effects, with enemy multipliers, bonuses and Crit, as thewuwacalculator computes them.',
+    title: 'Negative Effects and Tune Break',
+    description: 'How Tune Break and negative effect damage are calculated.',
   },
 }
 
-// leaderboard board pages: one per resonator board, written from its name
+// leaderboard board pages: one per resonator board, with text built from its name
 export function boardPage(board, others) {
   return {
     h1: `${board.name} leaderboard`,
     lead: [
-      `The best ${board.name} builds in Wuthering Waves, from real players, ranked by build score. Each build is read from its Kuro build card and simulated in ${board.name}'s team and weapon scenarios at level 90 with maxed skills.`,
+      `The best ${board.name} builds from real players on thewuwacalculator, ranked by build score. Each build is read from its Kuro build card and simulated in ${board.name}'s team and weapon scenarios at level 90 with maxed skills.`,
       `Filter by team and weapon, and open any build to see its Echoes, weapon, stats, Crit Value and damage per rotation.`,
     ],
     sections: [

@@ -13,7 +13,7 @@ import type { SuggestContext } from '@/engine/suggestions/types';
 import type { SetPlanEntry } from '@/engine/search/combos/setPlans';
 import { ATTR_COLORS } from '@/domain/gameData/attributeDisplay.ts';
 import { getSkillType } from '@/domain/gameData/skillTypes.ts';
-import { truncTo } from '@/engine/formulas/truncTo.ts';
+import { truncTo } from '@/shared/lib/truncTo.ts';
 import type { EvaluationOverviewStatRow, EvaluationOverviewStats, EvaluationStatTreeLeaf, EvaluationStatTreeNode, EvaluationSubstatEntry, BuildEvaluation } from './types.ts';
 import { resolveEvaluationStats } from './scoring.ts';
 import {
@@ -120,9 +120,9 @@ export const MAXIMUM_SCORING_PARAMS: EvaluationScoringParams = {
   maxPerSub: MAX_ROLLS_PER_KEY,
 }
 
-export { gradeForPercent } from './grades.ts'
+export { gradeForPercent } from '@/domain/evaluation/grades.ts'
 
-// piecewise-linear normalization: baseline -> 0, reference -> 1, maximum -> 2.
+// piecewise-linear normalization: baseline -> 0, reference -> 1, maximum -> 2
 export function scorePercent(score: number, baseline: number, reference: number, maximum: number): number {
   const ceiling = Math.max(maximum, reference)
   let percent = 0
@@ -144,6 +144,7 @@ export function addStatTotal(buffer: Float32Array, key: string, value: number): 
   addEchoStat(buffer.subarray(0, ECHO_STAT_STRIDE), key, value)
 }
 
+// the bit mask of skill types that set bonuses are encoded with
 export function skillMaskForTypes(types: readonly SkillTypeKey[]): number {
   let mask = 0
   for (const type of types) {
@@ -157,6 +158,7 @@ export function skillMaskForTypes(types: readonly SkillTypeKey[]): number {
   return mask
 }
 
+// population count of a 32-bit integer
 export function countOneBits(value: number): number {
   let bits = value >>> 0
   bits = bits - ((bits >>> 1) & 0x55555555)
@@ -164,6 +166,7 @@ export function countOneBits(value: number): number {
   return (((bits + (bits >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24
 }
 
+// distinct echoes per sonata set: each echo kind sets one bit, so duplicates of a kind count once
 export function makeSetCounts(setRows: Uint8Array, kinds: Uint16Array, comboIds: Int32Array): Uint8Array {
   const setCounts = new Uint8Array(SET_SLOT_COUNT)
   const setMasks = new Uint32Array(SET_SLOT_COUNT)
@@ -184,6 +187,7 @@ export function makeSetCounts(setRows: Uint8Array, kinds: Uint16Array, comboIds:
   return setCounts
 }
 
+// stat totals of the selected echo rows, in the ECHO_STAT_STRIDE layout
 export function sumEncodedStats(stats: Float32Array, comboIds: Int32Array) {
   const totals = {
     atkP: 0,
@@ -260,6 +264,8 @@ export function makeOverviewRow(
   }
 }
 
+// the character sheet of one build: the source stats plus its echoes, set bonuses and main echo buff, with the
+// scorer's resolved values used where available
 export function makeEvaluationOverviewStats({
   ctx,
   stats,
@@ -425,6 +431,8 @@ function invariantModLeaves(buff: ModBuff, opts?: { omitDmgBonus?: boolean }): E
   return leaves
 }
 
+// the stats that echoes do not change, grouped by combat, attribute and skill type; zero values are omitted, as are
+// the DMG bonuses listed in the sheet
 export function makeEvaluationInvariantStats(finalStats: FinalStats): EvaluationStatTreeNode[] {
   const root: EvaluationStatTreeNode[] = []
   const combatChildren = [
@@ -519,6 +527,7 @@ export function addRecordSlot(record: Record<string, number[]>, key: string, slo
   record[key] = [...(record[key] ?? []), slot]
 }
 
+// main stat totals by key, with the echo slots each comes from
 export function collectMainStatSources(
   echoes: EchoInstance[],
   primaryStats: Array<{ key: string; value: number }>,
@@ -551,6 +560,7 @@ export function collectMainStatSources(
   }
 }
 
+// every stat key a report can show, sorted
 export function getEvaluationStatKeys(
   mains: MainStatSourceSummary,
   substats: EvaluationSubstatEntry[],
@@ -574,6 +584,7 @@ export function getEvaluationStatKeys(
   return [...keys].sort()
 }
 
+// substat entries from line counts, at a fixed total when the key has one or else at the roll value
 export function makeSubstatPlan(
   counts: Record<string, number>,
   rollOf: (key: string) => number,

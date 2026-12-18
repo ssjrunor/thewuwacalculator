@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: verifies canonical node construction, preamble generation,
-               attachments, feature replacement, and authored state writes.
+  description: checks canonical node construction, preamble generation, attachments, feature replacement and authored
+               state writes.
 */
 
 import { describe, expect, it } from 'vitest'
@@ -171,7 +171,7 @@ describe('rotation editor palette node construction', () => {
     })
   })
 
-  it('keeps echo attacks attributed to their resonator while showing the echo on the row', () => {
+  it('attributes echo attacks to their resonator and shows the echo on the row', () => {
     const dropped = makePaletteNode({
       kind: 'step',
       label: 'Echo Skill',
@@ -287,7 +287,7 @@ describe('rotation editor palette node construction', () => {
     expect(serialized.items[0]).not.toHaveProperty('label')
   })
 
-  it('keeps an edited handoff canonical before the next run', () => {
+  it('normalizes an edited handoff before the next run', () => {
     const result = applyConditionChanges(
       [{
         id: 'main',
@@ -379,7 +379,7 @@ function stepWithWrites(): EditorStep {
       { type: 'set', path: AMPLIFIED.state.path, value: true, resonatorId: 'res-a' },
       { type: 'set', path: STACKS.state.path, value: 3, resonatorId: 'res-a' },
     ],
-    // what the last run reported, which any edit here invalidates
+    // the last run's report, which any edit here invalidates
     writesByRun: { 1: [{ id: 'step-1:w0', label: 'Amplified', value: 'on', rising: true }] },
   }
 }
@@ -412,7 +412,7 @@ describe('writes attached to a step', () => {
     ])
   })
 
-  it('keeps the value when a numeric write is switched to adding', () => {
+  it('preserves the value when a numeric write is switched to adding', () => {
     const edited = setAttachedWriteAction(
       sectionsWithStep(stepWithWrites()),
       'step-1',
@@ -458,7 +458,7 @@ describe('writes attached to a step', () => {
     expect(editedStep(edited).changes?.[0]).toMatchObject({ type: 'set', value: true })
   })
 
-  it('drops only the write that was removed', () => {
+  it('removes only the selected write', () => {
     const edited = removeAttachedWrite(
       sectionsWithStep(stepWithWrites()),
       'step-1',
@@ -500,7 +500,7 @@ describe('writes attached to a step', () => {
 })
 
 describe('saved rotation inspection', () => {
-  it('keeps appended node projection equal while retaining only its execution rows', () => {
+  it('matches the appended node projection and retains only its execution rows', () => {
     const seed = seedRsntById[DEF_RES_ID]
     const feature = seed ? listFeatsFor('resonator', seed.id)[0] : undefined
     expect(seed).toBeDefined()
@@ -539,7 +539,7 @@ describe('saved rotation inspection', () => {
     const projected = projectAppendedRotation(input)
 
     expect(full).not.toBeNull()
-    expect(findNode(projected, 'appended')).toEqual(findNode(full!.sections, 'appended'))
+    expect(findNode(projected, 'appended')).toEqual(findNode(full!.result.sections, 'appended'))
   })
 
   it('refreshes the standing last-run program after persisted changes', () => {

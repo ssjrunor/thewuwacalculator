@@ -1,9 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: coordinates advanced rotation drafts, execution, inspection,
-               comparison, history, clipboard, and saved-rotation workflows.
+  description: the advanced rotation editor page: drafts, execution, inspection, comparison, history, clipboard and
+               saved rotations.
 */
 
+import { useSavedRotationActions } from './saved/useSavedRotationActions'
+import { useSavedRotationRuns } from './simulation/useSavedRotationRuns'
+import { useProgramExecution } from './simulation/useProgramExecution'
 import '@/styles/surfaces/rotation/program.css'
 import '@/styles/surfaces/rotation/flat-list.css'
 import '@/styles/surfaces/rotation/saved.css'
@@ -44,7 +47,6 @@ import {
   displayedRunMs,
   getRunFlatRows,
   type RunResult,
-  withRunMetadata,
 } from '@/modules/simulation/surfaces/rotation/program-editor/simulation/runProgram.ts'
 import {NodeList, useNodeDrag,} from '@/modules/simulation/surfaces/rotation/program-editor/components/NodeList.tsx'
 import {
@@ -114,7 +116,6 @@ import {
   canLiftNode,
   cloneNode,
   collectSubtrees,
-  countNodes,
   detachFeature,
   type DropEdge,
   attachNote,
@@ -161,8 +162,6 @@ import {
 } from '@/modules/simulation/surfaces/rotation/program-editor/model/cleanup.ts'
 import { rotationCleanupSources } from '@/modules/simulation/surfaces/rotation/program-editor/model/cleanupSources.ts'
 import {
-  checkinAllLoopPasses,
-  checkoutAllLoopPasses,
   checkoutLoopPassById,
   isCheckoutableLoop,
   removeFromCheckedOutPass,
@@ -176,7 +175,6 @@ import {
   type EditorMember,
   type EditorNode,
   type EditorNote,
-  type EditorSection,
   type EditorStep,
   isEditorBlock,
 } from '@/modules/simulation/surfaces/rotation/program-editor/model/program.ts'
@@ -199,7 +197,6 @@ import {
 } from '@/modules/simulation/surfaces/rotation/shared/conditions.ts'
 import { attachedConditionChanges } from '@/domain/gameData/rotationAttached.ts'
 import { ACTIVE_RESONATOR_PATH } from '@/domain/gameData/rotationPaths.ts'
-import { rotationBodiesEqual } from '@/domain/gameData/loopPasses.ts'
 import {findRotNode} from '@/domain/gameData/rotationTree.ts'
 import {useAppModalValue} from '@/shared/ui/useAppModal.ts'
 import {useConfirm} from '@/shared/hooks/useConfirmation.ts'
@@ -230,15 +227,8 @@ import {
 } from '@/modules/simulation/surfaces/rotation/program-editor/model/priorState.ts'
 import {
   editedRotationItems,
-  pendingSavedRotationDetails,
-  prepareSavedRotationBatch,
   projectAppendedRotation,
-  runEditedRotation,
-  runPreparedSavedRotationBatch,
-  runSavedRotationDetailBatch,
-  runStoredRotation,
   savedRotationSummary,
-  type SavedRotationComparisonResult,
 } from '@/modules/simulation/surfaces/rotation/program-editor/simulation/simulation.ts'
 import {
   blockAverageDamage,
@@ -270,20 +260,15 @@ import {type SelAct, useSel,} from '@/modules/simulation/lib/sel.tsx'
 import {
   captureRotationEditSnapshot,
   commitRotationEdit,
-  emptyRotationEditHistory,
   redoRotationEdit,
-  refreshRotationHistoryCursor,
   restoreRotationEditSnapshot,
   rotationEditRanAt,
   rotationEditHistoryCursor,
-  rotationNodeSignatures,
   rotationSimulationKey,
-  rotationStaleNodeIds,
   undoRotationEdit,
 } from '@/modules/simulation/surfaces/rotation/program-editor/interaction/history.ts'
 import {
   getRotationEditorSession,
-  useRotationEditorSession,
 } from '@/modules/simulation/surfaces/rotation/program-editor/state/editorSessionStore.ts'
 import { useRtChrmMen } from '@/application/context-menu/routeMenuContext'
 import { useExpandableCollection } from '@/shared/ui/Expandable.tsx'
@@ -300,10 +285,8 @@ import {
   makeLiveRotationEntry,
 } from '@/engine/runtime/liveRotationEntry.ts'
 import { editorNodesToRotation } from '@/modules/simulation/surfaces/rotation/program-editor/model/toRotationNodes.ts'
-import { splitEditorSections } from '@/modules/simulation/surfaces/rotation/program-editor/model/sections.ts'
 import { normLoopRuns } from '@/domain/gameData/rotationLoops.ts'
 import {
-  makeSavedRotClip,
   readRotClip,
   ROT_CLIP_KIND,
   ROT_CLIP_VER,
@@ -334,7 +317,7 @@ const SELECTION_KEEP = [
   '.app-modal-panel',
 ].join(', ')
 
-/** plural labels used for aggregate node counts. */
+// plural labels used for aggregate node counts
 const SELECTION_KIND_LABELS: Record<EditorNode['type'], string> = {
   step: 'Steps',
   condition: 'States',
@@ -358,10 +341,7 @@ const RotationTimeline = lazy(async () => ({
   default: (await import('@/modules/simulation/surfaces/rotation/program-editor/components/RotationTimeline.tsx')).RotationTimeline,
 }))
 
-const EMPTY_SAVED_COMPARISONS: ReadonlyMap<string, SavedRotationComparisonResult | null> = new Map()
-const EMPTY_SAVED_RUNS: ReadonlyMap<string, RunResult | null> = new Map()
 const EMPTY_FLAT_ROWS: readonly FlatRow[] = []
-const NO_STALE_NODES: ReadonlySet<string> = new Set()
 const EMPTY_DAMAGE_TOTALS = { normal: 0, crit: 0, avg: 0 } as const
 const EMPTY_SUPPORT_TOTALS = { healing: 0, shield: 0 } as const
 
@@ -391,8 +371,6 @@ export function ProgramEditor() {
   const svdRotPrefs = useAppStore((state) => state.ui.savedRotationPreferences)
   const addInvRot = useAppStore((state) => state.addInvRot)
   const updInvRot = useAppStore((state) => state.updInvRot)
-  const rmInvRot = useAppStore((state) => state.rmInvRot)
-  const persistRotationProgram = useAppStore((state) => state.persistRotationProgram)
   const scenario = useAppStore((state) => selectedCombatScenario(state.combat))
   const buildActions = useMemo<BuildActions>(() => ({
     onResonator: (memberId) => openTeamCnsl(memberId, 'loadout', scenario.id),
@@ -441,108 +419,17 @@ export function ProgramEditor() {
     () => actRt?.rotation.program ?? [],
     [actRt],
   )
-  /*
-    each owner keeps an independent session draft. runtime changes reconcile
-    the last execution result without replacing authored nodes, dirty state,
-    execution time, or edit history.
-  */
+  // an independent session draft per owner; a runtime change reconciles the last execution result and leaves authored
+  // nodes, dirty state, execution time and edit history unchanged
   const sessionOwnerId = actRt?.id ?? '__rotation-editor-empty__'
-  const editorSession = useRotationEditorSession(sessionOwnerId, prepWork, () => {
-    const initialResult = runStoredRotation({
-      runtime: actRt,
-      runtimesById: partRtsById,
-      targetSelections: actTgtSels,
-      enemy: enemyProfile,
-      members: rotMembers,
-      prepWork,
-    })
-    const defaultTarget = defaultRotationNodeTarget(initialResult, view)
-    const initialRuns = clampLoopRunSelections(initialResult?.sections ?? [], {
-      ...defaultTarget?.loopRuns,
-    })
-    const initialSections = initialResult
-      ? checkoutAllLoopPasses(initialResult.sections, initialRuns)
-      : []
-    const baselineItems = cloneRotationNodes(storedRotationItems)
-    const initialKey = rotationSimulationKey(initialSections, baselineItems)
-
-    return {
-      result: initialResult,
-      sections: initialSections,
-      runsByLoopId: initialRuns,
-      lastRanAt: initialResult?.ranAt ?? null,
-      editHistory: emptyRotationEditHistory(),
-      baselineItems,
-      runBaselineKey: initialKey,
-      runBaselineSigs: rotationNodeSignatures(initialSections, baselineItems),
-      simulationKey: initialKey,
-      runInputIdentity: prepWork,
-    }
-  }, (current) => {
-    const nextResult = runStoredRotation({
-      runtime: actRt,
-      runtimesById: partRtsById,
-      targetSelections: actTgtSels,
-      enemy: enemyProfile,
-      members: rotMembers,
-      prepWork,
-      items: current.baselineItems,
-    })
-    if (!nextResult) {
-      return { ...current, result: null, runInputIdentity: prepWork }
-    }
-
-    // recalculation is not another authored run: retain its original date and
-    // keep dirty/share gating exactly where the user's last run left it.
-    const refreshedResult = withRunMetadata(nextResult, {
-      ranAt: current.result?.ranAt ?? nextResult.ranAt,
-    })
-    const normalizedBaseline = splitEditorSections(current.baselineItems)
-      .flatMap((section) => section.items)
-    const currentItems = editedRotationItems(actRt, current.sections)
-
-    /*
-      a draft that still matches its execution baseline can accept the fully
-      reprojected tree. diverged drafts retain authored nodes and history while
-      only their execution result is refreshed.
-    */
-    if (!rotationBodiesEqual(currentItems, normalizedBaseline)) {
-      return {
-        ...current,
-        result: refreshedResult,
-        runInputIdentity: prepWork,
-      }
-    }
-
-    const nextRuns = clampLoopRunSelections(refreshedResult.sections, current.runsByLoopId)
-    const nextSections = checkoutAllLoopPasses(refreshedResult.sections, nextRuns)
-    const snapshot = captureRotationEditSnapshot(
-      nextSections,
-      nextRuns,
-      current.simulationKey,
-      current.lastRanAt,
-    )
-    return {
-      ...current,
-      result: refreshedResult,
-      sections: nextSections,
-      runsByLoopId: nextRuns,
-      editHistory: refreshRotationHistoryCursor(current.editHistory, snapshot),
-      runInputIdentity: prepWork,
-    }
-  })
+  const executionInput = useMemo(() => ({
+    runtime: actRt, runtimesById: partRtsById, targetSelections: actTgtSels, enemy: enemyProfile, members: rotMembers, prepWork,
+  }), [actRt, actTgtSels, enemyProfile, partRtsById, prepWork, rotMembers])
   const {
-    result,
-    sections,
-    runsByLoopId,
-    lastRanAt,
-    editHistory,
-    baselineItems: baselineRotationItems,
-    runBaselineKey,
-    runBaselineSigs,
-    simulationKey,
-    updateSession: updateEditorSession,
-  } = editorSession
+    result, sections, runsByLoopId, lastRanAt, editHistory, baselineItems: baselineRotationItems,
+    runBaselineKey, simulationKey, updateSession: updateEditorSession, runRotation, simulationDirty, staleNodeIds,
+  } = useProgramExecution(sessionOwnerId, executionInput, storedRotationItems,
+    result => defaultRotationNodeTarget(result, view))
   const runtimeMs = displayedRunMs(result)
 
   const members = useMemo(() => result?.members ?? [], [result])
@@ -572,15 +459,7 @@ export function ProgramEditor() {
   const [savedQuery, setSavedQuery] = useState('')
   const deferredSavedQuery = useDeferredValue(savedQuery)
   const [savedPane, setSavedPane] = useState<SavedListPanel>('list')
-  const [savedBatch, setSavedBatch] = useState<{
-    key: string | null
-    runs: ReadonlyMap<string, SavedRotationComparisonResult | null>
-  }>(() => ({ key: null, runs: EMPTY_SAVED_COMPARISONS }))
-  const [savedDetails, setSavedDetails] = useState<{
-    key: string | null
-    runs: ReadonlyMap<string, RunResult | null>
-  }>({ key: null, runs: EMPTY_SAVED_RUNS })
-  /** compared entry ids in selection order; the anchor is stored separately. */
+  // compared entry ids in selection order; the anchor is stored separately
   const [compareIds, setCompareIds] = useState<string[]>([])
 
   const [compareMode, setCompareMode] = useState(false)
@@ -592,67 +471,11 @@ export function ProgramEditor() {
 
   const [drawnSaved, setDrawnSaved] = useState(showSavedRotationList)
   const [leaving, setLeaving] = useState<boolean | null>(null)
-  const savedBatchPlan = useMemo(
-    () => prepareSavedRotationBatch(invRttn),
-    [invRttn],
-  )
-  const savedBatchKey = savedBatchPlan.key
-  const selectedSavedEntry = useMemo(
-    () => invRttn.find((entry) => entry.id === savedSelId) ?? null,
-    [invRttn, savedSelId],
-  )
-  /** one detail batch supplies all consumers that need exact execution data. */
-  const savedDetailIds = useMemo(() => {
-    const ids = new Set(compareIds)
-    if ((savedPane === 'read' || consoleOpen) && selectedSavedEntry) {
-      ids.add(selectedSavedEntry.id)
-    }
-    return [...ids]
-  }, [compareIds, consoleOpen, savedPane, selectedSavedEntry])
-  useEffect(() => {
-    const wanted = new Set(savedDetailIds)
-    let canceled = false
-    queueMicrotask(() => {
-      if (canceled) return
-      setSavedDetails((current) => {
-        if (current.key !== savedBatchKey) return current
-        const kept = new Map([...current.runs].filter(([id]) => wanted.has(id)))
-        return kept.size === current.runs.size ? current : { ...current, runs: kept }
-      })
-    })
-    return () => { canceled = true }
-  }, [savedBatchKey, savedDetailIds])
-  const savedRunsById = savedBatch.key === savedBatchKey
-    ? savedBatch.runs
-    : EMPTY_SAVED_COMPARISONS
-  /*
-    detail results are cached by saved entry and batch identity. selection
-    changes reuse completed deterministic simulations.
-  */
-  const savedDetailRuns = savedDetails.key === savedBatchKey
-    ? savedDetails.runs
-    : EMPTY_SAVED_RUNS
-  const selectedSavedRun = useMemo(
-    () => selectedSavedEntry
-      ? savedDetailRuns.get(selectedSavedEntry.id) ?? null
-      : null,
-    [savedDetailRuns, selectedSavedEntry],
-  )
-  /** exact node projections are limited to selected comparisons. */
-  const compareRuns = useMemo(
-    () => new Map(compareIds.map((id) => [id, savedDetailRuns.get(id) ?? null])),
-    [compareIds, savedDetailRuns],
-  )
-  const savedSummariesById = useMemo(() => {
-    const summaries = new Map<string, ReturnType<typeof savedRotationSummary>>()
-    for (const [entryId, run] of savedRunsById) {
-      if (run) summaries.set(entryId, savedRotationSummary(run, damageBasis))
-    }
-    return summaries
-  }, [damageBasis, savedRunsById])
-  const selectedSavedSummary = selectedSavedEntry
-    ? savedSummariesById.get(selectedSavedEntry.id) ?? null
-    : null
+  const { selectedSavedEntry, selectedSavedSummary, selectedSavedRun, compareRuns,
+    savedSummariesById, loading: loadingSavedRuns } = useSavedRotationRuns({
+    entriesInLibrary: invRttn, savedSelId, showSavedRotationList,
+    needsSelectedDetail: savedPane === 'read' || consoleOpen, compareIds, damageBasis,
+  })
   const selectedSavedRate = useMemo(() => {
     if (!selectedSavedEntry) return null
     const avg = selectedSavedSummary?.total.avg ?? 0
@@ -684,12 +507,12 @@ export function ProgramEditor() {
     return `${base} Rotation ${invRttn.length + 1}`
   }, [invRttn.length, members])
   const savedRotationCount = invRttn.length
-  // restore the last saved-rotation arrangement when reopening the archive.
+  // restore the last saved-rotation arrangement when reopening the archive
   const [lastSavedView, setLastSavedView] = useState<'list' | 'groups'>(
     savedView === 'groups' ? 'groups' : 'list',
   )
   const exitSavedSelectionRef = useRef<() => void>(() => {})
-  // only one inspector pane can be detached from the margin at a time.
+  // only one inspector pane can be detached from the margin at a time
   const [pane, setPaneState] = useState<EditorPane>('read')
   const setPane = useCallback((update: React.SetStateAction<EditorPane>) => {
     setPaneState((current) => paneForView(
@@ -698,7 +521,7 @@ export function ProgramEditor() {
     ))
   }, [view])
   const activePane = paneForView(view, pane)
-  // persist the selected node accent for inspector elements rendered outside it.
+  // store the selected node accent for inspector elements rendered outside it
   const [noteAccent, setNoteAccent] = useState('var(--rte-res)')
   const [revealRequest, setRevealRequest] = useState<RotationNodeRevealRequest | null>(null)
   const ghostRepeats = editorPreferences.ghostRepeats
@@ -712,210 +535,18 @@ export function ProgramEditor() {
   const currentColumns = resizeColumnSelection(columnSelection, columnCeiling)
   if (currentColumns !== columnSelection) setColumnSelection(currentColumns)
   const statKeys = currentColumns.visible
-  // persisted register-group ordering.
+  // persisted register-group ordering
   const groupOrder: readonly RegisterGroup[] = editorPreferences.groupOrder
   const [searchOpen, setSearchOpen] = useState(false)
-  const duplicateSavedEntries = useCallback((entries: readonly SavedRotation[]) => {
-    const duplicates: SavedRotation[] = []
-    for (const entry of entries) {
-      const duplicate = addInvRot({
-        name: entry.name,
-        duration: entry.duration,
-        note: entry.note,
-        scenario: entry.scenario,
-      })
-      if (duplicate) duplicates.push(duplicate)
-    }
-    return duplicates
-  }, [addInvRot])
-
-  const copySavedEntries = useCallback(async (
-    entries: readonly SavedRotation[],
-    announce = true,
-  ) => {
-    const payload = makeSavedRotClip(entries)
-    if (!payload) return false
-
-    const wrote = await writeRotClip(payload)
-    if (!wrote) {
-      showToast({ content: 'Clipboard write failed.', variant: 'error', duration: 3000 })
-      return false
-    }
-
-    if (announce) {
-      showToast({
-        content: entries.length === 1
-          ? `Copied "${entries[0]!.name}".`
-          : `Copied ${entries.length} saved rotations.`,
-        variant: 'success',
-        duration: 2200,
-      })
-    }
-    return true
-  }, [showToast])
-
-  const pasteSavedEntries = useCallback(async () => {
-    const payload = await readRotClip()
-    const entries = payload?.savedEntries ?? []
-    if (entries.length === 0) {
-      showToast({
-        content: 'Clipboard does not contain a saved rotation.',
-        variant: 'warning',
-        duration: 3200,
-      })
-      return
-    }
-
-    const duplicates = duplicateSavedEntries(entries)
-    const last = duplicates.at(-1)
-    if (last) setSavedSelId(last.id)
-    showToast({
-      content: `${duplicates.length === 1 ? `Pasted "${duplicates[0]!.name}"` : `Pasted ${duplicates.length} saved rotations`}.`,
-      variant: 'success',
-      duration: 2400,
-    })
-  }, [duplicateSavedEntries, showToast])
-
-  const deleteSavedEntries = useCallback((entries: readonly SavedRotation[]) => {
-    if (entries.length === 0) return
-
-    confirmation.confirm({
-      title: 'Delete saved rotation?',
-      message: entries.length === 1
-        ? `Delete "${entries[0]!.name}" from your saved rotations? This cannot be undone.`
-        : `Delete ${entries.length} saved rotations? This cannot be undone.`,
-      confirmLabel: 'Delete',
-      variant: 'danger',
-      onConfirm: () => {
-        const removedIds = new Set(entries.map((entry) => entry.id))
-        for (const entry of entries) rmInvRot(entry.id)
-        setCompareIds((current) => current.filter((id) => !removedIds.has(id)))
-        if (entries.some((entry) => entry.id === savedSelId)) setSavedSelId(null)
-        exitSavedSelectionRef.current()
-        showToast({
-          content: entries.length === 1
-            ? `Deleted "${entries[0]!.name}".`
-            : `Deleted ${entries.length} saved rotations.`,
-          variant: 'success',
-          duration: 2400,
-        })
-      },
-    })
-  }, [confirmation, rmInvRot, savedSelId, showToast])
-
-  const cutSavedEntries = useCallback(async (entries: readonly SavedRotation[]) => {
-    if (entries.length === 0) return
-    const wrote = await copySavedEntries(entries, false)
-    if (!wrote) return
-
-    confirmation.confirm({
-      title: 'Cut saved rotation?',
-      message: entries.length === 1
-        ? `Delete "${entries[0]!.name}" after copying it?`
-        : `Delete ${entries.length} saved rotations after copying them?`,
-      confirmLabel: 'Delete',
-      variant: 'danger',
-      onConfirm: () => {
-        const removedIds = new Set(entries.map((entry) => entry.id))
-        for (const entry of entries) rmInvRot(entry.id)
-        setCompareIds((current) => current.filter((id) => !removedIds.has(id)))
-        if (entries.some((entry) => entry.id === savedSelId)) setSavedSelId(null)
-        exitSavedSelectionRef.current()
-        showToast({
-          content: entries.length === 1
-            ? `Cut "${entries[0]!.name}".`
-            : `Cut ${entries.length} saved rotations.`,
-          variant: 'success',
-          duration: 2400,
-        })
-      },
-    })
-  }, [confirmation, copySavedEntries, rmInvRot, savedSelId, showToast])
-
-  const duplicateSavedRotation = useCallback(() => {
-    if (!selectedSavedEntry) return
-    const duplicate = duplicateSavedEntries([selectedSavedEntry])[0]
-    if (!duplicate) return
-
-    setSavedSelId(duplicate.id)
-    showToast({
-      content: `Duplicated "${selectedSavedEntry.name}".`,
-      variant: 'success',
-      duration: 2400,
-    })
-  }, [duplicateSavedEntries, selectedSavedEntry, showToast])
-
-  const deleteSavedRotation = useCallback(() => {
-    if (!selectedSavedEntry) return
-    deleteSavedEntries([selectedSavedEntry])
-  }, [deleteSavedEntries, selectedSavedEntry])
-
-  useEffect(() => {
-    if (!showSavedRotationList) return
-
-    const controller = new AbortController()
-    void runPreparedSavedRotationBatch(savedBatchPlan, { signal: controller.signal })
-      .then((runs) => {
-        if (!controller.signal.aborted) setSavedBatch({ key: savedBatchKey, runs })
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        // clear batch state before reporting the error.
-        setSavedBatch({ key: savedBatchKey, runs: EMPTY_SAVED_COMPARISONS })
-        showToast({
-          content: error instanceof Error ? error.message : 'Could not load saved rotation data.',
-          variant: 'error',
-        })
-      })
-
-    return () => controller.abort()
-  }, [savedBatchKey, savedBatchPlan, showSavedRotationList, showToast])
-
-  useEffect(() => {
-    if (!showSavedRotationList || savedDetailIds.length === 0) {
-      return
-    }
-    // run only entries missing from the current deterministic detail cache.
-    const entries = pendingSavedRotationDetails(invRttn, savedDetailIds, savedDetailRuns)
-    if (entries.length === 0) {
-      return
-    }
-    const controller = new AbortController()
-    void runSavedRotationDetailBatch(entries, { signal: controller.signal })
-      .then((runs) => {
-        if (controller.signal.aborted) {
-          return
-        }
-        setSavedDetails((current) => {
-          // discard cached details when the saved-rotation batch identity changes.
-          const kept = current.key === savedBatchKey ? current.runs : EMPTY_SAVED_RUNS
-          const next = new Map(kept)
-          for (const [id, run] of runs) {
-            next.set(id, run)
-          }
-          return { key: savedBatchKey, runs: next }
-        })
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) showToast({
-          content: error instanceof Error ? error.message : 'Could not load saved rotation details.',
-          variant: 'error',
-        })
-      })
-    return () => controller.abort()
-  }, [
-    invRttn,
-    savedBatchKey,
-    savedDetailIds,
-    savedDetailRuns,
-    showSavedRotationList,
-    showToast,
-  ])
+  const { duplicateSavedEntries, copySavedEntries, pasteSavedEntries, deleteSavedEntries, cutSavedEntries,
+    duplicateSavedRotation, deleteSavedRotation } = useSavedRotationActions({
+    selectedSavedEntry, setSavedSelId, setCompareIds, exitSavedSelection: exitSavedSelectionRef, confirm: confirmation.confirm,
+  })
 
   const dockPaneTo = useCallback((next: boolean) => {
     setEditorPreferences({ dockPane: next })
     if (next) {
-      // docking requires a concrete pane; the archive uses its default channel.
+      // docking requires a concrete pane; the archive uses its default channel
       if (showSavedRotationList) {
         setSavedPane((current) => current ?? 'list')
       } else {
@@ -947,7 +578,7 @@ export function ProgramEditor() {
   }, [])
   const decimals: DamageDecimals = editorPreferences.decimals
   const percentDisplay: PercentDisplay = editorPreferences.percentDisplay
-  // reuse one run for normalized per-pass totals and full execution totals.
+  // reuse one run for normalized per-pass totals and full execution totals
   const fullBasis = damageBasis === 'full'
   const engineTotals = (fullBasis ? result?.fullTotals : result?.totals)
     ?? EMPTY_DAMAGE_TOTALS
@@ -965,7 +596,7 @@ export function ProgramEditor() {
     () => Object.fromEntries((teamSummary?.resonators ?? []).map((group) => [group.id, group.sharePct])),
     [teamSummary],
   )
-  // project console data lazily from the active editor or archive run.
+  // project console data lazily from the active editor or archive run
   const consoleRun = selectedSavedRun
   const consoleMembers = useMemo(
     () => (showSavedRotationList ? consoleRun?.members ?? [] : members),
@@ -973,7 +604,7 @@ export function ProgramEditor() {
   )
   const consoleModel = useMemo(() => {
     if (!consoleOpen) return null
-    // the console and flat list share the fully expanded execution trace.
+    // the console and flat list share the fully expanded execution trace
     const source = showSavedRotationList ? consoleRun : result
     const rows = getRunFlatRows(source)
     if (!rows.length) return null
@@ -1026,7 +657,7 @@ export function ProgramEditor() {
     && (!storedSelectedId || !activeSelectionModel.availableIds.includes(storedSelectedId))
     ? defaultSelectedId
     : storedSelectedId
-  /* derive the active resonator from authored cursor state and prior handoffs. */
+  // derive the active resonator from authored cursor state and prior handoffs
   const activeResonatorChoice = condChoices.find(
     (choice) => choice.state.path === ACTIVE_RESONATOR_PATH,
   )
@@ -1047,7 +678,7 @@ export function ProgramEditor() {
     : members.some((member) => member.id === actRt?.id)
       ? actRt?.id ?? ''
       : members[0]?.id ?? ''
-  // guard the empty-team case that array indexing cannot express in its type.
+  // guard an empty team, which array indexing does not express in its type
   const activeMember: EditorMember | null =
     members.find((member) => member.id === focusedId) ?? null
   const savedSelectionRows = useMemo(
@@ -1117,7 +748,7 @@ export function ProgramEditor() {
       run: ({ vals }) => deleteSavedEntries(vals),
     },
   ], [copySavedEntries, cutSavedEntries, deleteSavedEntries, pasteSavedEntries])
-  // clipboard shortcuts target the open saved entry only outside selection mode.
+  // clipboard shortcuts target the open saved entry only outside selection mode
   const trackedSavedIds = useMemo(
     () => (savedSelId ? [savedSelId] : []),
     [savedSelId],
@@ -1142,7 +773,7 @@ export function ProgramEditor() {
         }
       : null
   ), [savedSelection.selectedCount, savedSelection.selectionMode])
-  // comparison accepts at most four entries and preserves selection order.
+  // comparison accepts at most four entries and preserves selection order
   const exitSavedSelectionMode = savedSelection.exitSelectionMode
   const compareTakes = useCallback((ids: readonly string[]) => {
     const picked = ids.slice(0, CMP_MAX)
@@ -1162,12 +793,12 @@ export function ProgramEditor() {
     setSavedPane('read')
     exitSavedSelectionMode()
   }, [exitSavedSelectionMode, showToast])
-  // closing the comparison channel restores ordinary row activation.
+  // closing the comparison channel restores ordinary row activation
   const exitCompareMode = useCallback(() => {
     setCompareMode(false)
     setCompareIds([])
   }, [])
-  // enter comparison with the open entry as anchor; leaving clears the set.
+  // enter comparison with the open entry as anchor; leaving clears the set
   const toggleCompareMode = useCallback(() => {
     if (compareMode) {
       exitCompareMode()
@@ -1179,7 +810,7 @@ export function ProgramEditor() {
     setSavedPane('read')
     exitSavedSelectionMode()
   }, [compareMode, exitCompareMode, exitSavedSelectionMode])
-  // the first selection becomes the anchor; later selections toggle within the cap.
+  // the first selection becomes the anchor; later selections toggle within the cap
   const toggleCompareEntry = useCallback((id: string) => {
     if (!savedSelId) {
       setSavedSelId(id)
@@ -1192,7 +823,7 @@ export function ProgramEditor() {
 
     setCompareIds((current) => toggleComparedId(current, id))
   }, [savedSelId])
-  // promoting a compared entry to anchor swaps the former anchor into its slot.
+  // promoting a compared entry to anchor swaps the former anchor into its slot
   const selectSavedEntry = useCallback((id: string) => {
     setCompareIds((current) => {
       if (!current.includes(id)) {
@@ -1257,7 +888,7 @@ export function ProgramEditor() {
   useEffect(() => {
     exitSavedSelectionRef.current = savedSelection.exitSelectionMode
   }, [savedSelection.exitSelectionMode])
-  // register selection actions for keyboard handling without rendering a duplicate toolbar.
+  // register selection actions for keyboard handling without a second toolbar
   const selectionActions = useMemo<Array<SelAct<string, EditorNode>>>(() => [
     {
       id: 'rotation-page:copy',
@@ -1299,7 +930,7 @@ export function ProgramEditor() {
       run: ({ ids }) => copySelectedRef.current(ids),
     },
   ], [])
-  // outside selection mode, clipboard shortcuts target the currently open node.
+  // outside selection mode, clipboard shortcuts target the currently open node
   const trackedNodeIds = useMemo(
     () => (selectedId ? [selectedId] : []),
     [selectedId],
@@ -1319,7 +950,7 @@ export function ProgramEditor() {
 
   const exitNodeSelectionMode = nodeSelection.exitSelectionMode
 
-  // node comparison preserves one anchor and caps the ordered comparison set at four.
+  // node comparison preserves one anchor and caps the ordered comparison set at four
   const compareNodes = useCallback((ids: readonly string[]) => {
     const picked = ids.slice(0, CMP_MAX)
     if (picked.length < 2) {
@@ -1338,12 +969,12 @@ export function ProgramEditor() {
     setPane('read')
     exitNodeSelectionMode()
   }, [exitNodeSelectionMode, setPane, setSelectedId, showToast])
-  // leaving comparison restores ordinary row activation.
+  // leaving comparison restores ordinary row activation
   const exitNodeCompare = useCallback(() => {
     setNodeCmpMode(false)
     setNodeCmpIds([])
   }, [])
-  // enter comparison with the open row as its anchor.
+  // enter comparison with the open row as its anchor
   const toggleNodeCompare = useCallback(() => {
     if (nodeCmpMode) {
       exitNodeCompare()
@@ -1355,7 +986,7 @@ export function ProgramEditor() {
     setPane('read')
     exitNodeSelectionMode()
   }, [exitNodeCompare, exitNodeSelectionMode, nodeCmpMode, setPane])
-  // toggle compared rows without exceeding the panel cap.
+  // toggle compared rows without exceeding the panel cap
   const toggleNodeCompareEntry = useCallback((id: string) => {
     if (!selectedId) {
       setSelectedId(id)
@@ -1368,7 +999,7 @@ export function ProgramEditor() {
 
     setNodeCmpIds((current) => toggleComparedId(current, id))
   }, [selectedId, setSelectedId])
-  // expose whether a row is selected or disabled by a full comparison set.
+  // expose whether a row is selected or disabled by a full comparison set
   const nodeCmpMark = useCallback((id: string): 'on' | 'off' | null => {
     if (!nodeCmpMode) return null
     if (id === selectedId || nodeCmpIds.includes(id)) return 'on'
@@ -1396,7 +1027,7 @@ export function ProgramEditor() {
       return
     }
 
-    // pointer-down runs before the activating click and cannot capture that same gesture.
+    // pointer-down runs before the activating click, so it cannot capture that gesture
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null
       if (!target || target.closest(SELECTION_KEEP)) {
@@ -1443,7 +1074,7 @@ export function ProgramEditor() {
     [isDisabledOnCurrentRun, selectedStep],
   )
 
-  // build the expensive state summary only for the selected row.
+  // build the expensive state summary only for the selected row
   const buffs = useMemo<BuffLine[]>(() => {
     if (activePane !== 'read' || !selectedStep) {
       return []
@@ -1473,7 +1104,7 @@ export function ProgramEditor() {
     [allSteps, runsByLoopId, sections, view],
   )
 
-  // resolve comparison inspection here because the page has the required runtimes.
+  // resolve comparison inspection here, where the required runtimes are available
   const readBuffsFor = useCallback(
     (step: EditorStep, run: number, disabled: boolean) => buildBuffLines({
       result,
@@ -1487,7 +1118,7 @@ export function ProgramEditor() {
     [actRt, enemyProfile, partRtsById, result],
   )
   const nodeComparePanels = useCompareMount(nodeCmpIds)
-  // comparison reads the anchor through the same projection as its peer panels.
+  // comparison reads the anchor through the same projection as its peer panels
   const nodeCmpAnchor = useMemo(() => {
     if (!nodeCmpMode || !selectedId) {
       return null
@@ -1503,7 +1134,7 @@ export function ProgramEditor() {
       buffsFor: readBuffsFor,
     })
   }, [members, nodeCmpMode, readBuffsFor, result, runsByLoopId, sections, selectedId])
-  // retain projections for exiting panels until their mounted transition completes.
+  // store projections for exiting panels until their transition completes
   const nodeCmpReads = useMemo(() => {
     const reads = new Map<string, ReadNode>()
     for (const { id } of nodeComparePanels) {
@@ -1556,7 +1187,7 @@ export function ProgramEditor() {
   }, [editorVisualFoldIds, expandEditorFolds])
 
   const selectRow = useCallback((_step: EditorStep | null, id: string) => {
-    // promoting a compared row to anchor swaps the former anchor into its slot.
+    // promoting a compared row to anchor swaps the former anchor into its slot
     setNodeCmpIds((current) => {
       if (!current.includes(id)) {
         return current
@@ -1570,7 +1201,7 @@ export function ProgramEditor() {
     if (selectedId === id) setPane('read')
   }, [selectedId, setPane, setSelectedId])
 
-  // saved-entry inspection uses the selected entry's accent.
+  // saved-entry inspection uses the selected entry's accent
   const leaderAccent = showSavedRotationList
     ? savedSelectionRows.find((row) => row.id === savedSelId)?.lead.accent
       ?? (isLiveRotEntId(savedSelId)
@@ -1586,7 +1217,7 @@ export function ProgramEditor() {
   const noteRef = useRef<HTMLElement | null>(null)
   const leaderRef = useRef<HTMLDivElement | null>(null)
 
-  /* update the persisted surface and transition at the action boundary. */
+  // update the persisted surface and transition at the action boundary
   const showSavedRots = useCallback((next: RotationEditorPreferences['savedView']) => {
     const nextSaved = next !== 'off'
     setEditorPreferences({ savedView: next })
@@ -1646,8 +1277,8 @@ export function ProgramEditor() {
     }
   }, [loadRotation, selectedSavedEntry, showSavedRots, showToast])
 
-  /* measure the body-dependent transition distance after mount. a timer clears
-     entry state because the final animated child count varies by active view. */
+  // measure the body-dependent transition distance after mount, and clear the entry state on a timer, because the
+  // number of animated children varies by view
   const [entering, setEntering] = useState(() => (
     typeof document !== 'undefined'
     && !document.documentElement.classList.contains('no-entrance-anim')
@@ -1664,7 +1295,7 @@ export function ProgramEditor() {
     return () => window.clearTimeout(id)
   }, [entering])
 
-  // separate cleanup from the effect that updates its transition dependency.
+  // separate cleanup from the effect that updates its transition dependency
   useEffect(() => {
     if (leaving === null) {
       return
@@ -1674,7 +1305,7 @@ export function ProgramEditor() {
     return () => window.clearTimeout(id)
   }, [leaving])
 
-  // recompute inspector anchoring when its row, panel, or scroll geometry changes.
+  // recompute inspector anchoring when its row, panel, or scroll geometry changes
   useLayoutEffect(() => {
     const body = bodyRef.current
     if (!body) {
@@ -1687,7 +1318,7 @@ export function ProgramEditor() {
         return
       }
 
-      // resolve the anchor from the active editor or archive surface.
+      // resolve the anchor from the active editor or archive surface
       const archive = showSavedRotationList
       const note = archive
         ? body.querySelector<HTMLElement>('.rte-inspector.rsl-inspector:not(.rsl-cmp)')
@@ -1708,7 +1339,7 @@ export function ProgramEditor() {
       const bodyBox = body.getBoundingClientRect()
       const rowBox = row.getBoundingClientRect()
       const noteBox = note.getBoundingClientRect()
-      // archive scrolling changes body-relative offsets; editor-list scrolling does not.
+      // archive scrolling changes body-relative offsets, and editor-list scrolling does not
       const spot = placeLeader({
         body: bodyBox,
         row: rowBox,
@@ -1731,10 +1362,10 @@ export function ProgramEditor() {
 
     place()
 
-    // capture scroll at the stable body because nested scrollers are replaced.
+    // capture scroll at the stable body, because nested scrollers are replaced
     body.addEventListener('scroll', place, { capture: true, passive: true })
 
-    // transition events cover anchor movement that does not trigger react rendering.
+    // transition events cover anchor movement without a react render
     const settled = (event: TransitionEvent) => {
       if (event.propertyName === 'margin-right' || event.propertyName === 'top') {
         place()
@@ -1829,10 +1460,8 @@ export function ProgramEditor() {
     commitPageEdit(next, label, coalesceKey)
   }, [commitPageEdit])
 
-  /*
-    marks the first feature that resumes off-tune buildup after a tune break;
-    the gauge remains unchanged between the break and this feature.
-  */
+  // marks the first feature that resumes off-tune buildup after a tune break; the gauge remains unchanged between the
+  // break and this feature
   const setOffTuneResumeAt = useCallback((id: string, on: boolean) => {
     bump(
       setOffTuneResume(sections, id, on),
@@ -1954,24 +1583,9 @@ export function ProgramEditor() {
     [registerRouteHistoryScope, routeHistoryScope],
   )
 
-  const simulationDirty = simulationKey !== runBaselineKey
-
-  // compute stale signatures only for dirty drafts and against the last execution baseline.
-  const staleNodeIds = useMemo(() => {
-    if (!simulationDirty) return NO_STALE_NODES
-    return rotationStaleNodeIds(
-      rotationNodeSignatures(
-        checkinAllLoopPasses(sections),
-        baselineRotationItems,
-        { checkedIn: true },
-      ),
-      runBaselineSigs,
-    )
-  }, [baselineRotationItems, runBaselineSigs, sections, simulationDirty])
-
   const runArmed = simulationDirty
 
-  /* build the archive preview from the last completed run while its surface is mounted. */
+  // build the archive preview from the last completed run while its surface is mounted
   const savedSurfaceMounted = showSavedRotationList || drawnSaved || leaving === true
   const liveRotationEntry = useMemo(() => {
     if (
@@ -1992,11 +1606,14 @@ export function ProgramEditor() {
       name: `${teamName} Live Rotation`,
     })
   }, [actRt, members, result, savedSurfaceMounted, scenario, svdRotPrefs.showLiveRotation])
-  // reuse the page's completed run for the live archive entry.
+  // use the page's completed run for the live archive entry
   const liveRotationSummary = useMemo(
     () => (liveRotationEntry && result ? savedRotationSummary(result, damageBasis) : null),
     [damageBasis, liveRotationEntry, result],
   )
+  const sharedRotationSummary = shareMdl.value
+    ? shareMdl.value.kind === 'live' ? liveRotationSummary : savedSummariesById.get(shareMdl.value.entryId) ?? null
+    : null
   const liveRotationRow = useMemo(() => {
     if (!liveRotationEntry || !liveRotationSummary || !result) return null
     return {
@@ -2067,50 +1684,6 @@ export function ProgramEditor() {
     if (entry) shareMdl.show({ kind: 'live', entry })
   }, [actRt, lastRanAt, members, scenario, sections, shareMdl])
 
-  const acceptProgramRunResult = useCallback((
-    nextResult: RunResult,
-    ranItems: RotationNode[],
-  ) => {
-    const ranAt = nextResult.ranAt
-    const nextRuns = clampLoopRunSelections(nextResult.sections, runsByLoopId)
-    const nextSections = checkoutAllLoopPasses(nextResult.sections, nextRuns)
-    const snapshot = captureRotationEditSnapshot(nextSections, nextRuns, undefined, ranAt)
-    const nextBaselineItems = cloneRotationNodes(ranItems)
-    const nextKey = rotationSimulationKey(
-      snapshot.sections,
-      nextBaselineItems,
-      { checkedIn: true },
-    )
-    snapshot.simulationKey = nextKey
-    updateEditorSession((current) => ({
-      ...current,
-      result: nextResult,
-      sections: nextSections,
-      runsByLoopId: nextRuns,
-      lastRanAt: ranAt,
-      editHistory: refreshRotationHistoryCursor(current.editHistory, snapshot),
-      baselineItems: nextBaselineItems,
-      simulationKey: nextKey,
-      runBaselineKey: nextKey,
-      runBaselineSigs: rotationNodeSignatures(
-        snapshot.sections,
-        nextBaselineItems,
-        { checkedIn: true },
-      ),
-    }))
-  }, [runsByLoopId, updateEditorSession])
-
-  const persistRanRotation = useCallback((
-    ranSections: EditorSection[],
-    ranAt: number,
-  ): RotationNode[] | null => {
-    if (!actRt) return null
-
-    const items = editedRotationItems(actRt, ranSections)
-    persistRotationProgram(items, ranAt)
-    return items
-  }, [actRt, persistRotationProgram])
-
   const applyNodeTarget = useCallback((
     target: RotationNodeTarget,
     reveal: boolean,
@@ -2167,7 +1740,7 @@ export function ProgramEditor() {
         : current.filter((other) => other !== target.nodeId)
     })
     selectNodeTarget(target)
-    // the same authored node can appear in several loop runs.
+    // the same authored node can run in several loop runs
     if (selectedId === target.nodeId && flatTargetMatchesRuns(target, runsByLoopId)) {
       setPane('read')
     }
@@ -2207,43 +1780,7 @@ export function ProgramEditor() {
     setEditorPreferences({ view: nextView })
   }, [flatRows, navigateToNode, runsByLoopId, selectedId, selectionModel.availableIds, setEditorPreferences, setPane, view])
 
-  const runRotation = useCallback(() => {
-    const nextResult = runEditedRotation({
-      runtime: actRt,
-      runtimesById: partRtsById,
-      targetSelections: actTgtSels,
-      enemy: enemyProfile,
-      members: rotMembers,
-      sections,
-      prepWork,
-    })
-    if (!nextResult) {
-      return
-    }
-
-    const ranItems = persistRanRotation(sections, nextResult.ranAt)
-    if (!ranItems) return
-    acceptProgramRunResult(nextResult, ranItems)
-    const nodeCount = countNodes(nextResult.sections.flatMap((section) => section.children)).nodes
-    showToast({
-      content: `Ran ${nodeCount} nodes in ${displayedRunMs(nextResult)} ms.`,
-      variant: 'success',
-      duration: 2600,
-    })
-  }, [
-    acceptProgramRunResult,
-    actRt,
-    actTgtSels,
-    enemyProfile,
-    partRtsById,
-    persistRanRotation,
-    prepWork,
-    rotMembers,
-    sections,
-    showToast,
-  ])
-
-  // cleanup evidence is valid only while the draft still matches its completed run.
+  // cleanup evidence is valid while the draft matches its completed run
   const cleanupPlan = useMemo(
     () => {
       if (simulationDirty) return null
@@ -2253,7 +1790,7 @@ export function ProgramEditor() {
     [enemyProfile.id, rotMembers, sections, simulationDirty],
   )
 
-  // apply one cleanup plan atomically; removals can change whether later writes are inert.
+  // apply one cleanup plan atomically, since removals can change whether later writes are inert
   const cleanupRotation = useCallback(() => {
     if (!cleanupPlan || cleanupPlan.targets.length === 0) return
 
@@ -2314,10 +1851,8 @@ export function ProgramEditor() {
     [actRt, invRttn],
   )
 
-  /*
-    project appended nodes to add editor display metadata to the local tree.
-    appending does not persist a program or record a completed run.
-  */
+  // project appended nodes to add editor display metadata to the local tree, without persisting a program or recording
+  // a completed run
   const appendRotation = useCallback((entry: AppendSource) => {
     const appended = appendRotationCopies(entry.items)
     const appendedIds = new Set(appended.map((node) => node.id))
@@ -2335,7 +1870,7 @@ export function ProgramEditor() {
       return
     }
 
-    /* insert projected source nodes through the editor's normal placement rules. */
+    // insert projected source nodes through the editor's normal placement rules
     const projected = collectSubtrees(projectedSections, appendedIds).filter(canLiftNode)
     if (projected.length === 0) {
       return
@@ -2414,7 +1949,7 @@ export function ProgramEditor() {
     return makeFeatureNode(entry, focusedId, rotMembers)
   }, [focusedId, rotMembers])
 
-  // seed new conditions from the standing value, or max when the state is currently zero.
+  // seed new conditions from the standing value, or max when the state is currently zero
   const seedCondValueAt = useCallback((choice: CondChoice, anchor: CondAnchor) => (
     seedCondValueFor(choice, {
       sections,
@@ -2457,7 +1992,7 @@ export function ProgramEditor() {
     return node
   }, [condChoices, focusedId, rotMembers, seedCondValueAt, showToast, standingCondValueAt])
 
-    // advance the insertion anchor after each addition.
+    // advance the insertion anchor after each addition
   const addFeatureNode = useCallback((entry: PaletteFeature) => {
     const node = featureNodeFor(entry)
     bump(insertNode(sections, node, selectedId, 'main'), `Add ${entry.label}`)
@@ -2502,7 +2037,7 @@ export function ProgramEditor() {
     setPane('read')
   }, [bumpPresentation, sections, selectedId, setPane, setSelectedId])
 
-  // drag selected rows in execution order.
+  // drag selected rows in execution order
   const selectionDrag = useMemo(() => ({
     mode: nodeSelection.selectionMode,
     ids: nodeSelection.selectedIdSet,
@@ -2515,7 +2050,7 @@ export function ProgramEditor() {
     sections,
   ])
 
-  // record a multi-row relocation as one history entry.
+  // record a multi-row relocation as one history entry
   const moveNodes = useCallback((ids: readonly string[], targetId: string, edge: DropEdge) => {
     const next = relocateNodes(sections, new Set(ids), targetId, edge)
     if (next === sections) {
@@ -2526,14 +2061,14 @@ export function ProgramEditor() {
 
   const moveNode = useCallback((id: string, targetId: string, edge: DropEdge) => {
     const next = relocateNode(sections, id, targetId, edge)
-    // identity return means the relocation was invalid or a no-op.
+    // an unchanged list means the relocation was invalid or had no effect
     if (next === sections) {
       return
     }
     bump(next, 'Move node')
   }, [bump, sections])
 
-  // pointer drops use their explicit target.
+  // pointer drops use their explicit target
   const insertFromPalette = useCallback(
     (spec: PaletteSpec, targetId: string, edge: DropEdge) => {
       const node = paletteNodeFor(spec, { kind: edge, id: targetId })
@@ -2582,13 +2117,9 @@ export function ProgramEditor() {
     showToast({ content: `${what} is not wired up yet.`, variant: 'warning', duration: 2400 })
   }, [showToast])
 
-  // route inspector feature edits through the same canonical node operations.
-  /**
-   * inside a checked-out loop body, delete removes the node from this pass only:
-   * seed the template if needed, remove from `children`, and check in the forked
-   * pass. never call plain removeNode on checkoutable loops — that
-   * can wipe the only copy when pass state was not seeded.
-   */
+  // route inspector feature edits through the canonical node operations. inside a checked-out loop body, delete removes
+  // the node from this pass only: seed the template if needed, remove from `children`, and check in the forked pass,
+  // because a plain removeNode can delete the only copy of an unseeded pass
   const deleteNodeAtView = useCallback((
     current: typeof sections,
     id: string,
@@ -2621,12 +2152,8 @@ export function ProgramEditor() {
     exitNodeSelectionMode()
   }, [bump, deleteNodeAtView, exitNodeSelectionMode, sections])
 
-  /*
-    keep editor nodes for exact after-row placement, and write their canonical
-    rotation node form to the shared clipboard at the same time. tree, flat and
-    sequence surfaces therefore exchange one payload without making the flat
-    execution projection into another authored format.
-  */
+  // store editor nodes for exact after-row placement, and write their canonical rotation node form to the shared
+  // clipboard, so tree, flat and sequence surfaces exchange one payload
   const [clipboard, setClipboard] = useState<{
     ownerId: string
     nodes: EditorNode[]
@@ -2645,7 +2172,7 @@ export function ProgramEditor() {
   }, [actRt, members])
 
   const storeClipboard = useCallback((nodes: readonly EditorNode[]): number => {
-    // assign distinct identities to repeated nodes in flattened copies.
+    // assign distinct identities to repeated nodes in flattened copies
     const copiedNodes = nodes.map((node) => cloneNode(node))
     const items = editorNodesToRotation(copiedNodes, baselineRotationItems)
     if (nodes.length === 0 || items.length === 0) return 0
@@ -2656,7 +2183,7 @@ export function ProgramEditor() {
     return items.length
   }, [baselineRotationItems, makeEditorClipboardPayload, sessionOwnerId])
 
-  /** resolve whole authored subtrees in tree order. */
+  // resolve whole authored subtrees in tree order
   const liftNodes = useCallback((ids: ReadonlySet<string>): EditorNode[] => {
     return collectSubtrees(sections, ids).filter(canLiftNode)
   }, [sections])
@@ -2689,10 +2216,9 @@ export function ProgramEditor() {
     })
   }, [bump, exitNodeSelectionMode, liftNodes, sections, showToast, storeClipboard])
 
-  // advance the anchor after each pasted node.
+  // advance the anchor after each pasted node
   const pasteNodes = useCallback(async (afterId: string | null) => {
-    /* cross-context paste rebuilds editor nodes from canonical clipboard data
-       using the destination runtime. */
+    // cross-context paste rebuilds editor nodes from canonical clipboard data using the destination runtime
     if (!clipboard || clipboard.ownerId !== sessionOwnerId) {
       const payload = await readRotClip()
       if (!payload?.items.length) {
@@ -2774,7 +2300,7 @@ export function ProgramEditor() {
     }
   }, [bump, copyNodes, cutNodes, pasteNodes, sections])
 
-  // count selected rows before collapsing descendants of selected containers.
+  // count selected rows before collapsing descendants of selected containers
   const selectionSummary = useMemo<SelectionSummary | null>(() => {
     if (!nodeSelection.selectionMode) {
       return null
@@ -2839,7 +2365,7 @@ export function ProgramEditor() {
         ? `Compare ${nodeSelection.selectedCount}`
         : 'Compare',
     compareHint: 'Compare',
-    // refuse the whole selection if any selected node cannot be lifted.
+    // refuse the selection when any selected node cannot be lifted
     canCopy: selectionClipTargets.length > 0 && selectionClipTargets.every(canLiftNode),
     canPaste: true,
     onLoopify: () => bump(wrapNodes(sections, nodeSelection.selectedIdSet, 'loop')),
@@ -3022,7 +2548,7 @@ export function ProgramEditor() {
           featCondDtrMdl.show({ nodeId: id })
         }
       },
-      // attach a newly identified feature node and defer its projection to the next run.
+      // attach a newly identified feature node and defer its projection to the next run
       onAttachFeature: () => {
         if (id) {
           featMenuMdl.show({
@@ -3126,7 +2652,7 @@ export function ProgramEditor() {
     [isDisabledOnCurrentRun, selectedHandoff],
   )
 
-  // handoff history is the shared active-resonator path history.
+  // handoff history is the shared active-resonator path history
   const history = useMemo(() => {
     const path = selectedHandoff ? ACTIVE_RESONATOR_PATH : selectedCondition?.path
     return path ? result?.history.get(path) ?? [] : []
@@ -3175,7 +2701,7 @@ export function ProgramEditor() {
     [activePane, sections, selectedStep],
   )
 
-  // changing a modifier's stat preserves its authored value and replaces only the path.
+  // changing a modifier's stat preserves its authored value and replaces only the path
   const modifierChoices = useMemo(
     () => condChoices.filter(isFormulaChoice),
     [condChoices],
@@ -3255,7 +2781,7 @@ export function ProgramEditor() {
 
   const selectedBlock = useMemo(() => {
     const node = findNode(sections, selectedId)
-    // setup branches project data from the corresponding uptime node.
+    // setup branches project data from the corresponding uptime node
     return node && (node.type === 'loop' || node.type === 'repeat' || node.type === 'uptime')
       ? node
       : null
@@ -3276,7 +2802,7 @@ export function ProgramEditor() {
     [isDisabledOnCurrentRun, selectedBlock],
   )
 
-  // aggregate all projected segments that belong to one selected loop.
+  // aggregate all projected segments of one selected loop
   const selectedBlockBody = useMemo(() => {
     if (!selectedBlock) {
       return []
@@ -3286,17 +2812,17 @@ export function ProgramEditor() {
       : selectedBlock.children
   }, [sections, selectedBlock])
 
-  // preserve per-pass loop damage separately from its normalized total.
+  // preserve per-pass loop damage separately from its normalized total
   const blockRunTotals = useMemo(() => {
     return getBlockRunTotals(selectedBlock)
   }, [selectedBlock])
 
-  // normalize loop damage by authored run count to match canonical rotation totals.
+  // normalize loop damage by authored run count to match canonical rotation totals
   const blockFigure = useMemo(() => {
     return blockAverageDamage(selectedBlock, selectedRun, blockRunTotals)
   }, [blockRunTotals, selectedBlock, selectedRun])
 
-  // notes update authored metadata and cannot contain other notes.
+  // notes update authored metadata and cannot contain other notes
   const noteHost = inspectorStep ?? inspectorCondition ?? inspectorHandoff ?? inspectorBlock ?? null
   const attachedNoteActions = (() => {
     if (!noteHost || noteHost.type === 'setup') {
@@ -3360,7 +2886,7 @@ export function ProgramEditor() {
     }
   })()
 
-  // resolve searchable owner text from the row's resonator identity.
+  // resolve searchable owner text from the row's resonator identity
   const searchNames = useMemo((): SearchNames => {
     const memberName = (id: string) =>
       members.find((member) => member.id === id)?.name ?? ''
@@ -3418,7 +2944,7 @@ export function ProgramEditor() {
     selectedRun,
   ])
 
-  // reuse inspector operations for row context actions.
+  // reuse inspector operations for row context actions
   const rowCtxMenu = useCallback((node: EditorNode): MenuEntry[] => {
     if (nodeSelection.selectionMode) {
       return nodeSelection.selectedIdSet.has(node.id)
@@ -3651,7 +3177,7 @@ export function ProgramEditor() {
     clipActionsFor,
   ])
 
-  // container drops append into the named block and support otherwise empty containers.
+  // container drops append into the block, including an empty container
   const dropInto = useCallback((
     containerId: string,
     payload: PaletteSpec | string | readonly string[],
@@ -3686,7 +3212,7 @@ export function ProgramEditor() {
     showToast({ content: `Added ${payload.label}.`, variant: 'success', duration: 2000 })
   }, [bump, paletteNodeFor, sections, setSelectedId, showToast])
 
-  // resizing a block changes authored containment and therefore records an edit.
+  // resizing a block changes authored containment, so it records an edit
   const moveExtent = useCallback((
     blockId: string,
     targetId: string,
@@ -3754,7 +3280,7 @@ export function ProgramEditor() {
       bump(applyFeatureSelection(sections, nodeId, entry, rotMembers))
       setSelectedId(nodeId)
     } else if (featMenuMdl.value?.mode === 'add' && nodeId) {
-      // add mode attaches the selected feature to the node that opened the menu.
+      // add mode attaches the selected feature to the node that opened the menu
       const child = {
         ...makeStep(label, entry.resonatorId),
         featureId: entry.featureId,
@@ -3791,7 +3317,7 @@ export function ProgramEditor() {
     condDtrMdl.hide()
   }
 
-  // keep the leaving surface mounted until its transition completes.
+  // the leaving surface stays mounted until its transition completes
   const bankUp = drawnSaved || leaving === true
   const sheetUp = !drawnSaved || leaving === false
   const sideMarks = view === 'flat'
@@ -3867,7 +3393,7 @@ export function ProgramEditor() {
         onSurface={showSavedRots}
         editor={{
           comparing: nodeCmpMode,
-          // comparison requires an existing anchor row.
+          // comparison requires an existing anchor row
           canCompare: Boolean(selectedId),
           onCompare: toggleNodeCompare,
           canUndo: editHistory.past.length > 0,
@@ -3946,7 +3472,7 @@ export function ProgramEditor() {
             if (savedSelection.selectionMode) {
               savedSelection.exitSelectionMode()
             } else {
-              // selection and comparison are mutually exclusive row-click modes.
+              // selection and comparison are mutually exclusive row-click modes
               setCompareMode(false)
               setCompareIds([])
               savedSelection.enterSelectionMode()
@@ -4038,10 +3564,10 @@ export function ProgramEditor() {
             panel={savedPane}
             dockPanel={dockPane}
             onPanelChange={setSavedPane}
-            // reuse the page's completed run for the live saved-surface entry.
+            // use the page's completed run for the live saved-surface entry
             selectedRun={liveRotationSelected ? result : selectedSavedRun}
             summariesById={savedSummariesById}
-            loading={savedBatch.key !== savedBatchKey}
+            loading={loadingSavedRuns}
             query={deferredSavedQuery}
             shutGroupIds={savedShutGroupIds}
             onGroupOpenChange={setSavedGroupOpen}
@@ -4211,7 +3737,7 @@ export function ProgramEditor() {
           buildActions={buildActions}
           buffs={buffs}
           summary={fullBasis ? result.fullSummary : result.summary}
-          // normalize row share against the per-pass rotation total.
+          // normalize row share against the per-pass rotation total
           totalAvg={result.totals.avg}
           decimals={decimals}
           actions={actions}
@@ -4279,7 +3805,7 @@ export function ProgramEditor() {
               aria-pressed={activePane === channel}
               title={hint}
               onClick={() => {
-  // closing the inspector channel also exits comparison mode.
+  // closing the inspector channel also exits comparison mode
                 if (channel === 'read' && nodeCmpMode) {
                   exitNodeCompare()
                 }
@@ -4394,6 +3920,7 @@ export function ProgramEditor() {
         open={shareMdl.open}
         closing={shareMdl.closing}
         entry={sharedRotationEntry}
+        summary={sharedRotationSummary}
         onClose={shareMdl.hide}
       />
 

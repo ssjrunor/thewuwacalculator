@@ -1,13 +1,13 @@
 /*
   Author: Runor Ewhro
-  description: local dev only: scores scenarios in plain node for the local scorer worker, so long anchor searches
-               stay out of workerd, where they stall the api and crash the dev server. one process runs a pool of
-               worker threads sized to the machine (a thread per spare core, 2 GB of memory each; lib/pool.mjs), so
-               the queue consumer can send a whole batch at once. the worker posts each scenario (LOCAL_SCORER_URL,
-               set by dev:full) and records the result itself, and this server never opens the database. rulesets are
-               read from .wrangler/rulesets/<id>, written by `lb build`. usage: node tools/local-scorer.mjs [--port
-               8790] [--threads N]
+  description: local dev only: scores builds in node for the local scorer worker, because long generations block
+               workerd. one process runs a pool of worker threads (lib/pool.mjs).
 */
+
+// usage: node tools/local-scorer.mjs [--port 8790] [--threads N]
+// the worker posts a cell's builds (POST /score, from LOCAL_SCORER_URL, set by dev:full; scorer/score.ts) and records
+//   the results; this server does not open the database
+// rulesets are read from .wrangler/rulesets/<id>, written by `lb build`
 
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
@@ -27,8 +27,7 @@ if (isMainThread) {
   }
   const size = values.threads ? Number(values.threads) : poolSize(availableParallelism(), totalmem())
 
-  // each thread scores one scenario at a time; requests wait for the next free one, a player's (interactive)
-  // ahead of any rescore's (bulk)
+  // each thread scores one request at a time; waiting requests are queued, interactive ones before bulk ones
   const idle = []
   const waiting = { interactive: [], bulk: [] }
   const pending = new Map()
@@ -54,8 +53,8 @@ if (isMainThread) {
     if (next) next(thread)
     else idle.push(thread)
   }
-  // remove a waiting request whose caller disconnected (the dev server reloaded and dropped its queue), which frees
-  // the thread; scores already running finish
+  // remove a waiting request whose caller disconnected (the dev server reloaded and dropped its queue); scores in
+  // progress finish
   const take = (lane, gone) => idle.length ? Promise.resolve(idle.pop())
     : new Promise((resolveThread, reject) => {
       const line = waiting[lane === 'bulk' ? 'bulk' : 'interactive']
@@ -80,20 +79,19 @@ if (isMainThread) {
       return reply(200, { ok: true, threads: size, busy: size - idle.length,
         waiting: { interactive: waiting.interactive.length, bulk: waiting.bulk.length } })
     }
-    // /score: one build in one scenario; /score-group: builds that share a program, on one thread (bulk)
-    const group = request.url === '/score-group'
-    if (request.method !== 'POST' || (request.url !== '/score' && !group)) return reply(404, { error: 'not found' })
+    // /score: a cell's builds, in order, on one thread
+    if (request.method !== 'POST' || request.url !== '/score') return reply(404, { error: 'not found' })
     const chunks = []
     const gone = new Promise((resolveGone) => response.on('close', () => { if (!response.writableFinished) resolveGone() }))
     request.on('data', (chunk) => chunks.push(chunk))
     request.on('end', () => {
-      // reply with an error to a non-json body and keep serving other requests
+      // respond to a non-json body with an error and continue serving
       let body
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch (error) {
         reply(400, { error: `not json: ${error instanceof Error ? error.message : String(error)}` })
         return
       }
-      score(group ? { ...body, lane: 'bulk', group: true } : body, gone)
+      score(body, gone)
         .then((result) => reply(200, result), (error) => {
           if (response.destroyed) return
           process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`)
@@ -103,8 +101,7 @@ if (isMainThread) {
   })
   const stop = () => { for (const thread of threads) void thread.terminate(); server.close() }
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stop(); process.exit(130) })
-  // a scorer left from an earlier dev session holds the port and would score with that session's engine code, so
-  // print a plain message on the error
+  // report a port in use, usually by a scorer from an earlier dev session with that session's engine code
   server.on('error', (error) => {
     if (error.code !== 'EADDRINUSE') throw error
     process.stderr.write(`\nlocal scorer: port ${values.port} is taken, most likely by a scorer from an earlier dev:full still running`
@@ -117,15 +114,14 @@ if (isMainThread) {
 } else {
   const { loadEngine } = await import('./lib/engine.mjs')
   const { readFile } = await import('node:fs/promises')
-  const engine = await loadEngine(['openRuleset', 'openScoringSession', 'scoreScenario', 'scoreScenarioGroup', 'offlineAnchorExecutor',
-    'withStoredRotations'])
-  // key stored rotations by the generator this thread just bundled; the package's generator would return rotations
-  // made by the code the ruleset was packaged with
+  const engine = await loadEngine(['openRuleset', 'openScoringSession', 'scoreScenarioGroup', 'offlineAnchorExecutor', 'programShelf'])
+  // key stored rotations by the generator bundled in this thread; the package's hash is of the code it was packaged
+  // with
   const { generatorBundleHash } = await import('./lib/fingerprint.mjs')
   const generator = await generatorBundleHash()
   const { mkdir, rename, writeFile } = await import('node:fs/promises')
-  // stored rotations (rotationStore.ts), one gzipped file per key (a plain `<key>.json` is read when no gzipped copy
-  // exists), written to a temp file and renamed, so readers never see partial files
+  // stored rotations (rotationStore.ts), one gzipped file per key (a plain `<key>.json` is read when there is no
+  // gzipped copy), written to a temp file and renamed, so a reader sees only complete files
   const rotations = join(service, '.wrangler/rotations')
   await mkdir(rotations, { recursive: true })
   const { gzipSync, gunzipSync } = await import('node:zlib')
@@ -153,8 +149,8 @@ if (isMainThread) {
       session = (async () => {
         const folder = join(service, '.wrangler/rulesets', rulesetId)
         if (!existsSync(join(folder, 'manifest.json'))) throw new Error(`ruleset ${rulesetId} is not in .wrangler/rulesets`)
-        // read files on request from the engine; openRuleset checks the manifest against the published hash and every
-        // file against the manifest
+        // read files on request from the engine; openRuleset checks the manifest against the published hash and every file
+        // against the manifest
         const files = { read: async (path) => {
           try {
             return new Uint8Array(await readFile(join(folder, path)))
@@ -172,32 +168,34 @@ if (isMainThread) {
     return session
   }
 
-  parentPort.on('message', async ({ id, request: { rulesetId, manifestSha256, scenarioId, lane, snapshot, snapshots, group, programCheck, damageCheck, detail, programNamespaces } }) => {
+  parentPort.on('message', async ({ id, request: { rulesetId, manifestSha256, scenarioId, lane, snapshots, programCheck, damageCheck, detail,
+    programNamespaces } }) => {
     try {
       const session = await sessionFor(rulesetId, manifestSha256)
       const def = session.ruleset.defById.get(scenarioId)
       if (!def) throw new Error(`scenario ${scenarioId} is not in ruleset ${rulesetId}`)
       const started = Date.now()
-      // score against the same packaged anchors as the worker
-      const { context, stats } = engine.withStoredRotations(
-        session.context(engine.offlineAnchorExecutor((id) => session.ruleset.anchorsFor(id))), rotationStore, session.ruleset, generator,
-        // the api's generator namespaces (program_namespaces); a check (lb verify) sends none, so it generates with
-        // this code
+      // the api's generator namespaces (program_namespaces); a check (lb verify) sends none, which makes it generate with
+      // this checkout's code
+      const programs = engine.programShelf(rotationStore, session.ruleset, generator,
         programNamespaces ? new Map(Object.entries(programNamespaces)) : undefined)
-      if (group) {
-        const results = await engine.scoreScenarioGroup(snapshots, def, context, { programCheck: programCheck ?? 0, damageCheck: damageCheck ?? 0, detail: detail ?? 'full' })
+      // score against the same packaged anchors as the worker
+      const context = { ...session.context(engine.offlineAnchorExecutor((anchorsId) => session.ruleset.anchorsFor(anchorsId))), programs }
+      const results = await engine.scoreScenarioGroup(snapshots, def, context,
+        { programCheck: programCheck ?? 0, damageCheck: damageCheck ?? 0, detail: detail ?? 'full' })
+      const ms = Date.now() - started
+      if (results.length === 1) {
+        const [result] = results
+        process.stdout.write(`[${workerData.index}] ${lane ?? 'interactive'} ${scenarioId} ${result.status}${result.reason ? ` ${result.reason}` : ''} ${ms}ms`
+          + `${programs.stats.hits ? ' (stored rotation)' : ''}\n`)
+      } else {
         const counts = {}
         for (const result of results) counts[result.programSource ?? 'none'] = (counts[result.programSource ?? 'none'] ?? 0) + 1
-        process.stdout.write(`[${workerData.index}] group ${scenarioId} ${results.length} builds ${Date.now() - started}ms programs ${JSON.stringify(counts)}`
+        process.stdout.write(`[${workerData.index}] group ${scenarioId} ${results.length} builds ${ms}ms programs ${JSON.stringify(counts)}`
           + `${results.some((result) => result.programMismatch) ? ' PROGRAM MISMATCH' : ''}\n`)
-        parentPort.postMessage({ id, result: results.map((result) => ({ ...result, program: null })) })
-        return
       }
-      // a lean cell (off the weapons its build ranks on) scores without a breakdown
-      const [result] = await engine.scoreScenarioGroup([snapshot], def, context, detail ? { detail } : {})
-      process.stdout.write(`[${workerData.index}] ${lane ?? 'interactive'} ${scenarioId} ${result.status}${result.reason ? ` ${result.reason}` : ''} ${Date.now() - started}ms${stats.hits ? ' (stored rotation)' : ''}\n`)
-      // the worker stores the program text, so the parsed document is dropped
-      parentPort.postMessage({ id, result: { ...result, program: null } })
+      // the worker stores the program text, so the parsed document is not returned
+      parentPort.postMessage({ id, result: results.map((result) => ({ ...result, program: null })) })
     } catch (error) {
       parentPort.postMessage({ id, error: error instanceof Error ? error.stack ?? error.message : String(error) })
     }

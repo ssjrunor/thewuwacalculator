@@ -4,6 +4,7 @@
 */
 
 import type { SavedRotation } from '@/domain/entities/inventoryStorage.ts'
+import type { RotationComparisonSummary } from '@/domain/entities/rotationSummary.ts'
 import { createRemoteShare, encShareLink, encShareText } from '@/shared/lib/shareCodec.ts'
 
 export function slugifyRotationFileName(value: string): string {
@@ -34,9 +35,23 @@ export interface RotationShare {
   remote: boolean
 }
 
-export async function makeRotationShare(entry: SavedRotation): Promise<RotationShare> {
+// the data for a shared link's preview image: the team and each member's average damage; importers ignore it
+export interface RotationSharePreview {
+  total: number
+  members: Array<{ id: string; avg: number }>
+}
+
+export function rotationSharePreview(summary: RotationComparisonSummary | null | undefined): RotationSharePreview | null {
+  const members = summary?.members
+  if (!summary || !members?.length || !(summary.total.avg > 0)) return null
+  return { total: summary.total.avg, members: members.map((member) => ({ id: member.id, avg: member.contribution.avg })) }
+}
+
+export async function makeRotationShare(entry: SavedRotation, summary?: RotationComparisonSummary | null): Promise<RotationShare> {
   const payload = makeRotationExportPayload(entry)
-  const remote = await createRemoteShare(payload)
+  const preview = rotationSharePreview(summary)
+  // included only in the server copy, so the link form stays short
+  const remote = await createRemoteShare(preview ? { ...payload, preview } : payload)
   if (remote) {
     return { token: remote.token, link: remote.url, remote: true }
   }

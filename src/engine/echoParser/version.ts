@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: the card parser's version, stored with every leaderboard read. it is incremented with every change that
-               can alter what a card reads as, so stored cards can be re-read and their diffs reviewed.
+  description: the card parser's version, stored with every leaderboard read and incremented with every change to what
+               a card reads as, so stored cards can be read again and compared.
 */
 
-export const CARD_PARSER_VER = '2026-12-02.14'
+export const CARD_PARSER_VER = '2026-12-18.18'

@@ -1,8 +1,9 @@
 /*
   Author: Runor Ewhro
-  description: lowers authored rotations and runtime catalogs into transferable
-               scalar programs shared by CPU and GPU candidate backends.
+  description: compiles authored rotations and runtime catalogs into transferable scalar programs shared by the CPU
+               and GPU candidate backends.
 */
+import { normalizeRotationSelect } from '../selectValue'
 import type { CondExpr, RotationNode, RtChng, RotVl, FeatDef } from '@/domain/gameData/contracts'
 import type { SkillDef } from '@/domain/entities/stats'
 import type { EchoInstance, ResRuntime } from '@/domain/entities/runtime'
@@ -16,20 +17,21 @@ import { getNegFfctCm, getNegFfctEn, NEG_EFFECT_KEYS, type NegativeSourceEvaluat
 import { resolveSkill } from '@/engine/pipeline/resolveSkill'
 import type { RunEnvironment } from '../execute'
 import { compileRotationPlan, type CompiledRotationPlan } from '../compiler'
-import { finalCoreCell, finalTopCell, finalAttributeCell, finalSkillTypeCell } from '../numericLayout'
+import { finalCoreCell, finalTopCell } from '../numericLayout'
+import { forEachRotationSkillModifier, rotationCoreModifiers, rotationGlobalModifiers } from '../formulaModifiers'
 import { ScalarOp, specializeScalarProgram, type Scalar, type ScalarProgram } from './ir'
 import { TEAM_INPUT, ECHO_STAT_KEYS } from './layout'
 import { type PortableValue, type ScopeReader } from './dsl'
 import { PortableTeam, type TeamSnapshot } from './team'
-import { lowerSkill, lowerDamage, type PortableSkill } from './damage'
+import { lowerSkill, lowerDamage, type PortableSkill, type DamageMeasurement } from './damage'
 
 export interface PortableRotationProgram {
   scalar: ScalarProgram
   // outputs: total damage, the sheet's ATK/HP/DEF/CR/CD/ER/bonus/amp, then participant totals, then participant shown
   // totals (from `shownOffset`); the sheet is the searched build at rest, before any hit
   displayScalar: ScalarProgram
-  // start of displayScalar's shown totals: each participant's damage as a run's breakdown reports it
-  // (pipeline/rotationTotals.ts), tune breaks included, dividing each event by its enclosing loops' run counts;
+  // start of displayScalar's shown totals: each participant's damage as in a run's breakdown
+  // (pipeline/rotationTotals.ts), tune breaks included, with each event divided by its enclosing loops' run counts;
   // -1 when compiled without them (RotationCandidateOptions.shown)
   shownOffset: number
   // catalog string symbols, indexed by encoded inventory/theory row
@@ -46,18 +48,20 @@ export interface PortablePayload {
   rotationProgram: PortableRotationProgram
   weaponPrograms?: PortableRotationProgram[]
 }
-// the compiler only consumes immutable, transferable preparation data
+// the compiler only reads immutable, transferable preparation data
 export type PortableRotationEnvironment = Pick<RunEnvironment,
   'graph' | 'enemy' | 'prmrResId' | 'catalogByResonator' | 'stateDefsByResonator' | 'enemyStateDefs'>
 export interface RotationCandidateOptions {
   echoCount?: number
   lockedMainId?: string | null
-  // suggestions and grading vary numeric rows after preparation
+  // suggestions and grading change numeric rows after preparation
   dynamicStats?: boolean
   selfMainEchoEffects?: boolean | 'dynamic'
   setControls?: Readonly<Record<string, boolean | number | string | undefined>>
-  // also lower each participant's shown damage (shownOffset); off, the program has only what searches need
+  // also lower each participant's shown damage (shownOffset); when off, the program contains only search outputs
   shown?: boolean
+  // offline compilation can export damage terms and supply a scalar for each event
+  measureDamage?: DamageMeasurement
 }
 interface Snapshot { team: TeamSnapshot; formula: Map<RotFormulaStatKey, Scalar> }
 interface AppliedWrite { change: RtChng; lane: number }
@@ -84,7 +88,7 @@ export function compilePortableRotation(
   damageEventKeys?: ReadonlySet<string>,
   staticInputs: RotationCandidateOptions = {},
 ): PortableRotationProgram {
-  const compiler = new RotationLowering(environment, candidates, featureKeys, damageEventKeys, staticInputs.dynamicStats, staticInputs.selfMainEchoEffects, staticInputs.shown)
+  const compiler = new RotationLowering(environment, candidates, featureKeys, damageEventKeys, staticInputs)
   compiler.team.initializeEchoControls(disabledSetParts, staticInputs.setControls)
   compiler.captureSheet()
   compiler.team.beginRotationTargets()
@@ -108,11 +112,14 @@ class RotationLowering {
   private readonly loopPlans = new WeakMap<readonly RotationNode[], CompiledRotationPlan>()
   // whether shown totals are lowered (RotationCandidateOptions.shown)
   private readonly lowersShown: boolean
-  constructor(environment: PortableRotationEnvironment, candidates: readonly EchoInstance[], featureKeys: ReadonlySet<string>, damageEventKeys?: ReadonlySet<string>, dynamicStats = false, selfMainEchoEffects: boolean | 'dynamic' = true, shown = false) {
-    this.lowersShown = shown
+  private readonly measureDamage: DamageMeasurement | undefined
+  constructor(environment: PortableRotationEnvironment, candidates: readonly EchoInstance[], featureKeys: ReadonlySet<string>,
+    damageEventKeys: ReadonlySet<string> | undefined, options: RotationCandidateOptions) {
+    this.lowersShown = options.shown === true
+    this.measureDamage = options.measureDamage
     this.environment = environment; this.featureKeys = featureKeys
     this.damageEventKeys = damageEventKeys
-    this.team = new PortableTeam(environment.graph, environment.enemy, environment.prmrResId, candidates, dynamicStats, selfMainEchoEffects)
+    this.team = new PortableTeam(environment.graph, environment.enemy, environment.prmrResId, candidates, options.dynamicStats, options.selfMainEchoEffects)
     this.totals = this.team.runtimes.map(() => this.team.ir.zero)
     this.shown = this.team.runtimes.map(() => this.team.ir.zero)
   }
@@ -155,8 +162,8 @@ class RotationLowering {
     const { team } = this
     const read = team.scope(lane)
     return typeof value === 'number' ? team.ir.constant(value) : team.dsl.formula(value, (from, path) => {
-      // rotation values use the authored runtime scope, which has no derived pool/final plane; uptime shares resolve
-      // activeRuntime to the context resonator, as the detailed executor does
+      // rotation values use the authored runtime scope, without a derived pool or final plane; uptime shares resolve
+      // activeRuntime to the context resonator, as in the detailed executor
       if (from === 'pool' || from === 'baseStats' || from === 'finalStats' || from === 'sourceFinalStats') return team.dsl.literal(undefined)
       if (primaryActive && from === 'activeRuntime') return team.runtime(team.sourceLane, path)
       if (primaryActive && from === 'context' && path.startsWith('activeRuntime.')) return team.runtime(team.sourceLane, path.slice(14))
@@ -216,13 +223,13 @@ class RotationLowering {
   private walkSetup(items: readonly RotationNode[], lane: number, scale: Scalar) {
     const totals = [...this.totals], shown = [...this.shown]
     this.walk(items, lane, scale)
-    // setup features advance authored state and occurrence identities; their damage is discarded before the block
-    // body, as in the detailed executor
+    // setup features advance authored state and occurrence identities, with their damage discarded before the block body,
+    // as in the detailed executor
     for (let index = 0; index < totals.length; index++) this.totals[index] = totals[index]!
     if (this.lowersShown) for (let index = 0; index < shown.length; index++) this.shown[index] = shown[index]!
   }
-  // the marker walker preserves overlapping and wrap-around loop calls; only ordinary structured loops use
-  // pre-resolved pass bodies
+  // the marker walker handles overlapping and wrap-around loop calls; only ordinary structured loops use pre-resolved
+  // pass bodies
   private loop(items: readonly RotationNode[], startIndex: number, fallback: number): number {
     const start = items[startIndex]
     if (start?.type !== 'loop' || start.kind !== 'start') return startIndex
@@ -431,10 +438,7 @@ class RotationLowering {
     }
     const definition = enemyPath ? this.environment.enemyStateDefs[`enemy.${enemyPath}`] : this.environment.stateDefsByResonator[team.runtimes[lane]!.id]?.[`runtime.${path}`]
     if (definition?.kind === 'select' && typeof value.raw === 'string') {
-      let raw = value.raw || definition.defaultValue
-      const options = [...definition.options ?? [], ...(definition.optionsWhen ?? []).flatMap((entry) => entry.options)].map((option) => option.id)
-      if (typeof raw === 'string' && raw.trim() !== '' && options.length && options.every((id) => id.trim() !== '' && Number.isFinite(Number(id))) && options.includes(raw)) raw = Number(raw)
-      value = dsl.literal(raw ?? '')
+      value = dsl.literal(normalizeRotationSelect(definition, value.raw))
     }
     if (ir.value(value.kind) === 1) {
       let number = value.data
@@ -509,7 +513,8 @@ class RotationLowering {
       const width = Math.max(1, Math.floor(node.negativeEffectStableWidth ?? 1))
       for (let instance = 0; instance < instances; instance++) {
         const stacks = ir.sub(start, ir.constant(Math.floor(instance / width)))
-        const value = lowerDamage(team, lane, skill, plane, negative ? { ...combat, [negative]: stacks } : combat, ir.constant(multiplier))
+        const value = lowerDamage(team, lane, skill, plane, negative ? { ...combat, [negative]: stacks } : combat,
+          ir.constant(multiplier), this.measureDamage)
         let admitted = ir.one
         if (this.damageEventKeys) {
           admitted = ir.zero
@@ -526,14 +531,14 @@ class RotationLowering {
     })
     this.totals[lane] = ir.add(this.totals[lane]!, score)
     if (!this.lowersShown) return
-    // a breakdown counts every damage event, tune breaks included, and states each loop's events per run
+    // a breakdown counts every damage event, tune breaks included, and lists each loop's events per run
     let divisor = 1
     for (const runs of this.loopRuns.values()) divisor *= runs
     this.shown[lane] = ir.add(this.shown[lane]!, ir.div(score, ir.constant(divisor)))
 
   }
-  // the build at rest, before any node runs: the same final cells Modulation's
-  // sheet reads, with no skill layered in. limits and result rows both read it
+  // the build at rest, before any node runs: the final cells of Modulation's sheet without a skill, read by limits and
+  // result rows
   captureSheet(): void {
     const { team } = this
     team.sync()
@@ -546,14 +551,12 @@ class RotationLowering {
     team.sync()
     const plane = [...team.finals[lane]!], f = (key: RotFormulaStatKey) => this.formula.get(key) ?? ir.zero
     const add = (cell: number, value: Scalar) => { plane[cell] = ir.add(plane[cell]!, value) }
-    for (const key of ['atk', 'hp', 'def'] as const) add(finalCoreCell(key, 'final'), ir.add(ir.mul(plane[finalCoreCell(key, 'base')]!, ir.div(f(`${key}Percent`), ir.constant(100))), f(`${key}Flat`)))
-    for (const key of ['energyRegen', 'healingBonus', 'shieldBonus', 'dmgVuln', 'tuneBreakBoost', 'finalDmg', 'flatDmg'] as const) add(finalTopCell(key), f(key))
-    add(finalTopCell('amplify'), f('dmgAmp')); add(finalAttributeCell('all', 'resIgnore'), f('resIgnore'))
+    for (const { base, destination, percent, flat } of rotationCoreModifiers) {
+      add(destination, ir.add(ir.mul(plane[base]!, ir.div(f(percent), ir.constant(100))), f(flat)))
+    }
+    for (const [destination, key] of rotationGlobalModifiers) add(destination, f(key))
+    forEachRotationSkillModifier(skill.definition, (destination, key) => add(destination, f(key)))
     const negative = getNegFfctCm(skill.definition.archetype)
-    if (skill.definition.archetype === 'skillDamage') for (const key of ['critRate', 'critDmg', 'dmgBonus'] as const) add(finalTopCell(key), f(key))
-    else if (skill.definition.archetype === 'tuneRupture' || skill.definition.archetype === 'hack') add(finalSkillTypeCell(skill.definition.archetype, 'dmgBonus'), f('dmgBonus'))
-    else if (negative) { add(finalTopCell('defShred'), f('defIgnore')); for (const key of new Set(skill.definition.skillType)) if (key !== 'all') add(finalSkillTypeCell(key, 'dmgBonus'), f('dmgBonus')) }
-    if (!negative) add(finalTopCell('defIgnore'), f('defIgnore'))
     const scale = ir.add(ir.one, ir.div(f('mvScale'), ir.constant(100)))
     if (negative && skill.definition.fixedMv !== undefined) skill.scalars.fixedMv = ir.mul(ir.add(skill.scalars.fixedMv!, f('mvAdd')), scale)
     else if ((skill.definition.archetype === 'tuneRupture' || skill.definition.archetype === 'hack') && !skill.hits.length) skill.scalars.tuneRuptureScale = ir.mul(ir.add(ir.constant(skill.definition.tuneRuptureScale ?? 16), f('mvAdd')), scale)

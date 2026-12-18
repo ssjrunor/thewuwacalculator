@@ -3,8 +3,8 @@
   description: collects editor controls, opening values, and recipient activation paths.
 */
 
-import type { RuntimeValue } from '../types.ts'
-import type { CombatScenario } from '../../../domain/entities/combatScenario'
+import type { EquipmentVariants, RuntimeValue } from '../types.ts'
+import { makeScenarioTeam, type CombatScenario, type ScenarioTeamMember } from '../../../domain/entities/combatScenario'
 import { initEchoSetD } from '../../../data/gameData/echoSets/effects.ts'
 import { mkActRt, mkPartRtLkp } from '../../runtime/runtimeAdapters.ts'
 import { negEffectsFor } from '../../gameData/negativeEffects.ts'
@@ -13,26 +13,27 @@ import { listEffectsFor } from '../../../data/catalog/gameDataService.ts'
 import { activeOtherTargetGroups } from '../../effects/activeOtherTargets.ts'
 import { listRtSrcRef, makeSourceCat } from '../../services/runtimeSourceService.ts'
 
-// the states the rotation editor offers for this scenario, and the values its Generate Preamble opens them at; the
-// scenario's own values (a seat's resonance mode) are applied to the opening, and nothing else is written that the
-// editor could not add by hand
-export function prepareEditorSources({ scenario, resonators, echoes, sonataDefinitions }: {
+// the rotation editor's states for this scenario and their opening values in Generate Preamble, with the scenario's
+// own values (a seat's resonance mode) applied; every write is one the editor can make
+interface EditorSourceInput {
   scenario: CombatScenario
   resonators: RuntimeValue
   echoes: RuntimeValue
   sonataDefinitions: RuntimeValue
-}): RuntimeValue {
+}
+
+function editorSources({ scenario, resonators, echoes, sonataDefinitions }: EditorSourceInput): RuntimeValue {
   initEchoSetD(sonataDefinitions)
   const actRt = mkActRt(scenario)
   if (!actRt) throw new Error('Scenario has no active member runtime')
   const runtimesById = { ...mkPartRtLkp(scenario), [actRt.id]: actRt }
   const preambleChoices = rotationStateChoices(actRt, runtimesById, scenario.target.id)
-  // an enemy effect the team resolves at a fixed stack count (Glacio Bite) has no stacks to write; its status updates
-  // are left to the resolver
+  // an enemy effect the team resolves at a fixed stack count (Glacio Bite) has no stacks to write, and the resolver
+  // applies its status updates
   const fixedStatuses = new Set(negEffectsFor(actRt, runtimesById)
     .filter((effect) => !effect.sliderVisible).map((effect) => effect.key))
-  // a control behind an Active Other buff: the app pins the buff to whoever is active when it turns on; activation
-  // paths are source-qualified because separate members can expose the same equipment control
+  // a control of an Active Other buff, which the app pins to the active member when it turns on; activation paths are
+  // source-qualified, because separate members can have the same equipment control
   const activeOtherControls = new Set<string>()
   const equipmentEffects: RuntimeValue = {}
   const negativeCapControls = new Set<string>()
@@ -68,4 +69,51 @@ export function prepareEditorSources({ scenario, resonators, echoes, sonataDefin
     makeSourceCat(runtime).features.filter(feature => feature.source.type === 'echoSet')]))
   return { resonators, echoes, equipmentFeatures, equipmentEffects, preambleChoices, preambleValues: scenarioOpeningValues(runtimesById),
     fixedStatuses, activeOtherControls, negativeCapControls, effectControls: {}, castControls: {} }
+}
+
+export function prepareEditorSources(input: EditorSourceInput, equipment?: EquipmentVariants): RuntimeValue {
+  const base = editorSources(input)
+  const seat = input.scenario.team.members.find(member => member.resonatorId === equipment?.resonatorId)
+  if (!equipment || !seat) return base
+  const withLoadout = (loadout: ScenarioTeamMember['loadout']) => editorSources({ ...input, scenario: {
+    ...input.scenario, team: makeScenarioTeam(input.scenario.team.members.map(member => member === seat ? { ...member, loadout } : member)),
+  } })
+  const variants = [base, ...equipment.loadouts.map(echoes => withLoadout({ ...seat.loadout, echoes: [...echoes] }))]
+  const weapon = seat.loadout.weapon
+  // a variant weapon supplies its own controls; enemy status policy uses the equipped loadout
+  const weapons = (equipment.weapons ?? []).filter(([id]) => id !== String(weapon.id)).map(([id, rank]) => ({
+    owns: (text: string) => text.includes(`weapon:${id}:`),
+    sources: withLoadout({ ...seat.loadout, weapon: { ...weapon, id, rank } }),
+  }))
+  const choices = new Map<string, RuntimeValue>()
+  const offer = (choice: RuntimeValue) => {
+    const key = `${choice.resonatorId}|${choice.state.controlKey}`
+    if (!choices.has(key)) choices.set(key, choice)
+  }
+  for (const variant of variants) for (const choice of variant.preambleChoices) offer(choice)
+  for (const { owns, sources } of weapons) for (const choice of sources.preambleChoices) {
+    if (owns(String(choice.state.controlKey))) offer(choice)
+  }
+  const controls = (field: 'fixedStatuses' | 'activeOtherControls' | 'negativeCapControls') =>
+    new Set<string>([...variants.flatMap(variant => [...variant[field]]),
+      ...weapons.flatMap(({ owns, sources }) => [...sources[field]].filter(owns))])
+  const equipmentFeatures = Object.fromEntries(Object.keys(base.equipmentFeatures).map(id => {
+    const features = variants.flatMap(variant => variant.equipmentFeatures[id] ?? [])
+    return [id, [...new Map(features.map(feature => [feature.id, feature])).values()]]
+  }))
+  return { ...base, equipmentFeatures, preambleChoices: [...choices.values()],
+    preambleValues: (choice: RuntimeValue) => {
+      for (const variant of variants) {
+        const value = variant.preambleValues?.(choice)
+        if (value !== undefined) return value
+      }
+      for (const { owns, sources } of weapons) {
+        if (!owns(String(choice.state.controlKey))) continue
+        const value = sources.preambleValues?.(choice)
+        if (value !== undefined) return value
+      }
+    },
+    fixedStatuses: controls('fixedStatuses'), activeOtherControls: controls('activeOtherControls'),
+    negativeCapControls: controls('negativeCapControls'),
+  }
 }

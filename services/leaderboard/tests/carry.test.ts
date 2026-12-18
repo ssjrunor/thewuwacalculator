@@ -1,14 +1,13 @@
 /*
   Author: Runor Ewhro
-  description: which boards a rollout carries over: a board whose scenarios, cells, data fingerprints, anchors and
-               read units all match, and where the new code scores every scenario alike, is carried; a new board, a
-               changed data fingerprint, anchor or scenario unit, or a scenario the new code scores differently, is
-               not carried, and a change to a unit every build may read (an echo) carries nothing.
+  description: checks which boards a rollout carries over: one with equal scenarios, cells, fingerprints, anchors and
+               units, scored alike by the new code. any difference excludes a board, and a change to a unit every
+               build can read excludes all.
 */
 
 import { describe, expect, it } from 'vitest'
 import type { RulesetManifest } from '@lb/contract/ruleset'
-import { carriedResonators, type CarrySide } from '../src/api/moderation/carry.ts'
+import { carriedResonators, type CarrySide } from '../src/features/rulesets/carry.ts'
 import type { ScenarioRow } from '../src/db/rulesets.ts'
 
 function row(rulesetId: string, resonator: string, team: string, cell: number, fingerprint: string | null = `fp-${resonator}-${team}`): ScenarioRow {
@@ -17,7 +16,7 @@ function row(rulesetId: string, resonator: string, team: string, cell: number, f
     members: JSON.stringify([resonator, '1205']), data_fingerprint: fingerprint }
 }
 
-// the new code scores every scenario as the old did
+// the new code scores every scenario the same
 const holds = () => true
 
 const UNITS = { 'echo:6000001': 'e1', 'set:1': 's1', 'shared:actions.json': 'a', 'enemy:1': 'n', 'def:1108:t1:21020086': 'd1',
@@ -33,7 +32,7 @@ function side(id: string, { units = UNITS as Record<string, string> | null, anch
 }
 
 describe('carried boards', () => {
-  it('carries every board whose scenarios and reads match', () => {
+  it('carries every board with equal scenarios and reads', () => {
     expect(carriedResonators(side('old'), side('new'), holds)).toEqual(['1108', '1506'])
   })
 
@@ -45,7 +44,7 @@ describe('carried boards', () => {
     expect(carriedResonators(old, next, holds)).toEqual(['1108', '1506'])
   })
 
-  it('excludes a board where the new code scores any scenario differently, or was not checked there', () => {
+  it('excludes a board with a scenario the new code scores differently or did not check', () => {
     expect(carriedResonators(side('old'), side('new'), (key) => key !== '1506:t1:21020086')).toEqual(['1108'])
     expect(carriedResonators(side('old'), side('new'), () => false)).toEqual([])
   })
@@ -59,12 +58,12 @@ describe('carried boards', () => {
       .toEqual(['1506'])
     expect(carriedResonators(side('old'), side('new', { scenarios: [row('new', '1108', 't1', 0), row('new', '1506', 't1', 0),
       row('new', '1609', 't1', 0)] }), holds)).toEqual(['1108', '1506'])
-    // an unrecorded data fingerprint proves nothing
+    // an unrecorded data fingerprint prevents a carry
     expect(carriedResonators(side('old', { scenarios: [row('old', '1108', 't1', 0, null), row('old', '1506', 't1', 0)] }), side('new'), holds))
       .toEqual(['1506'])
   })
 
-  it('carries nothing when a unit every build may read changed, or units are missing', () => {
+  it('carries nothing when a shared unit changed or units are missing', () => {
     expect(carriedResonators(side('old'), side('new', { units: { ...UNITS, 'echo:6000001': 'changed' } }), holds)).toEqual([])
     expect(carriedResonators(side('old'), side('new', { units: { ...UNITS, 'echo:6000002': 'added' } }), holds)).toEqual([])
     expect(carriedResonators(side('old'), side('new', { units: null }), holds)).toEqual([])

@@ -1,0 +1,69 @@
+.lbs .stf-card > .lk { justify-self: start }
+.lbs .stf-top { display: flex; align-items: baseline; gap: .8rem; margin: 2rem 0 1rem }
+.lbs .stf-top .k-ttl { font-size: 1.4rem }
+.lbs .stf-actas { display: flex; align-items: center; gap: .5rem; margin-left: auto }
+.lbs .stf-actas input { width: 15rem; height: 2.2rem; padding: 0 .75rem; border: 0; border-radius: .7rem; background: color-mix(in srgb, var(--text) 3%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); font: 500 .74rem var(--mono); outline: none }
+.lbs .stf-actas input:focus { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 60%, transparent) }
+.lbs .stf-grid { display: grid; grid-template-columns: 10rem 22rem minmax(0, 1fr); min-height: 34rem; border-radius: 1rem; overflow: hidden; background: var(--item); box-shadow: inset 0 0 0 1px var(--line) }
+.lbs .stf-n { display: grid; align-content: start; gap: .1rem; padding: .7rem .5rem; border-right: 1px solid var(--line) }
+.lbs .stf-n button { display: flex; align-items: center; justify-content: space-between; height: 2.2rem; padding: 0 .7rem; border-radius: .55rem; font-size: .82rem; color: var(--muted) }
+.lbs .stf-n button small { font: 700 .6rem/1 var(--mono); color: var(--dim) }
+.lbs .stf-n button:hover { color: var(--text) }
+.lbs .stf-n button.on { color: var(--text); background: color-mix(in srgb, var(--res) 10%, transparent) }
+.lbs .stf-n button.on small { color: var(--res-ink) }
+.lbs .stf-l { max-height: 44rem; overflow: auto; border-right: 1px solid var(--line) }
+.lbs .stf-empty { margin: 0; padding: 2rem 1rem; text-align: center; font: 500 .7rem var(--mono); color: var(--dim) }
+.lbs .stf-q { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) auto; gap: .65rem; align-items: start; width: 100%; padding: .75rem .9rem; border-bottom: 1px solid var(--line-soft); text-align: left }
+.lbs .stf-q:hover { background: var(--zebra) }
+.lbs .stf-q.on { background: color-mix(in srgb, var(--res) 8%, transparent); box-shadow: inset 2px 0 0 var(--res) }
+.lbs .stf-q img { width: 1.8rem; height: 1.8rem; border-radius: .4rem; object-fit: cover }
+.lbs .stf-dot { width: .45rem; height: .45rem; margin: .45rem auto 0; border-radius: 50%; background: var(--res) }
+.lbs .stf-q > span { display: grid; gap: .25rem; min-width: 0 }
+.lbs .stf-q b { font-size: .8rem }
+.lbs .stf-q small { font-size: .72rem; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.lbs .stf-q time { font: 500 .58rem/1.4 var(--mono); color: var(--dim) }
+.lbs .stf-d { display: grid; align-content: start; gap: .9rem; padding: 1.2rem 1.4rem 1.6rem; min-width: 0 }
+.lbs .stf-d.quiet { place-content: center; font: 500 .7rem var(--mono); color: var(--dim) }
+.lbs .stf-d header { display: flex; align-items: center; gap: .7rem }
+.lbs .stf-d h4 { margin: 0; font: 700 1.05rem/1 var(--display) }
+.lbs .stf-card { display: grid; gap: .6rem; min-width: 0 }
+.lbs .stf-card h5 { margin: .4rem 0 0; font: 600 .62rem var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim) }
+.lbs .stf-card-meta { margin: 0; font: 500 .68rem/1.5 var(--mono); color: var(--say) }
+.lbs .stf-kuro { width: 100%; height: auto; border-radius: 10px }
+.lbs .stf-fit { position: relative; width: 100%; overflow: hidden; border-radius: 10px }
+.lbs .stf-fix { display: grid; gap: .6rem; padding-top: .7rem; border-top: 1px solid var(--line) }
+.lbs .stf-fix-acts { display: flex; gap: .5rem }
+.lbs .stf-fix-note { margin: 0; font-size: .74rem; color: var(--dim) }
+.lbs .stf-fill { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem }
+.lbs .stf-fill-f { display: grid; gap: .3rem; min-width: 0 }
+.lbs .stf-fill-f.wide { grid-column: span 2 }
+.lbs .stf-fill-f span { display: flex; align-items: baseline; gap: .4rem; font: 600 .58rem var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--dim) }
+.lbs .stf-fill-f em { font-style: normal; color: var(--warn) }
+.lbs .stf-d .stf-fill-f.missing input { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent) }
+.lbs .stf-tag { font: 700 .54rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--res-ink) }
+.lbs .stf-ctx { display: flex; align-items: center; gap: .7rem; padding: .7rem .8rem; border-radius: .7rem; background: var(--well) }
+.lbs .stf-ctx img { width: 2.2rem; height: 2.2rem; border-radius: 50% }
+.lbs .stf-ctx span { display: grid; gap: .2rem }
+.lbs .stf-ctx small { font: 500 .62rem/1 var(--mono); color: var(--dim) }
+.lbs .stf-ctx .quiet { font-size: .78rem; color: var(--dim) }
+.lbs .stf-f { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 1rem; font-size: .82rem; color: var(--say) }
+.lbs .stf-f > span { font: 600 .55rem/1.7 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim) }
+.lbs .stf-f q { display: block; quotes: none; color: var(--text); white-space: pre-line; overflow-wrap: anywhere }
+.lbs .stf-f small { display: block; margin-top: .3rem; font: 500 .6rem/1 var(--mono); color: var(--dim) }
+.lbs .stf-f p { margin: 0 0 .3rem }
+.lbs .stf-f code { font: 500 .72rem var(--mono); color: var(--muted); overflow-wrap: anywhere }
+.lbs .stf-note b { margin-right: .4rem; font: 700 .64rem var(--mono); color: var(--muted) }
+.lbs .stf-close { display: grid; gap: .55rem; padding-top: .9rem; border-top: 1px solid var(--line) }
+.lbs .stf-chk { display: inline-flex; align-items: center; gap: .45rem; font-size: .78rem; color: var(--say); cursor: pointer }
+.lbs .stf-chk input { accent-color: var(--res) }
+.lbs .stf-acts { display: flex; align-items: center; justify-content: flex-end; gap: .5rem }
+.lbs .stf-san { display: grid; gap: .55rem }
+.lbs .stf-seg { display: inline-flex; justify-self: start; padding: .2rem; border-radius: .6rem; box-shadow: inset 0 0 0 1px var(--line) }
+.lbs .stf-seg button { height: 1.7rem; padding: 0 .75rem; border-radius: .45rem; font: 600 .62rem/1 var(--mono); letter-spacing: .06em; color: var(--muted) }
+.lbs .stf-seg button.on { color: var(--res-ink); background: color-mix(in srgb, var(--res) 14%, transparent) }
+.lbs .stf-days { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-size: .7rem; color: var(--dim) }
+.lbs .stf-days button { height: 1.5rem; padding: 0 .55rem; border-radius: .4rem; font: 600 .6rem/1 var(--mono); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line) }
+.lbs .stf-days button.on { color: var(--res-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--res) 55%, transparent) }
+.lbs .stf-days span { margin-left: .4rem }
+.lbs .stf-img { display: grid; place-items: center; padding: .8rem; border-radius: .7rem; background: var(--well) }
+.lbs .stf-img img { max-width: 100%; max-height: 18rem; border-radius: .5rem }
