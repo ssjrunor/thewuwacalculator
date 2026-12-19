@@ -52,6 +52,8 @@ export function fmtFormExpr(expression: FormExpr): string {
     return expression.values.map((value) => fmtFormExpr(value)).join(' x ')
   }
 
+  if (expression.type === 'floor') return `Floor(${fmtFormExpr(expression.value)})`
+
   if (expression.type === 'clamp') {
     const source = fmtFormExpr(expression.value)
 

@@ -92,6 +92,27 @@
       "socialImageAlt": "The Wuwa Calculator docs page preview"
     },
     {
+      "path": "/docs/build-evaluation",
+      "title": "Build Score and Crit Value",
+      "description": "How a build is scored against reference builds, and how Echo scores and Crit Value work.",
+      "priority": "0.7",
+      "socialImage": "/assets/app/social/docs.png"
+    },
+    {
+      "path": "/docs/optimizer-engine",
+      "title": "How the Optimizer Works",
+      "description": "How the Echo optimizer searches for builds and ranks them.",
+      "priority": "0.7",
+      "socialImage": "/assets/app/social/docs.png"
+    },
+    {
+      "path": "/docs/negative-effects",
+      "title": "Negative Effects and Tune Break",
+      "description": "How Tune Break and negative effect damage are calculated.",
+      "priority": "0.7",
+      "socialImage": "/assets/app/social/docs.png"
+    },
+    {
       "path": "/changelog",
       "title": "Changelog",
       "description": "Track Wuthering Waves Calculator updates, live data changes, feature releases, fixes, and patch support.",

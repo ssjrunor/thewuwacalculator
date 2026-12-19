@@ -12,6 +12,7 @@ import {
   readSubstats,
   resolveMainByValue,
   resolveMainKey,
+  latinLabel,
   jaLabel,
   zhHantLabel,
 } from '@/engine/echoParser/statReading'
@@ -54,9 +55,14 @@ describe('substat lines', () => {
     expect(namesSubstat('DEF')).toBe(true)
   })
 
-  it('never matches a short name to another short name', () => {
+  it('does not match a short name to another short name', () => {
     expect(readSubstat('HP 470')?.key).toBe('hpFlat')
     expect(readSubstat('DEF 60')?.key).toBe('defFlat')
+  })
+
+  it('reads both prints of the DEF% fifth roll as the same exact roll', () => {
+    expect(readSubstat('DEF 11.8%')).toMatchObject({ key: 'defPercent', value: 11.9, fix: 'exact' })
+    expect(readSubstat('DEF 11.9%')).toMatchObject({ key: 'defPercent', value: 11.9, fix: 'exact' })
   })
 
   it('corrects a 7 read as a 1', () => {
@@ -72,14 +78,14 @@ describe('substat lines', () => {
     expect(readSubstat('DEF 10')).toMatchObject({ key: 'defPercent', value: 10 })
   })
 
-  it('never names an unreadable label from its number', () => {
+  it('does not match an unreadable label by its number', () => {
     expect(readSubstat('## 430')).toBeNull()
     expect(readSubstat('## 13.8%')).toBeNull()
   })
 
-  it('snaps only a read that sits beside one roll', () => {
+  it('snaps only a read next to one roll', () => {
     expect(readSubstat('Crit. Rate 8.2%')).toMatchObject({ key: 'critRate', value: 8.1, fix: 'snapped' })
-    // the midpoint between legal rolls is not accepted
+    // the midpoint between legal rolls is refused
     expect(readSubstat('Crit. Rate 8.4%')).toBeNull()
   })
 
@@ -87,16 +93,16 @@ describe('substat lines', () => {
     expect(readSubstat('Cnt. DMG', '18.6%')).toMatchObject({ key: 'critDmg', value: 18.6, fix: 'exact' })
   })
 
-  it('takes a worn label only with an exact roll of its one stat', () => {
+  it('accepts a damaged label only with an exact roll of its one stat', () => {
     expect(readSubstat('Cnt. OMG', '12.6%')).toMatchObject({ key: 'critDmg', value: 12.6, looseLabel: true })
     expect(readSubstat('Cnt. OMG', '12.9%')).toBeNull()
   })
 
-  it('never snaps a flat stat', () => {
+  it('does not snap a flat stat', () => {
     expect(readSubstat('ATK 45')).toBeNull()
   })
 
-  it('ignores a line with no number', () => {
+  it('ignores a line without a number', () => {
     expect(readSubstat('Crit. Rate')).toBeNull()
     expect(readSubstat('')).toBeNull()
   })
@@ -129,13 +135,13 @@ describe('main stat', () => {
     expect(resolveMainKey('blag', 1)).toBeNull()
   })
 
-  it('refuses a short label read with a slip, which noise also produces', () => {
+  it('rejects a short label with a wrong letter, as produced by noise', () => {
     expect(resolveMainKey('Cot hE', 4)).toBeNull()
     expect(resolveMainKey('at', 3)).toBeNull()
     expect(resolveMainKey('Crit DMC', 4)).toBe('critDmg')
   })
 
-  it('names the cost a main stat belongs to, when only one cost has it', () => {
+  it('returns the cost of a main stat with only one possible cost', () => {
     expect(costForMain('Electro DMG Bonus')).toBe(3)
     expect(costForMain('Crit. DMG')).toBe(4)
     expect(costForMain('ATK')).toBeNull()
@@ -179,7 +185,7 @@ describe('main stat by its printed value', () => {
 })
 
 describe('substat lines read in two halves', () => {
-  it('takes the number from its own read', () => {
+  it('reads the number from its own crop', () => {
     expect(readSubstat('Energy Regen', '10.8%')).toMatchObject({ key: 'energyRegen', value: 10.8, fix: 'exact' })
     expect(readSubstat('DEF', '60')).toMatchObject({ key: 'defFlat', value: 60 })
   })
@@ -188,13 +194,13 @@ describe('substat lines read in two halves', () => {
     expect(readSubstat('Resonance Liberation DMG Bonus', '8.6%')).toMatchObject({ key: 'resonanceLiberation', value: 8.6 })
   })
 
-  it('falls back on a number inside the label when its own read is empty', () => {
+  it('uses a number inside the label when its own read is empty', () => {
     expect(readSubstat('Crit. DMG 21%', '')).toMatchObject({ key: 'critDmg', value: 21 })
   })
 })
 
 describe('a stray word from the row above', () => {
-  it('still reads the label it belongs to', () => {
+  it('reads the label next to a stray word', () => {
     expect(readSubstat('ATK Lad dh', '10.1%')).toMatchObject({ key: 'atkPercent', value: 10.1 })
     expect(readSubstat('Bonus HP', '7.9%')).toMatchObject({ key: 'hpPercent', value: 7.9 })
   })
@@ -205,7 +211,7 @@ describe('a stray word from the row above', () => {
 })
 
 describe('traditional chinese labels', () => {
-  // reads the chi_tra model returned on the chinese bench cards
+  // reads of the chi_tra model on the chinese bench cards
   it.each([
     ['暴擊傷害', 'Crit. DMG'],
     ['暴擊', 'Crit. Rate'],
@@ -225,7 +231,7 @@ describe('traditional chinese labels', () => {
     expect(zhHantLabel(read)).toBe(label)
   })
 
-  it.each(['', '放', '生', '攻', '傷害加成', 'sito'])('names nothing from %j', (read) => {
+  it.each(['', '放', '生', '攻', '傷害加成', 'sito'])('matches nothing for %j', (read) => {
     expect(zhHantLabel(read)).toBeNull()
   })
 
@@ -247,7 +253,7 @@ describe('japanese labels', () => {
     ['共鳴スキルダメージアップ', 'Resonance Skill DMG Bonus'],
     ['共鳴解放ダメージアップ', 'Resonance Liberation DMG Bonus'],
     ['焦熱ダメージアップ', 'Fusion DMG Bonus'],
-    // one character lost from a long label still names it
+    // a long label with one lost character is matched
     ['動ダメージアップ', 'Aero DMG Bonus'],
     ['クリティカルダメジ', 'Crit. DMG'],
   ])('reads %s as %s', (read, label) => {
@@ -255,16 +261,78 @@ describe('japanese labels', () => {
   })
 
   it('matches only substat names on a substat row', () => {
-    // "重撃" misread as "電撃" sits as near electro as heavy attack, which ties
+    // "重撃" misread as "電撃" is as close to electro as to heavy attack, which ties
     expect(jaLabel('電撃ダメージアップ')).toBeNull()
     expect(jaLabel('電撃ダメージアップ', true)).toBe('Heavy Attack DMG Bonus')
     expect(jaLabel('焦熱ダメージアップ', true)).toBeNull()
     expect(zhHantLabel('熱熔傷害加成', true)).toBeNull()
   })
 
-  it('names nothing for a shared tail or a short scrap', () => {
+  it('matches nothing for a shared tail or a short fragment', () => {
     expect(jaLabel('ダメージアップ')).toBeNull()
     expect(jaLabel('攻撃')).toBeNull()
     expect(jaLabel('')).toBeNull()
+  })
+})
+
+describe('spanish labels', () => {
+  it.each([
+    ['Prob CRIT', 'Crit. Rate'],
+    ['Dao CRIT', 'Crit. DMG'],
+    ['Dano CRIT', 'Crit. DMG'],
+    ['Regen de energa', 'Energy Regen'],
+    ['Bonif de ATQ bsico', 'Basic Attack DMG Bonus'],
+    ['Bonif de ATQ cargado', 'Heavy Attack DMG Bonus'],
+    ['Bonif de habilidad de resonancia', 'Resonance Skill DMG Bonus'],
+    ['Bonif de liberacin de resonancia', 'Resonance Liberation DMG Bonus'],
+    ['ATQ', 'ATK'],
+    ['PS', 'HP'],
+    ['DEF', 'DEF'],
+  ])('reads %s as %s', (read, label) => {
+    expect(latinLabel('es', read, true)).toBe(label)
+  })
+
+  it('reads the main stats that print only on the main line', () => {
+    expect(latinLabel('es', 'Bonif de Dao Gelio')).toBe('Glacio DMG Bonus')
+    expect(latinLabel('es', 'Bonif de Dao Destruccin')).toBe('Havoc DMG Bonus')
+    expect(latinLabel('es', 'Bonif de curacin')).toBe('Healing Bonus')
+    expect(latinLabel('es', 'Bonif de Dao Gelio', true)).toBeNull()
+  })
+
+  it('matches nothing for a short label with a wrong letter', () => {
+    expect(latinLabel('es', 'AQ', true)).toBeNull()
+    expect(latinLabel('es', 'P5', true)).toBeNull()
+    expect(latinLabel('de', 'VID', true)).toBeNull()
+  })
+
+  it('reads a short label before stray letters of the next row', () => {
+    expect(latinLabel('es', 'ATQ oo', true)).toBe('ATK')
+    expect(latinLabel('es', 'ATQ j ns', true)).toBe('ATK')
+    expect(latinLabel('es', 'ATQ cargado', true)).toBeNull()
+  })
+})
+
+describe('german labels', () => {
+  it.each([
+    ['Krit. Rate', 'Crit. Rate'],
+    ['Krit. SCH', 'Crit. DMG'],
+    ['Energieregeneration', 'Energy Regen'],
+    ['SCHBonus des Standardangriffs', 'Basic Attack DMG Bonus'],
+    ['SCHBonus des Schweren Angriffs', 'Heavy Attack DMG Bonus'],
+    ['SCHBonus des ResonanzSkills', 'Resonance Skill DMG Bonus'],
+    ['SCHBonus der Resonanzbefreiung', 'Resonance Liberation DMG Bonus'],
+    ['ANG', 'ATK'],
+    ['LP', 'HP'],
+    ['VTD', 'DEF'],
+  ])('reads %s as %s', (read, label) => {
+    expect(latinLabel('de', read, true)).toBe(label)
+  })
+
+  it('reads the main stats that print only on the main line', () => {
+    expect(latinLabel('de', 'SpectroSCHBonus')).toBe('Spectro DMG Bonus')
+    expect(latinLabel('de', 'ElectroSCHBonus')).toBe('Electro DMG Bonus')
+    expect(latinLabel('de', 'ChaosSCHBonus')).toBe('Havoc DMG Bonus')
+    expect(latinLabel('de', 'Heilungsbonus')).toBe('Healing Bonus')
+    expect(latinLabel('de', 'SpectroSCHBonus', true)).toBeNull()
   })
 })

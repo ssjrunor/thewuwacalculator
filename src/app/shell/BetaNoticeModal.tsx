@@ -11,8 +11,9 @@ import { ModalShell } from '@/shared/ui/AppModalShell'
 import { MODAL_EXIT_MS } from '@/shared/ui/useAppModal'
 import {
   acknowledgeBetaNotice,
+  closeBetaNotice,
   isBetaNoticeAcknowledgedToday,
-} from '@/infra/persistence/betaNotice'
+} from '@/application/persistence/betaNotice'
 
 const NOTICE_DELAY_MS = 10000
 const COUNTDOWN_TICK_MS = 100
@@ -66,6 +67,7 @@ export function BetaNoticeModal() {
     setClosing(true)
     closeTimerRef.current = window.setTimeout(() => {
       setDismissed(true)
+      closeBetaNotice()
       closeTimerRef.current = null
     }, MODAL_EXIT_MS)
   }, [canConfirm])

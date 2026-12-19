@@ -7,8 +7,8 @@ import type { CombatGraph, SlotId } from '@/domain/entities/combatGraph'
 import type { ResSeed } from '@/domain/entities/runtime'
 import type { EnemyProfile } from '@/domain/entities/appState'
 import type { ResRuntime } from '@/domain/entities/runtime'
-import { findCombatPart, makeCombatGraph } from '@/engine/runtime/combatGraph'
-import type { EnvironmentTargetModifiers, TeamMemberId } from '@/domain/entities/combatScenario.ts'
+import { findCombatPart } from '@/engine/runtime/combatGraph'
+import { prepareRotationGraph, type RotationCombatSetup } from './rotationSetup'
 import { makeCombatEnv } from '@/engine/pipeline/buildCombatContext'
 import { smltRot } from '@/engine/pipeline/simulateRotation'
 import {
@@ -24,6 +24,7 @@ import {
 import type { FeatureResult, RotationNode } from '@/domain/gameData/contracts'
 import type { SimResult } from '@/engine/pipeline/types'
 
+export type { RotationCombatSetup } from './rotationSetup'
 export {
   tracePreparedRestState,
   traceScenarioRestState,
@@ -53,15 +54,8 @@ export interface PreparedResSimulation {
   runtimesById: Record<string, ResRuntime>
 }
 
-/** saved team context used by rotation search without importing its enemy or searched build. */
-export interface RotationCombatSetup {
-  memberIdByResonatorId: Readonly<Record<string, TeamMemberId>>
-  environmentTargetModifiers: EnvironmentTargetModifiers
-  initialOnFieldResonatorId?: string
-}
-
-// construct the shared graph/context boundary used by live simulation,
-// inspection, optimizer compilation, and suggestion evaluation.
+// build the shared graph/context boundary for live simulation, inspection, optimizer compilation and suggestion
+// evaluation
 export function prepareResSimulation(
     runtime: ResRuntime,
     seed: ResSeed,
@@ -70,20 +64,7 @@ export function prepareResSimulation(
     selTrgtByOwn: Record<string, string | null> = {},
     combatSetup?: RotationCombatSetup,
 ): PreparedResSimulation {
-  const graph = makeCombatGraph({
-    actRt: runtime,
-    activeSeed: seed,
-    partRts: runtimesById,
-    targetsByRes: {
-      [runtime.id]: selTrgtByOwn,
-    },
-    memberIdByResonatorId: combatSetup?.memberIdByResonatorId,
-    environmentTargetModifiers: combatSetup?.environmentTargetModifiers,
-  })
-  if (combatSetup?.initialOnFieldResonatorId) {
-    const slot = findCombatPart(graph, combatSetup.initialOnFieldResonatorId)
-    if (slot) graph.activeSlotId = slot
-  }
+  const graph = prepareRotationGraph({ actRt: runtime, activeSeed: seed, partRts: runtimesById }, selTrgtByOwn, combatSetup)
   const context = makeCombatEnv({
     graph,
     targetSlotId: findCombatPart(graph, runtime.id) ?? 'active',
@@ -133,9 +114,7 @@ export function materializeResRotation(options: {
   return { ...prepared, ...execution }
 }
 
-// run a simulation starting from one active resonator runtime
-// this path is used when the caller has a runtime + seed and requires the helper
-// to create the transient graph around that active character
+// run a simulation from one active resonator runtime and seed, building a transient graph around it
 export function runResSmlt(
     runtime: ResRuntime,
     seed: ResSeed,
@@ -155,8 +134,7 @@ export function runResSmlt(
   return smltRot(context, seed, runtimesById, options)
 }
 
-// run a simulation when the caller already has a fully built combat graph
-// this avoids rebuilding the graph and lets the caller choose which slot is the target
+// run a simulation on a built combat graph, with the target slot chosen by the caller
 export function runCmbtGrphS(
     graph: CombatGraph,
     targetSlotId: SlotId,
@@ -170,8 +148,8 @@ export function runCmbtGrphS(
 ): SimResult {
   const tgtPart = graph.participants[targetSlotId]
 
-  // build a resonator-id lookup from the graph participants because downstream
-  // simulation helpers expect a runtime map keyed by resonator id
+  // build a resonator-id lookup from the graph participants, for simulation helpers that take a runtime map keyed by
+  // resonator id
   const rtLkp = Object.fromEntries(
       Object.values(graph.participants).map((participant) => [participant.resonatorId, participant.runtime]),
   )
@@ -199,11 +177,11 @@ export function inspectResRotation(
     selTrgtByOwn: Record<string, string | null> = {},
     options: DetailedRunOpts = {},
 ): InspectEntry[] {
-  // build the same transient graph/context surface as normal live simulation
-  // so the inspector sees the exact same team, routing, and enemy state
+  // build the same transient graph and context as live simulation, so the inspector reads the same team, routing and
+  // enemy state
   const { context } = prepareResSimulation(runtime, seed, enemy, runtimesById, selTrgtByOwn)
 
-  // the inspector only needs node-level execution trace rows, not full totals
+  // the inspector reads only node-level trace rows, without full totals
   return runDetailedRotation(context, seed, undefined, options).inspection
 }
 

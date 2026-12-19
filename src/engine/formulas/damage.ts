@@ -88,11 +88,9 @@ export interface CalcSkillDamageOptions {
   includeSubHits?: boolean
 }
 
-/**
- * allocation-free damage output used by compiled rotation execution.
- * the caller provides the storage, so a feature evaluation can contribute its
- * three scalar results without constructing a DamageResult or sub-hit rows.
- */
+// allocation-free damage output used by compiled rotation execution.
+// the caller provides the storage, so a feature evaluation can contribute its
+// three scalar results without constructing a DamageResult or sub-hit rows
 export interface SkillDamageScoreTarget {
   values: Float64Array
   offset?: number
@@ -103,10 +101,8 @@ interface HitSummary {
   hitCount: number
 }
 
-/**
- * the names this file's callers already use, over the shared factor set. the
- * math is implemented in damageFactors so the results pane explains the same numbers.
- */
+// the names this file's callers already use, over the shared factor set. the
+// math is implemented in damageFactors so the results pane explains the same numbers
 function calcDamageCtx(
     finalStats: FinalStats,
     skill: SkillDef,
@@ -133,12 +129,12 @@ function calcDamageCtx(
   }
 }
 
-// include sub-hit rows unless the caller explicitly disables them.
+// include sub-hit rows unless the caller explicitly disables them
 function shldInclSubHits(options?: CalcSkillDamageOptions): boolean {
   return options?.includeSubHits !== false
 }
 
-// weight each hit multiplier by its count when calculating the aggregate hit scale.
+// weight each hit multiplier by its count when calculating the aggregate hit scale
 function summarizeHits(hits: SkillDef['hits']): HitSummary {
   let hitScale = 0
   let hitCount = 0
@@ -221,7 +217,7 @@ export interface NumericDamageLane {
   immunityElements: number
   immunitySkillTypes: number
   immunityNegative: number
-  /** only search replay records reads; normal simulation pays no Set cost. */
+  // only search replay records reads; normal simulation pays no Set cost
   reads?: Set<number>
 }
 
@@ -309,8 +305,8 @@ interface MemoizedNumericDamage {
   result: Float64Array
 }
 
-/** cache event results within one search using only values read by that
- * invocation; rotation writes still execute in order. */
+// cache event results within one search using only values read by that
+// invocation; rotation writes still execute in order
 export class NumericDamageMemo {
   private readonly events = new Map<string, MemoizedNumericDamage[]>()
   private readonly enemies = new WeakMap<EnemyProfile, string>()
@@ -363,7 +359,7 @@ export class NumericDamageMemo {
     lane.reads = new Set()
     runNumericDamageKernel(target, lane, skill, enemy, level, combat, multiplier)
     const cells = Uint16Array.from(lane.reads)
-    // bound variants per event; the finite authored event list bounds keys.
+    // bound variants per event; the finite authored event list bounds keys
     if (entries.length >= 4) entries.shift()
     entries.push({
       skill, enemy: enemyKey, level, multiplier,
@@ -456,8 +452,8 @@ function numericSkillMultiplier(skill: SkillDef): number {
     : skill.multiplier
 }
 
-/** read the rotation register from the damage kernel's numeric final plane
- * without recalculating stats or building context objects. */
+// read the rotation register from the damage kernel's numeric final plane
+// without recalculating stats or building context objects
 export function resolveNumericEffectiveStats(
     state: NumericTeamState,
     laneIndex: number,
@@ -555,16 +551,12 @@ function writeScore(target: SkillDamageScoreTarget, normal: number, crit: number
   target.values[offset + 2] = avg
 }
 
-/**
- * canonical damage kernel. every app-facing damage route reaches this function.
- * it reads a flat final-stat lane and can either write only three score scalars
- * or additionally capture the exact per-hit rows from the same arithmetic.
- */
-/*
-  the lowered path for ordinary direct damage reads cell indices resolved when
-  the skill was compiled. it iterates through index arrays without strings, maps, or hit
-  objects.
-*/
+// canonical damage kernel. every app-facing damage route reaches this function.
+// it reads a flat final-stat lane and can either write only three score scalars
+// or additionally capture the exact per-hit rows from the same arithmetic.
+// the lowered path for ordinary direct damage reads cell indices resolved when
+// the skill was compiled. it iterates through index arrays without strings, maps, or hit
+// objects
 function runLoweredSkillDamage(
     target: SkillDamageScoreTarget,
     lane: NumericDamageLane,
@@ -646,7 +638,7 @@ function runLoweredSkillDamage(
   writeScore(target, normalTotal, critTotal, avgTotal)
 }
 
-// evaluate direct, healing, shield, level-scaled, and negative-effect formulas against the same numeric stat lane.
+// evaluate direct, healing, shield, level-scaled, and negative-effect formulas against the same numeric stat lane
 function runNumericDamageKernel(
     target: SkillDamageScoreTarget,
     lane: NumericDamageLane,
@@ -657,10 +649,8 @@ function runNumericDamageKernel(
     multiplierScale: number,
     subHits?: DamageResult['subHits'],
 ): void {
-  /*
-    the lowered path omits sub-hit rows. they are display data and do not
-    contribute another sum.
-  */
+  // the lowered path omits sub-hit rows. they are display data and do not
+  // contribute another sum
   if (!subHits) {
     const record = compileSkillRecord(skill)
     if (record.lowered) {
@@ -711,7 +701,7 @@ function runNumericDamageKernel(
 
   if (skill.archetype === 'skillDamage') {
     if ((skill.fixedDmg ?? 0) > 0) {
-      const value = Math.max(1, skill.fixedDmg ?? 0)
+      const value = Math.max(1, skill.fixedDmg ?? 0) * multiplierScale
       const hits = resolveHits(skill, 1)
       let totalScale = 0
       for (const hit of hits) totalScale += hit.multiplier * multiplierScale * hit.count
@@ -876,7 +866,7 @@ function runNumericDamageKernel(
   writeScore(target, normalTotal, critTotal, avgTotal)
 }
 
-/** object compatibility boundary. object stats are packed once, then use the same kernel. */
+// object compatibility boundary. object stats are packed once, then use the same kernel
 export function calcSkillDamageScoreInto(
     target: SkillDamageScoreTarget,
     finalStats: FinalStats,
@@ -897,7 +887,7 @@ export function calcSkillDamageScoreInto(
   )
 }
 
-/** allocation-free score execution against a prepared three-lane team state. */
+// allocation-free score execution against a prepared three-lane team state
 export function calcPackedSkillDamageScoreInto(
     target: SkillDamageScoreTarget,
     state: NumericTeamState,
@@ -919,7 +909,7 @@ export function calcPackedSkillDamageScoreInto(
   )
 }
 
-/** score a supplied final plane using the team's immunity lane. */
+// score a supplied final plane using the team's immunity lane
 export function calcNumericPlaneSkillDamageScoreInto(
     target: SkillDamageScoreTarget,
     state: NumericTeamState,
@@ -942,7 +932,7 @@ export function calcNumericPlaneSkillDamageScoreInto(
   )
 }
 
-/** detailed output is optional capture from the same flat numeric kernel. */
+// detailed output is optional capture from the same flat numeric kernel
 export function calcNumericSkillDamage(
     state: NumericTeamState,
     lane: number,
@@ -967,7 +957,7 @@ export function calcNumericSkillDamage(
   return { normal: values[0]!, crit: values[1]!, avg: values[2]!, subHits }
 }
 
-/** capture damage details from a supplied final plane. */
+// capture damage details from a supplied final plane
 export function calcNumericPlaneSkillDamage(
     state: NumericTeamState,
     lane: number,
@@ -993,10 +983,7 @@ export function calcNumericPlaneSkillDamage(
   return { normal: values[0]!, crit: values[1]!, avg: values[2]!, subHits }
 }
 
-/**
- * legacy-shaped api retained for external callers. it is now only a packing
- * boundary; it no longer contains a separate formula implementation.
- */
+// object-shaped api for external callers: a packing boundary over the shared kernel
 export function calcSkillDamage(
     finalStats: FinalStats,
     skill: SkillDef,

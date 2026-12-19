@@ -89,8 +89,7 @@ function classifyPath(path: string, from?: EvalScpRoot): ActivationDependency {
     return 'activeTargeted'
   }
 
-  // unknown context values are deliberately treated as combat state. this is
-  // conservative: new runtime/enemy inputs cannot silently enter build stats.
+  // unknown context values count as combat state, so new runtime and enemy inputs never enter build stats
   return 'combatConditional'
 }
 
@@ -108,7 +107,7 @@ function formDependency(formula: FormExpr): ActivationDependency | null {
   if (formula.type === 'read' || formula.type === 'table') {
     return classifyPath(formula.path, formula.from)
   }
-  if (formula.type === 'clamp') return formDependency(formula.value)
+  if (formula.type === 'clamp' || formula.type === 'floor') return formDependency(formula.value)
 
   let dependency: ActivationDependency | null = null
   for (const value of formula.values) {
@@ -132,11 +131,9 @@ function conditionDependency(condition: CondExpr): ActivationDependency | null {
   return classifyPath(condition.path, condition.from)
 }
 
-/**
- * classify how an effect's application is decided. `passive` and
- * `buildConditional` are stable for one concrete build; the evaluator still
- * decides whether a build condition (level, sequence, set count, etc.) passes.
- */
+// classify how an effect's application is decided. `passive` and
+// `buildConditional` are stable for one concrete build; the evaluator still
+// decides whether a build condition (level, sequence, set count, etc.) passes
 type EffectOwnerGates = Pick<SrcOwnDef, 'unlockWhen' | 'visibleWhen'>
 
 export function classifyEffectActivation(

@@ -251,7 +251,7 @@ export function tgtComboTerms(ctx: TgtCtx, totals: Float64Array, setBonus: SetBo
 export const LIMIT_FAILED = -Infinity
 
 // average damage with one main echo, or LIMIT_FAILED. limits check the
-// displayed stats, conditional bonuses included; `stats` receives them.
+// displayed stats, conditional bonuses included; `stats` receives them
 export function tgtMainDamage(
     ctx: TgtCtx,
     terms: TgtComboTerms,
@@ -285,7 +285,7 @@ export function tgtMainDamage(
   const hp = terms.hp
   const dmgBonus = ctx.dmgBonus + (bonus / 100)
     + (calcConvert(ctx.charId, finalER) * ((skillMask >>> 6) & 1))
-    + calcJingranFusion(ctx.charId, hp, ctx.jingranFortune)
+    + (ctx.elementIdx === 2 ? calcJingranFusion(ctx.charId, hp, ctx.jingranFortune) : 0)
 
   let atk = terms.atkBase + (ctx.baseAtk * ((mainEchoBuffs[mainBase + MAIN_BUFF.atkPercent] + s33AtkBonus) / 100))
     + mainEchoBuffs[mainBase + MAIN_BUFF.atkFlat]

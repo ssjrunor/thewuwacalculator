@@ -12,7 +12,7 @@ import { getDefaultRotation } from '@/data/catalog/gameDataService.ts'
 import { getResSeedBy } from '@/data/catalog/resonatorSeedService.ts'
 import { orderStoredRotationProgram } from '@/engine/rotation/programOrder.ts'
 import { projectScenarioRuntimes } from '@/engine/runtime/scenarioRuntime.ts'
-import type { RotationCombatSetup } from '@/engine/pipeline/index.ts'
+import { rotationCombatSetup, type RotationCombatSetup } from '@/engine/pipeline/rotationSetup'
 
 export interface RotationDamageSourceOption {
   id: string
@@ -25,20 +25,14 @@ export interface ResolvedRotationDamageSource {
   savedTeamContext?: Pick<CombatScenario, 'team' | 'contextMemberId' | 'environment' | 'initialOnFieldMemberId'>
 }
 
-/** main-scenario encounter state used to seed live and default rotations. */
-export function rotationCombatSetup(scenario: CombatScenario): RotationCombatSetup {
-  return {
-    memberIdByResonatorId: Object.fromEntries(
-      scenario.team.members.map((member) => [member.resonatorId, member.id]),
-    ),
-    environmentTargetModifiers: scenario.environment.targetModifiers,
-    initialOnFieldResonatorId: scenario.team.members.find(
-      (member) => member.id === scenario.initialOnFieldMemberId,
-    )?.resonatorId,
-  }
+// a scenario's team state with the searched resonator as the context member
+function teamContext(scenario: CombatScenario, resonatorId: string, fallback = scenario.contextMemberId):
+  NonNullable<ResolvedRotationDamageSource['savedTeamContext']> {
+  return { team: scenario.team, environment: scenario.environment, initialOnFieldMemberId: scenario.initialOnFieldMemberId,
+    contextMemberId: scenario.team.members.find(member => member.resonatorId === resonatorId)?.id ?? fallback }
 }
 
-/** bind a saved program's team state to the current searched member and enemy. */
+// bind a saved program's team state to the current searched member and enemy
 export function rotationDamageContext(
   source: ResolvedRotationDamageSource | null,
   current: CombatScenario,
@@ -53,6 +47,7 @@ export function rotationDamageContext(
   if (!saved) return null
   const subject = current.team.members.find((member) => member.resonatorId === runtime.id)
     ?? contextScenarioMember(current)
+  // give the saved team's context member the searched build
   const members = saved.team.members.map((member) => member.id === saved.contextMemberId
     ? { ...member, progression: subject.progression, loadout: subject.loadout, local: subject.local }
     : member)
@@ -84,6 +79,8 @@ export function rotationDamageContext(
   }
 }
 
+// the rotations that can score a resonator: its default, the live program, other live programs and saved ones that
+// include it
 export function listRotationDamageSources(
   scenario: CombatScenario,
   saved: readonly SavedRotation[],
@@ -134,6 +131,7 @@ export function listRotationDamageSources(
   return options
 }
 
+// the requested source, or the first available one
 export function resolveRotationDamageSource(
   requestedId: string | null | undefined,
   scenario: CombatScenario,
@@ -147,50 +145,12 @@ export function resolveRotationDamageSource(
     ? requestedId
     : fallbackId
   if (!id) return null
-  if (id.startsWith('saved:')) {
-    const entry = saved.find((candidate) => `saved:${candidate.id}` === id)
-    return entry ? {
-      id,
-      items: orderStoredRotationProgram(entry.scenario.program.program),
-      savedTeamContext: {
-        team: entry.scenario.team,
-        contextMemberId: entry.scenario.team.members.find(
-          (member) => member.resonatorId === searchedResonatorId,
-        )?.id ?? entry.scenario.contextMemberId,
-        environment: entry.scenario.environment,
-        initialOnFieldMemberId: entry.scenario.initialOnFieldMemberId,
-      },
-    } : null
-  }
-  if (id.startsWith('scenario:')) {
-    const live = otherLiveScenarios.find((candidate) => `scenario:${candidate.id}` === id)
-    if (!live) return null
-    return {
-      id,
-      items: orderStoredRotationProgram(live.program.program),
-      savedTeamContext: {
-        team: live.team,
-        contextMemberId: live.team.members.find(
-          (member) => member.resonatorId === searchedResonatorId,
-        )?.id ?? live.contextMemberId,
-        environment: live.environment,
-        initialOnFieldMemberId: live.initialOnFieldMemberId,
-      },
-    }
-  }
-  if (id === 'live') {
-    return {
-      id,
-      items: orderStoredRotationProgram(scenario.program.program),
-      savedTeamContext: {
-        team: scenario.team,
-        contextMemberId: scenario.team.members.find(
-          (member) => member.resonatorId === searchedResonatorId,
-        )?.id ?? scenario.contextMemberId,
-        environment: scenario.environment,
-        initialOnFieldMemberId: scenario.initialOnFieldMemberId,
-      },
-    }
+  if (!id.startsWith('default:')) {
+    const source = id === 'live' ? scenario : id.startsWith('saved:')
+      ? saved.find(candidate => `saved:${candidate.id}` === id)?.scenario
+      : otherLiveScenarios.find(candidate => `scenario:${candidate.id}` === id)
+    return source ? { id, items: orderStoredRotationProgram(source.program.program),
+      savedTeamContext: teamContext(source, searchedResonatorId) } : null
   }
   const ownerId = id.slice('default:'.length)
   const defaultRotation = getDefaultRotation(ownerId)
@@ -199,13 +159,6 @@ export function resolveRotationDamageSource(
   return {
     id,
     items: defaultRotation.items,
-    ...(owner ? { savedTeamContext: {
-      team: scenario.team,
-      contextMemberId: scenario.team.members.find(
-        (member) => member.resonatorId === searchedResonatorId,
-      )?.id ?? owner.id,
-      environment: scenario.environment,
-      initialOnFieldMemberId: scenario.initialOnFieldMemberId,
-    } } : {}),
+    ...(owner ? { savedTeamContext: teamContext(scenario, searchedResonatorId, owner.id) } : {}),
   }
 }

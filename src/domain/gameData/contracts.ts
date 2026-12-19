@@ -82,7 +82,7 @@ export interface SrcSttCondPt {
 
 export interface SourceState {
   id: string
-  /** label shown beside the state/enabler control. */
+  // label shown beside the state/enabler control
   label: string
   source: DataSrcRef
   ownerKey: string
@@ -155,6 +155,10 @@ export type FormExpr =
   value: FormExpr
   min?: number
   max?: number
+}
+    | {
+  type: 'floor'
+  value: FormExpr
 }
 
 export type CondExpr =
@@ -337,7 +341,7 @@ export type EffectOp =
 
 export interface EffectDef {
   id: string
-  /** human-facing name of the effect, distinct from any state control label. */
+  // human-facing name of the effect, distinct from any state control label
   label: string
   description?: string
   source: DataSrcRef
@@ -405,9 +409,9 @@ interface RotNodeBase {
   id: string
   resonatorId?: string
   enabled?: boolean
-  /** display-only section used by the rotation editor; execution stays flat */
+  // display-only section used by the rotation editor; execution stays flat
   editorSection?: RotationEditorSection
-  /** at most one display-only annotation for this node. */
+  // at most one display-only annotation for this node
   note?: RotationNoteNode
 }
 
@@ -418,20 +422,18 @@ export interface FeatDef {
   skillId: string
   variant?: 'subHit'
   hitIndex?: number
-  /** concrete DamageList packet selected by this sub-hit feature. */
+  // concrete DamageList packet selected by this sub-hit feature
   damageEntryId?: string
-  /** base packet ids aggregated by the parent feature. */
+  // base packet ids aggregated by the parent feature
   damageEntryIds?: string[]
 }
 
 export type RotVl = number | FormExpr
 
-/**
- * nodes a feature can carry with it. conditions run first and their writes
- * apply to the parent feature and to sibling attached features (local scope).
- * attached features are full feature hits; parent multiplier scales them.
- * nested attach on attached features is not allowed.
- */
+// nodes a feature can carry with it. conditions run first and their writes
+// apply to the parent feature and to sibling attached features (local scope).
+// attached features are full feature hits; parent multiplier scales them.
+// nested attach on attached features is not allowed
 export interface FeatureAttachments {
   conditions: Array<Extract<RotationNode, { type: 'condition' }>>
   features: Array<Extract<RotationNode, { type: 'feature' }>>
@@ -444,24 +446,17 @@ export type RotationNode =
   featureId: string
   multiplier?: number
   automaticTuneResponse?: boolean
-  /**
-   * off-tune starts counting again on this feature.
-   *
-   * a tune break empties the gauge and the target then refuses off-tune for a
-   * few seconds. the program has no clock, so the authored mark stands in for
-   * the duration: everything between the break and the marked feature is held.
-   * unmarked breaks hold the three features after them, so the fourth counts.
-   */
+  // off-tune starts counting again on this feature. a tune break empties the gauge and the target then refuses
+  // off-tune for a few seconds; the program has no clock, so the authored mark ends that window: everything between
+  // the break and the marked feature is held. unmarked breaks hold the three features after them, so the fourth
+  // counts
   offTuneResume?: boolean
   negativeEffectStacks?: number
   negativeEffectInstances?: number
   negativeEffectStableWidth?: number
-  /**
-   * @deprecated prefer `attached.conditions`. still accepted on load and
-   * normalized into condition nodes before execution.
-   */
+  // node-level changes, normalized into condition nodes before execution
   changes?: RtChng[]
-  /** child conditions and features authored against this skill hit. */
+  // child conditions and features authored against this skill hit
   attached?: FeatureAttachments
 })
     | (RotNodeBase & {
@@ -474,9 +469,9 @@ export type RotationNode =
   label?: string
   color?: string
   times: RotVl
-  /** optional uptime share for the same body; omitted means fully active. */
+  // optional uptime share for the same body; omitted means fully active
   ratio?: RotVl
-  /** optional full-strength setup which opens the block before its scaled body. */
+  // optional full-strength setup which opens the block before its scaled body
   setup?: RotationNode[]
   items: RotationNode[]
 })
@@ -495,11 +490,9 @@ export type RotationNode =
   label?: string
   color?: string
   runs?: number
-  /**
-   * lazy divergent run bodies (1-based keys as strings). each stored body is
-   * a transition inherited by later runs until another fork replaces it; the
-   * in-document template between markers is the initial body.
-   */
+  // lazy divergent run bodies (1-based keys as strings). each stored body is
+  // a transition inherited by later runs until another fork replaces it; the
+  // in-document template between markers is the initial body
   passForks?: Record<string, RotationNode[]>
 })
     | ({
@@ -511,7 +504,7 @@ export type RotationNode =
   editorSection?: RotationEditorSection
 })
 
-/** per-run bodies on a loop start; keys are 1-based run numbers as strings. */
+// per-run bodies on a loop start; keys are 1-based run numbers as strings
 export type LoopPassForks = NonNullable<
   Extract<RotationNode, { type: 'loop'; kind: 'start' }>['passForks']
 >
@@ -526,7 +519,7 @@ export interface RotDef {
 
 export interface SrcPkg {
   source: DataSrcRef
-  /** intrinsic enemy increase to the team's tune strain stack limit. */
+  // intrinsic enemy increase to the team's tune strain stack limit
   tuneStrainMaxBonus?: number
   owners?: SrcOwnDef[]
   states?: SourceState[]
@@ -563,7 +556,7 @@ export interface GameDataReg {
   rotationsBySourceKey: Record<string, RotDef[]>
   skillsBySourceKey: Record<string, SkillDef[]>
   damageEntriesBySourceKey: Record<string, SkillDamageEntry[]>
-  /** damage list ids are unique within each resonator. */
+  // damage list ids are unique within each resonator
   damageEntriesByKey: Record<string, SkillDamageEntry>
   resonatorSkillsById: Record<string, SkillDef[]>
   resonatorDamageEntriesById: Record<string, SkillDamageEntry[]>
@@ -622,36 +615,32 @@ export interface FeatureResult {
   crit: number
   avg: number
   subHits: SkillSubHit[]
-  /**
-   * register values captured at the exact feature evaluation. basic and
-   * global values are the owner's resolved snapshot; skill-scoped factors are
-   * already aggregated for this skill.
-   */
+  // register values captured at the exact feature evaluation. basic and
+  // global values are the owner's resolved snapshot; skill-scoped factors are
+  // already aggregated for this skill
   effectiveStats?: {
     atk: number | null
     hp: number | null
     def: number | null
-    /** the resolved skill scaling after feature and formula multipliers */
+    // the resolved skill scaling after feature and formula multipliers
     multiplier: number | null
     critRate: number | null
     critDmg: number | null
     bonus: number | null
     amplify: number | null
-    /*
-      the rest of what the row was worked out against. the enemy-facing four
-      are layered the way crit and bonus are: the sheet's figure is only the
-      first of six, with the rest arriving from the attribute, skill type and
-      skill buffs in force. resolve them per skill from the active buffs.
-    */
+    // the rest of what the row was worked out against. the enemy-facing four
+    // are layered the way crit and bonus are: the sheet's figure is only the
+    // first of six, with the rest arriving from the attribute, skill type and
+    // skill buffs in force. resolve them per skill from the active buffs
     energyRegen: number | null
     defIgnore: number | null
     defShred: number | null
     dmgVuln: number | null
-    /** the enemy's resistance to this element after every shred */
+    // the enemy's resistance to this element after every shred
     resistance: number | null
-    /** accumulated enemy off-tune after this entry, formatted as current/max. */
+    // accumulated enemy off-tune after this entry, formatted as current/max
     offTune: string | null
-    /** the working behind that figure: every hit, every addition, and the rate. */
+    // the working behind that figure: every hit, every addition, and the rate
     offTuneTrace?: OffTuneTrace | null
     tuneBreakBoost: number | null
     finalDmg: number | null

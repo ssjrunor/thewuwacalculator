@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: prepares editor and saved-scenario execution inputs, projects
-               member data, and caches exact saved-rotation comparison results.
+  description: prepares execution inputs for editor and saved scenarios, projects member data, and caches exact
+               comparison results of saved rotations.
 */
 
 
@@ -84,7 +84,7 @@ function runRuntimeRotation({
   detail?: 'full' | 'summary'
   includeSnapshots?: boolean
   includeFlatRows?: boolean
-  /** adapter work completed before entering the canonical runner */
+  // adapter work completed before entering the canonical runner
   priorPrepareMs?: number
 }): RunResult | null {
   const startedAt = performance.now()
@@ -134,7 +134,7 @@ export function runStoredRotation({
   enemy: EnemyProfile
   members: Parameters<typeof buildRun>[0]['members']
   prepWork?: PrepWork | null
-  /** standing last-run document; defaults to the runtime's persisted program. */
+  // standing last-run document; defaults to the runtime's persisted program
   items?: RotationNode[]
 }): RunResult | null {
   return runRuntimeRotation({
@@ -149,7 +149,7 @@ export function runStoredRotation({
   })
 }
 
-/** rebuild a saved rotation from its persisted scenario snapshot. */
+// rebuild a saved rotation from its persisted scenario snapshot
 export function runSavedRotation({
   entry,
   detail = 'full',
@@ -187,9 +187,7 @@ function rebuildSavedRotation(entry: SavedRotation | null | undefined) {
   }
 }
 
-/**
- * rebuilds member data directly from a saved scenario without executing it.
- */
+// rebuilds member data directly from a saved scenario without executing it
 export function savedRotationMembers(
   entry: SavedRotation | null | undefined,
 ): EditorMember[] {
@@ -198,7 +196,7 @@ export function savedRotationMembers(
     return []
   }
 
-  // member builds can be projected without executing damage-share calculations.
+  // member builds can be projected without executing damage-share calculations
   return rebuilt.members.map((member) => memberToReg(member, 0))
 }
 
@@ -232,7 +230,7 @@ function comparisonSummary(
   }
 }
 
-/** exact saved-rotation comparison without editor rows, histories, or snapshots. */
+// exact saved-rotation comparison without editor rows, histories, or snapshots
 export function runSavedRotationComparison({
   entry,
 }: {
@@ -281,11 +279,8 @@ function objectIdentity<T extends object>(
 export function savedRotationSimulationKey(entry: SavedRotation): string {
   const cached = savedSimulationKeyCache.get(entry)
   if (cached) return cached
-  /*
-    store updates replace the immutable saved artifact. identity therefore
-    invalidates on every metadata or scenario edit without recursively hashing
-    the complete scenario for every saved entry.
-  */
+  // store updates replace the immutable saved artifact, so its identity invalidates the cache on every metadata or
+  // scenario edit without hashing the scenario
   const entryIdentity = objectIdentity(
     entry,
     savedEntryIdentity,
@@ -340,9 +335,8 @@ export function runSavedRotationJob(job: SavedRotationJob) {
 function executeSavedRotationJob(
   job: SavedRotationJob,
 ): Promise<RunResult | SavedRotationComparisonResult | null> {
-  // detail projections contain a lazy flat trace and a feature-label reader.
-  // structured cloning loses the former and rejects the latter. only the
-  // compact comparison result crosses the worker boundary.
+  // only the compact comparison result crosses the worker boundary, because a detail projection contains a lazy flat
+  // trace and a feature-label reader, which structured cloning does not support
   if (job.mode === 'detail') {
     return Promise.resolve(runSavedRotationJob(job))
   }
@@ -430,8 +424,8 @@ async function runWithSavedRotationData<T>(
   entries: readonly SavedRotation[],
   run: () => Promise<T>,
 ): Promise<T> {
-  // a saved scenario can name resonators outside the currently open team.
-  // keep kits resident through the run and cache only complete scores.
+  // a saved scenario can include resonators outside the open team, so retain their kits through the run, and cache only
+  // complete scores
   const ids = collectResonatorIds(entries)
   if (ids.length === 0) return run()
 
@@ -459,7 +453,7 @@ export function runSavedRotationBatch(
   return runPreparedSavedRotationBatch(prepareSavedRotationBatch(entries), options)
 }
 
-/** live projections already have an editor run; only inventory entries need detail jobs. */
+// live projections have an editor run, so only inventory entries need detail jobs
 export function pendingSavedRotationDetails(
   entries: readonly SavedRotation[],
   requestedIds: readonly string[],
@@ -469,7 +463,7 @@ export function pendingSavedRotationDetails(
   return entries.filter((entry) => wanted.has(entry.id) && !completed.has(entry.id))
 }
 
-/** build detailed editor projections for the saved rotations being inspected. */
+// build detailed editor projections for the saved rotations being inspected
 export function runSavedRotationDetailBatch(
   entries: readonly SavedRotation[],
   options: { signal?: AbortSignal } = {},
@@ -543,7 +537,7 @@ function collectNodeIds(items: readonly RotationNode[], into = new Set<string>()
   return into
 }
 
-/** run the exact standing program, retaining only inserted execution rows. */
+// run the exact standing program, retaining only inserted execution rows
 export function projectAppendedRotation({
   runtime,
   runtimesById,
@@ -619,10 +613,10 @@ export function runEditedRotation({
   sections: EditorSection[]
   append?: RotationNode[]
   prepWork?: PrepWork | null
-}): RunResult | null {
+}): { result: RunResult; items: RotationNode[] } | null {
   const startedAt = performance.now()
   const itemSections = appendToMain(editedRotationSections(runtime, sections), append)
-  return runRuntimeRotation({
+  const result = runRuntimeRotation({
     runtime,
     runtimesById,
     targetSelections,
@@ -632,4 +626,5 @@ export function runEditedRotation({
     prepWork,
     priorPrepareMs: performance.now() - startedAt,
   })
+  return result ? { result, items: itemSections.flatMap(section => section.items) } : null
 }

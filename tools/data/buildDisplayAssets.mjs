@@ -4,7 +4,7 @@
                canonical art used by saved builds and high-resolution exports.
 */
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
@@ -84,7 +84,10 @@ export async function buildDisplayAssets({ publicDir = defaultPublicDir, manifes
       manifest[key] = { fingerprint, variants }
     }
   }
-  if (publicDir === defaultPublicDir) await buildLoaderAssets(outputDir)
+  const kept = new Set(Object.values(manifest).flatMap(({ variants }) => variants.map(({ src }) => src.slice(src.lastIndexOf('/') + 1))))
+  if (publicDir === defaultPublicDir) for (const name of await buildLoaderAssets(outputDir)) kept.add(name)
+  // images of removed or changed art would otherwise ship with the next build
+  for (const name of await readdir(outputDir)) if (name.endsWith('.webp') && !kept.has(name)) await rm(join(outputDir, name))
   const compact = Object.fromEntries(Object.entries(manifest).map(([source, entry]) => [source, [entry.fingerprint, entry.variants.map(({ width, height }) => [width, height])]]))
   const json = JSON.stringify(compact) + '\n'
   if (json !== await readFile(manifestPath, 'utf8').catch(() => '')) await writeAtomic(manifestPath, json)
@@ -92,7 +95,7 @@ export async function buildDisplayAssets({ publicDir = defaultPublicDir, manifes
 }
 
 export async function buildLoaderAssets(outputDir) {
-  const rules = []
+  const rules = [], names = []
   for (const [filename, variable] of [['phoebe.webp', '--loader-mascot'], ['phoebe-still.webp', '--loader-mascot-still']]) {
     const source = await readFile(join(defaultPublicDir, 'assets/app/loader', filename))
     const metadata = await sharp(source, { animated: true }).metadata()
@@ -107,10 +110,12 @@ export async function buildLoaderAssets(outputDir) {
       await writeAtomic(target, preserved && encoded.length < source.length ? encoded : source)
     }
     rules.push(`  ${variable}: url('/assets/display/${name}');`)
+    names.push(name)
   }
   const css = ':root {\n' + rules.join('\n') + '\n}\n'
   const path = join(root, 'src/styles/ui/loader-assets.generated.css')
   if (css !== await readFile(path, 'utf8').catch(() => '')) await writeAtomic(path, css)
+  return names
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await buildDisplayAssets()

@@ -12,28 +12,50 @@ ingest
 node_modules
 /scripts/
 .env
+.env*
 prod-app.json
 
 /settings
 
-/public/card-presets
-/public/assets/game/resonators/spine/portrait/
+/dev-assets/
 
 /riley
 /ref
+/art/
 
 /dev-app-state-test.json
 /*.wwcalc
+/wwcalc-backup-*.json
+/worker-configuration.d.ts
 
 /public/assets/display/
+
+/public/data/*/source-manifest.json
+/public/data/*/resonators/picker-catalog.json
+/public/data/*/resonators/feature-ids.json
+/public/data/*/resonators/runtime-bundles/
+/public/data/*/resonators/worker-bundles/
+/public/data/*/weapons/core-catalog.json
+/public/data/*/weapons/runtime-bundles/
+/public/data/*/enemies/summary.json
+
+/src/data/content/currentChangelogNotice.generated.json
+/src/shared/lib/seoExtras.generated.json
 
 /public/assets/app/ocr/*.js
 /legacy/
 /rotation-exports
+/services/leaderboard/rotation-exports
 
 /src/engine/rotationGen/*.md
+/services/leaderboard/*.md
+/src/modules/leaderboard/*.md
 
 /notices.txt
 *.tsbuildinfo
 
-/services
+services/leaderboard/wrangler.scorer.dev.jsonc
+
+/reports
+/research_notes
+/src/engine/rotationGen/__tests__/partialScoring.test.ts

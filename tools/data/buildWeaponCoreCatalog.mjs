@@ -1,12 +1,9 @@
-import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+/*
+  Author: Runor Ewhro
+  description: compacts the weapon catalog: each weapon's stats by level as one flat list, without its passive's text.
+*/
 
-const publicDir = fileURLToPath(new URL('../../public/', import.meta.url))
-
-export async function buildWeaponCoreCatalog(mode) {
-  const root = join(publicDir, 'data', mode, 'weapons')
-  const weapons = JSON.parse(await readFile(join(root, 'catalog.json'), 'utf8'))
+export function weaponCoreCatalog(weapons) {
   const levels = Object.keys(weapons[0]?.statsByLevel ?? {}).map(Number)
   const compact = weapons.map(({ statsByLevel, passive, ...metadata }) => ({
     ...metadata,
@@ -17,9 +14,5 @@ export async function buildWeaponCoreCatalog(mode) {
       return [row.atk, row.secondaryStatValue]
     }),
   }))
-  await writeFile(join(root, 'core-catalog.json'), JSON.stringify({ levels, weapons: compact }))
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await Promise.all(['beta', 'live'].map(buildWeaponCoreCatalog))
+  return { levels, weapons: compact }
 }

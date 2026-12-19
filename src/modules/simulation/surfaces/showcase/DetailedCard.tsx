@@ -1,8 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: projects normalized showcase report and customization data into
-               the detailed card layout, including responsive text and ribbon
-               geometry derived from rendered measurements.
+  description: the detailed card layout of the showcase, with text and ribbon geometry from rendered measurements.
 */
 
 import { DisplayImage } from '@/shared/ui/DisplayImage'
@@ -18,7 +16,7 @@ import { getWpnVisKey } from '@/modules/simulation/workspace/weaponVisual.ts'
 import { useEchoScores } from '@/application/hooks/useEchoScoringRevision.ts'
 import { cmptEchoCrit, getCvToneColor, getScrTone, SCORE_TONE_COLORS } from '@/modules/simulation/features/echoes/lib/metric.ts'
 import { formatStatKeyLabel, formatStatKeyValue } from '@/modules/simulation/model/statsView.ts'
-import { formatBuildEvaluationScore } from '@/modules/simulation/model/buildEvaluationDisplay.ts'
+import { formatBuildEvaluationScore } from '@/domain/evaluation/buildPresentation.ts'
 import { formatTrunc, formatTruncCompact, truncTo } from '@/shared/lib/number.ts'
 import { withDefIconM } from '@/shared/lib/imageFallback.ts'
 import { groupUid } from '@/modules/simulation/features/echoes/lib/playerIdentity.ts'
@@ -48,7 +46,7 @@ export function rarityVars(rarity: number | null | undefined): CssVars | undefin
   return { '--kit-rar': color, '--kit-rar-ink': getRarityInk(rarity) } as CssVars
 }
 
-// reduce marked text only until it fits its container or reaches its declared floor
+// reduce marked text until it fits its container, down to its declared minimum
 function fitSignature(node: HTMLElement): string {
   const style = getComputedStyle(node)
   return [node.textContent, node.clientWidth, style.fontFamily, style.fontSize, style.fontWeight, style.letterSpacing].join('|')
@@ -58,7 +56,7 @@ function fitLines(root: HTMLElement, cache: WeakMap<HTMLElement, string>): void 
   const nodes = [...root.querySelectorAll<HTMLElement>('[data-fit]')].filter((node) => cache.get(node) !== fitSignature(node))
   for (const node of nodes) node.style.removeProperty('font-size')
   const pending = nodes.map((node) => ({ node, floor: Number(node.dataset.fit) || 10, size: parseFloat(getComputedStyle(node).fontSize) }))
-  // read every overflow before writing this step, so there is one layout per step
+  // read every overflow before writing this step, so each step has one layout
   for (;;) {
     const shrinking = pending.filter(({ node, floor, size }) => size > floor && node.scrollWidth > node.clientWidth + 0.5)
     if (!shrinking.length) break
@@ -117,7 +115,7 @@ export const DetailedCard = memo(function DetailedCard({
   onEchoOpen?: (slotIndex: number) => void
   echoSelection?: EvaluationEchoSelection
   blank?: boolean
-  // another player's name and UID, replacing the viewer's own
+  // another player's name and UID for the card's identity
   holder?: { name: string | null; uid: string | null }
 }) {
   const rootRef = useRef<HTMLDivElement>(null)

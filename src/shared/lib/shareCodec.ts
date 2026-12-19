@@ -1,9 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: compact share-token codec for clipboard payloads and share
-               links. tokens compress json behind a recognizable prefix so
-               large clips survive chat message limits; decoding falls back to
-               plain json so older copies keep working.
+  description: compact share-token codec for clipboard payloads and share links. tokens compress json behind a
+               recognizable prefix so large clips fit chat message limits; decoding also accepts plain json.
 */
 
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string'
@@ -12,7 +10,7 @@ export const SHR_TOKEN_PREFIX = 'wwcalc:'
 export const SHR_LINK_FRAG = '#r='
 export const SHR_REMOTE_PARAM = 's'
 
-// rotation clips shipped with their own prefix before the codec was shared.
+// the rotation clip prefix, accepted alongside the shared one
 const LEGACY_PREFIXES = ['wwcalc-rot:']
 
 export function encShareText(payload: unknown): string {
@@ -25,7 +23,7 @@ export function encShareLink(payload: unknown, path = '/modulation'): string {
 }
 
 // a stored remote share token: the server mints a dashless uuid, so a bare one
-// pasted on its own (no surrounding link) is recognizable by this shape.
+// pasted on its own (no surrounding link) is recognizable by this shape
 const REMOTE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,96}$/
 
 function getUrlBase(): string {
@@ -40,10 +38,10 @@ function getRemoteShareToken(raw: string): string | null {
     const param = new URL(trimmed, getUrlBase()).searchParams.get(SHR_REMOTE_PARAM)
     if (param) return param
   } catch {
-    // not a url; fall through to the bare-token check below.
+    // not a url; fall through to the bare-token check below
   }
 
-  // a token pasted by itself resolves against the remote store directly.
+  // a token pasted by itself resolves against the remote store directly
   return REMOTE_TOKEN_PATTERN.test(trimmed) ? trimmed : null
 }
 
@@ -60,7 +58,7 @@ export async function createRemoteShare(payload: unknown, path = '/modulation'):
       body: JSON.stringify(payload),
     })
 
-    if (!response.ok) return null
+    if (!response.ok || response.headers?.get('content-type')?.includes('html')) return null
     const parsed = await response.json() as { url?: unknown; token?: unknown }
     if (typeof parsed.token !== 'string') return null
 
@@ -75,7 +73,7 @@ export async function createRemoteShare(payload: unknown, path = '/modulation'):
 
 
 // all import surfaces normalize to json text first; failed token decoding uses
-// the empty string sentinel so callers can show one "not recognized" path.
+// the empty string sentinel so callers can show one "not recognized" path
 export function decShareText(raw: string): string {
   const trimmed = raw.trim()
 
@@ -92,7 +90,7 @@ export function decShareText(raw: string): string {
 
   if (trimmed && !trimmed.startsWith('{') && !trimmed.startsWith('[')) {
     // a bare token pasted without its prefix still decodes when the result
-    // looks like json.
+    // looks like json
     const guessed = decompressFromEncodedURIComponent(trimmed)
     if (guessed && (guessed.startsWith('{') || guessed.startsWith('['))) {
       return guessed
@@ -112,7 +110,9 @@ export async function resolveShareText(raw: string): Promise<string> {
     const response = await fetch(`/api/shares/${encodeURIComponent(token)}`, {
       headers: { Accept: 'application/json' },
     })
-    return response.ok ? response.text() : ''
+    // an spa fallback answers unknown routes with index.html and a 200
+    const isHtml = response.headers?.get('content-type')?.includes('html') ?? false
+    return response.ok && !isHtml ? response.text() : ''
   } catch {
     return ''
   }

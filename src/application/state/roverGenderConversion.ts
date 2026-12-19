@@ -16,7 +16,7 @@ import type { ScenarioWorkspace } from '@/domain/entities/scenarioLibrary'
 import { summarizeScenario } from '@/domain/entities/scenarioLibrary'
 import { makeMemberManualEffect, memberManualEffectId } from '@/engine/runtime/scenarioEnvironment'
 
-/** literal utf-8 size of the serialized data, including its ordinary metadata. */
+// literal utf-8 size of the serialized data, including its ordinary metadata
 export function serializedByteSize(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength
 }
@@ -51,7 +51,7 @@ export function convertManualBuffsRoverGender(buffs: ManualBuffs, gender: RoverG
 function mapRotationValue(value: RotVl, gender: RoverGender): RotVl {
   if (typeof value === 'number' || value.type === 'const') return value
   if (value.type === 'read' || value.type === 'table') return { ...value, path: mapSourceKey(value.path, gender) }
-  if (value.type === 'clamp') return { ...value, value: mapRotationValue(value.value, gender) as FormExpr }
+  if (value.type === 'clamp' || value.type === 'floor') return { ...value, value: mapRotationValue(value.value, gender) as FormExpr }
   return { ...value, values: value.values.map((child) => mapRotationValue(child, gender) as FormExpr) }
 }
 
@@ -330,7 +330,7 @@ export function convertUiRoverGender(ui: UiState, gender: RoverGender): UiState 
   }
 }
 
-/** convert imported domains using the snapshot's Rover gender preference. */
+// convert imported domains using the snapshot's Rover gender preference
 export function convertStateRoverGender<T extends HydratedAppState>(state: T): T {
   const gender = state.ui.preferences.roverGender
   if (gender === 'both') return state

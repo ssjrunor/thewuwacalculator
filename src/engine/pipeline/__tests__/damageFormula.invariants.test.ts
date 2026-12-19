@@ -13,6 +13,12 @@ import { makeCombatState } from '@/engine/runtime/defaults'
 import { calcSkillDamage, calcSkillDamageScoreInto } from '@/engine/formulas/damage'
 import { getEnemyMaxOffTune, getTuneLevel } from '@/engine/formulas/tuneRupture'
 import { formBrkd, fmtBreakdown } from '@/modules/simulation/features/results/lib/damageFormula'
+import { getResSeedBy } from '@/data/catalog/resonatorSeedService'
+import { makeEnemy, makeResRuntime } from '@/engine/runtime/defaults'
+import { prepareResSimulation } from '@/engine/pipeline'
+import { executeRotationProgram, executeRotationScore, prepareRotationProgram, prepareRunEnv } from '@/engine/rotation/execute'
+import { compilePortableRotation } from '@/engine/rotation/portable/compiler'
+import { executeScalarProgram } from '@/engine/rotation/portable/ir'
 
 function makeBuff() {
   return {
@@ -229,7 +235,7 @@ function makeFeatureResult(
   result = calcSkillDamage(makeFinalStats(), skillDefinition, enemy, 90),
 ): FeatureResult {
   // formula rendering consumes feature rows. mirror the pipeline object shape
-  // with a supplied result in this fixture.
+  // with a supplied result in this fixture
   return {
     id: skillDefinition.id,
     resonatorId: 'resonator',
@@ -253,7 +259,7 @@ function makeFeatureResult(
 }
 
 describe('damage formula invariants', () => {
-  it('keeps resistance reduction and ignore distinct across direct, Tune, Hack and Negative Status damage', () => {
+  it('separates resistance reduction and ignore across direct, Tune, Hack and Negative Status damage', () => {
     const base = makeFinalStats(), ignored = makeFinalStats(), shredded = makeFinalStats()
     ignored.attribute.all.resIgnore = 15
     shredded.attribute.all.resShred = 15
@@ -293,7 +299,7 @@ describe('damage formula invariants', () => {
     }
   })
 
-  it('keeps the allocation-free scalar kernel exact across every formula family', () => {
+  it('matches the allocation-free scalar kernel exactly across every formula family', () => {
     const cases: Array<{ skill: SkillDef; combat?: Parameters<typeof calcSkillDamage>[4] }> = [
       { skill },
       { skill: fixedDamageSkill },
@@ -358,6 +364,7 @@ describe('damage formula invariants', () => {
       const multiplierScale = 2.375
       const scaledSkill: SkillDef = {
         ...entry.skill,
+        ...((entry.skill.fixedDmg ?? 0) > 0 ? { fixedDmg: Math.max(1, entry.skill.fixedDmg ?? 0) * multiplierScale } : {}),
         multiplier: entry.skill.multiplier * multiplierScale,
         hits: entry.skill.hits.map((hit) => ({
           ...hit,
@@ -472,9 +479,8 @@ describe('damage formula invariants', () => {
       .toContain('mod.amp = 0% = Tune Break ignores Amplify')
   })
 
-  it('keeps fixed damage isolated from ordinary damage buffs', () => {
-    // fixed damage is an override branch, not a normal skill damage branch, so
-    // it must ignore crit, amplify, flat damage, and skill-type bonuses
+  it('isolates fixed damage from ordinary damage buffs', () => {
+    // fixed damage is an override branch, so it ignores crit, amplify, flat damage and skill-type bonuses
     const baseline = calcSkillDamage(makeFinalStats(), fixedDamageSkill, enemy, 90)
     const withBuffs = calcSkillDamage(
       makeFinalStats({
@@ -502,6 +508,22 @@ describe('damage formula invariants', () => {
     expect(withBuffs.normal).toBe(666)
     expect(withBuffs.crit).toBe(666)
     expect(withBuffs.avg).toBe(666)
+  })
+
+  it('pays each repeated fixed-damage hit in every rotation executor', () => {
+    const seed = getResSeedBy('1208')!
+    const runtime = makeResRuntime(seed)
+    runtime.base.level = 90
+    runtime.build.team = ['1208', null, null]
+    const { context } = prepareResSimulation(runtime, seed, makeEnemy(), { '1208': runtime })
+    const env = prepareRunEnv(context, seed)
+    const items = [{ id: 'dash', type: 'feature' as const, resonatorId: '1208',
+      featureId: 'damage:1208013', multiplier: 2 }]
+    const program = prepareRotationProgram(items)
+    expect(executeRotationProgram(env, program).entries[0]?.avg).toBe(1332)
+    expect(executeRotationScore(env, program).total.avg).toBe(1332)
+    const portable = compilePortableRotation(env, items, [], new Set(['dash|0']), {}, undefined, undefined, { echoCount: 0 })
+    expect(executeScalarProgram(portable.scalar, new Float64Array(portable.scalar.inputCount))[0]).toBe(1332)
   })
 
   it('treats 100 base resistance as immunity', () => {
@@ -548,7 +570,7 @@ describe('damage formula invariants', () => {
     expect(shield.avg).toBeGreaterThan(0)
   })
 
-  it('keeps Hack isolated from general amplification and Tune Rupture-specific buffs', () => {
+  it('isolates Hack from general amplification and Tune Rupture-specific buffs', () => {
     const base = calcSkillDamage(makeFinalStats(), hackSkill, enemy, 90)
     const unrelated = makeFinalStats({
       amplify: 30,
@@ -573,8 +595,7 @@ describe('damage formula invariants', () => {
   })
 
   it('computes tune rupture and hack through their dedicated branches', () => {
-    // tune rupture and hack both reuse damage output fields, but each takes its
-    // multiplier from different stat channels and must stay separately testable
+    // tune rupture and hack both reuse damage output fields, each taking its multiplier from different stat channels
     const tuneResult = calcSkillDamage(makeFinalStats({ tbb: 40 }), tuneRuptureSkill, enemy, 90)
     const finalTune = calcSkillDamage(
       makeFinalStats({ tbb: 40, finalDmg: 25 }),
@@ -713,8 +734,7 @@ describe('damage formula invariants', () => {
   })
 
   it('builds tune rupture and hack breakdowns without duplicated output', () => {
-    // the text formatter should expose the special branch math while still
-    // emitting one final output assignment per breakdown
+    // the text formatter exposes the special branch math and emits one final output assignment per breakdown
     const tuneStats = makeFinalStats({ tbb: 40, finalDmg: 25 })
     const tuneResult = calcSkillDamage(tuneStats, tuneRuptureSkill, enemy, 90)
     const tuneBreakdown = formBrkd(

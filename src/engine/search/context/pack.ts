@@ -72,6 +72,7 @@ import {
   JINGRAN_FORTUNE_SHIFT,
   packJingranLibLevel,
 } from '@/engine/search/score/jingran.ts'
+import { calcJingranAtk, calcJingranFusion } from '@/engine/search/score/specialMath.ts'
 
 // encode a few resonator-specific runtime toggles into a bitmask
 function mkSpecTggl(runtime: ResRuntime, characterId: number): number {
@@ -125,7 +126,7 @@ function hasSkillType(skill: SkillDef, ...types: string[]): boolean {
   return skill.skillType.some((type) => types.includes(type))
 }
 
-// brant-kun converts energy regen above 150 into atk, depending on toggle state
+// brant converts energy regen above 150 into atk, depending on toggle state
 function calcErToAtk(characterId: number, finalER: number, toggle0: boolean): number {
   if (characterId !== 1206) {
     return 0
@@ -156,7 +157,7 @@ function calcCritConvert(characterId: number, sequence: number, critRateTotal: n
   return bonusCd
 }
 
-// sigrika-chan gets extra echo skill bonus from excess energy regen
+// sigrika gets extra echo skill bonus from excess energy regen
 function calcEchoSkill(characterId: number, finalER: number): number {
   if (characterId !== 1412 || finalER <= 125) {
     return 0
@@ -165,7 +166,7 @@ function calcEchoSkill(characterId: number, finalER: number): number {
   return Math.min((finalER - 125) * 2, 50)
 }
 
-// prof. mornye gets dmg bonus from excess energy regen under the toggle state
+// mornye gets dmg bonus from excess energy regen under the toggle state
 function calcDmgBonus(characterId: number, finalER: number): number {
   if (characterId !== 1209) {
     return 0
@@ -174,7 +175,7 @@ function calcDmgBonus(characterId: number, finalER: number): number {
   return Math.min(Math.max(0, finalER - 100) * 0.25, 40)
 }
 
-// prof. mornye gets crit rate on liberation-type skills from excess energy regen
+// mornye gets crit rate on liberation-type skills from excess energy regen
 function calcCritRate(characterId: number, finalER: number): number {
   if (characterId !== 1209) {
     return 0
@@ -183,7 +184,7 @@ function calcCritRate(characterId: number, finalER: number): number {
   return Math.min(Math.max(0, finalER - 100) * 0.5, 80)
 }
 
-// Prof. Mornye gains crit damage on liberation skills from excess Energy Regen.
+// mornye gains crit damage on liberation skills from excess energy regen
 function calcCritDmg(characterId: number, finalER: number): number {
   if (characterId !== 1209) {
     return 0
@@ -192,7 +193,7 @@ function calcCritDmg(characterId: number, finalER: number): number {
   return Math.min(Math.max(0, finalER - 100), 160)
 }
 
-// shorekeeper grants team crit stats from her own final energy regen.
+// shorekeeper grants team crit stats from her own final energy regen
 function calcShoreCritRate(characterId: number, finalER: number, innerOn: boolean): number {
   if (characterId !== 1505 || !innerOn) {
     return 0
@@ -209,26 +210,7 @@ function calcShoreCritDmg(characterId: number, finalER: number, innerOn: boolean
   return Math.min(Math.max(0, finalER * 0.1), 25)
 }
 
-function calcJingranAtk(characterId: number, sequence: number, finalHp: number, everflowOn: boolean): number {
-  if (characterId !== 1212) {
-    return 0
-  }
-
-  return sequence >= 3 && everflowOn
-    ? Math.min(Math.max(0, finalHp * 0.05), 2500)
-    : Math.min(Math.max(0, finalHp * 0.036), 1800)
-}
-
-function calcJingranFusion(characterId: number, finalHp: number, fortuneStacks: number): number {
-  if (characterId !== 1212) {
-    return 0
-  }
-
-  return Math.min(Math.max(0, finalHp * 0.0015), 75) +
-    Math.min(Math.max(0, finalHp * 0.00005), 2.5) * Math.max(0, fortuneStacks)
-}
-
-// remove resonator-side conversions; packed context stores normalized base terms.
+// remove resonator-side conversions; packed context stores normalized base terms
 function normPckdCtx(options: {
   compiled: CompTargetSkill
   skill: SkillDef
@@ -251,7 +233,7 @@ function normPckdCtx(options: {
   let critDmg = compiled.statCritDmg
   let finalDmg = compiled.statFinalDmg
 
-  // Remove the equipped build’s ER bonus so candidates use their own total ER.
+  // remove the equipped build’s ER bonus so candidates use their own total ER
   if (compiled.characterId === 1513 && compiled.archetype === ARCH_DAMAGE) {
     const er = lucielleErBonuses(compiled.statFinEr, toggles, compiled.sequence)
     finalAtk -= compiled.baseAtk * er.atkPct / 100
@@ -283,11 +265,11 @@ function normPckdCtx(options: {
       hasJingranEverflow(toggles),
   )
 
-  dmgBonus -= calcJingranFusion(
+  if (skill.element === 'fusion') dmgBonus -= calcJingranFusion(
       compiled.characterId,
       compiled.statFinHp,
       getJingranFortune(toggles),
-  )
+  ) * 100
 
   critDmg -= calcCritConvert(
       compiled.characterId,
@@ -301,7 +283,8 @@ function normPckdCtx(options: {
 
   if (toggle0) {
     dmgBonus -= calcDmgBonus(compiled.characterId, compiled.statFinEr)
-    // remove the base-build ER conversion before candidate Echo ER is added; candidate scoring reapplies the conversion once.
+    // remove the base-build ER conversion before candidate Echo ER is added; candidate scoring reapplies the
+    // conversion once
     dmgBonus -= calcReflectingShadows(compiled.characterId, compiled.statFinEr)
   }
 

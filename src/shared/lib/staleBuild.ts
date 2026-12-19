@@ -35,18 +35,23 @@ function entriesInHtml(html: string): string[] {
   return entries.sort()
 }
 
-function entriesInDocument(): string[] {
-  return [...document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')]
+interface BuildDocument {
+  querySelectorAll(selector: string): Iterable<{ getAttribute(name: string): string | null }>
+}
+
+function entriesInDocument(page: BuildDocument): string[] {
+  return [...page.querySelectorAll('script[type="module"][src]')]
     .map((script) => script.getAttribute('src') ?? '')
     .filter(isBuiltEntry)
     .sort()
 }
 
-async function compareWithServer(): Promise<boolean> {
-  const loaded = entriesInDocument()
+async function compareWithServer(page: BuildDocument): Promise<boolean> {
+  const loaded = entriesInDocument(page)
   if (loaded.length === 0) return false
   try {
-    const response = await fetch(import.meta.env.BASE_URL, { cache: 'no-store' })
+    const baseUrl = (import.meta as ImportMeta & { env: { BASE_URL: string } }).env.BASE_URL
+    const response = await fetch(baseUrl, { cache: 'no-store' })
     if (!response.ok) return false
     const served = entriesInHtml(await response.text())
     return served.length > 0 && served.join('\n') !== loaded.join('\n')
@@ -65,10 +70,11 @@ function markStale(): void {
 /** asks the server which build it serves. true once this tab is behind. */
 export function checkStaleBuild(): Promise<boolean> {
   if (stale) return Promise.resolve(true)
-  if (typeof document === 'undefined') return Promise.resolve(false)
+  const page = (globalThis as { document?: BuildDocument }).document
+  if (!page) return Promise.resolve(false)
   if (inFlight) return inFlight
   if (Date.now() - checkedAt < RECHECK_MS) return Promise.resolve(false)
-  inFlight = compareWithServer().then((behind) => {
+  inFlight = compareWithServer(page).then((behind) => {
     inFlight = null
     checkedAt = Date.now()
     if (behind) markStale()

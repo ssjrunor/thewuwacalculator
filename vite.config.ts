@@ -172,6 +172,7 @@ export default defineConfig(({ mode }) => ({
     exclude: ['brotli-wasm'],
   },
   test: {
+    globalSetup: ['vitest.globalSetup.ts'],
     setupFiles: ['vitest.setup.ts'],
     // calculation suites hydrate large registries; bound concurrent workers
     // so the full suite does not exhaust memory alongside lint and builds.

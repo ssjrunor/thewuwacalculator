@@ -187,6 +187,7 @@
 }
 
 .rpt-trip > div.is-hot b {
+  font-family: var(--game-font);
   font-weight: 600;
   color: var(--t, var(--text));
 }

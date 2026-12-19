@@ -37,6 +37,18 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://thewuwacalculator.com/docs/build-evaluation</loc>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://thewuwacalculator.com/docs/optimizer-engine</loc>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://thewuwacalculator.com/docs/negative-effects</loc>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://thewuwacalculator.com/changelog</loc>
     <priority>0.5</priority>
   </url>

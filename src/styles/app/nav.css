@@ -43,6 +43,19 @@
   animation-timing-function: linear;
 }
 
+.ckb, .tst-stack { view-transition-class: ax-fixed; }
+.ckb { view-transition-name: ax-cookies; }
+.tst-stack--top-left { view-transition-name: ax-toasts-tl; }
+.tst-stack--top-center { view-transition-name: ax-toasts-tc; }
+.tst-stack--top-right { view-transition-name: ax-toasts-tr; }
+.tst-stack--bottom-left { view-transition-name: ax-toasts-bl; }
+.tst-stack--bottom-center { view-transition-name: ax-toasts-bc; }
+.tst-stack--bottom-right { view-transition-name: ax-toasts-br; }
+
+::view-transition-group(*.ax-fixed) { animation: none; z-index: 2; }
+::view-transition-old(*.ax-fixed):not(:only-child) { display: none; }
+::view-transition-new(*.ax-fixed) { animation: none; }
+
 @keyframes ax-ink-out {
   from { opacity: 1; }
   to { opacity: 0; }

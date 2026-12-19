@@ -76,7 +76,7 @@ export const RESULT_PRUNE_MULTIPLIER = 8
 export const RESULT_PRUNE_MIN_ENTRIES = 256
 
 // per-workgroup reduction fan-in. must stay synchronized with REDUCE_K in
-// target.wgsl, rotation.wgsl, and reduceCandidates.wgsl.
+// target.wgsl and rotation.wgsl.
 export const GPU_REDUCE_K = 8
 
 // combo-mode flag passed to the batch shaders (COMBO_MODE_BATCH).

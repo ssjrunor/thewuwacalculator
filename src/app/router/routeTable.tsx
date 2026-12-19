@@ -122,7 +122,7 @@ export const rootRoutes: RouteObject[] = [
           { path: APP_ROUTES.calibration, element: lazyRoute(<CalibrationPage />) },
           { path: LEGACY_SETTINGS_ROUTE, element: <PreserveLocationRedirect to={APP_ROUTES.calibration} /> },
           { path: APP_ROUTES.guides, element: lazyRoute(<GuidesPage />) },
-          { path: APP_ROUTES.docs, element: lazyRoute(<DocsPage />) },
+          { path: `${APP_ROUTES.docs}/:topic?`, element: lazyRoute(<DocsPage />) },
           { path: APP_ROUTES.changelog, element: lazyRoute(<ChngPage />) },
           { path: LEGACY_WHATS_NEW_ROUTE, element: <WhatsNewRedirect /> },
           { path: APP_ROUTES.privacy, element: lazyRoute(<PrvcPlcyPage />) },

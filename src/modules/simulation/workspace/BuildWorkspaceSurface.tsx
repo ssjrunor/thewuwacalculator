@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: orchestrates the shared roster, rail, evaluation, and profile
-               behavior for modulation, optimizer, showcase, and the temporary
-               legacy evaluation view.
+  description: the shared build workspace of modulation, optimizer, showcase and evaluation: the roster, rail,
+               evaluation and profile behavior.
 */
 
 import { EvaluationSummaryContext } from '@/modules/simulation/model/evaluationSummaryContext'
@@ -51,7 +50,7 @@ import { getTuneStrainMaxForTeam } from '@/engine/gameData/tuneStrain.ts'
 import {
   getBuildEvaluationGrade,
   getBuildEvaluationTone,
-} from '@/modules/simulation/model/buildEvaluationDisplay.ts'
+} from '@/domain/evaluation/buildPresentation.ts'
 import { makeStatsView } from '@/modules/simulation/model/statsView.ts'
 import { getMaxEchoSc } from '@/engine/evaluation/echoScoring.ts'
 import { makeEvaluationKey } from '@/engine/evaluation/buildEvaluationKey.ts'
@@ -117,8 +116,7 @@ function reportSourceIdentity(
     runtime, runtimesById, targetSelections,
   }) : null
 }
-// start report construction after the 460ms drawer transition. its worker and
-// lazy module work then run after the animation.
+// start report construction after the 460ms drawer transition, so its worker and lazy module load after the animation
 const REPORT_ASIDE_WORK_DELAY_MS = 500
 
 const EmbeddedOptimizer = optimizerPane.Mount
@@ -221,7 +219,7 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
   const railScenarioIdRef = useRef(selectedScenarioId)
   const boardRef = useRef<HTMLDivElement | null>(null)
 
-  // derive route context actions from the same canonical roster model used by chrome.
+  // derive route context actions from the same canonical roster model used by chrome
   const roster = useMemo<RosterEntry[]>(
     () => makeEntries(scenarioLibrary),
     [scenarioLibrary],
@@ -230,7 +228,7 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
 
   const railSeed = railResId ? seedRsntById[railResId] ?? null : null
 
-  // modulation member inspection is local and does not mutate shared profile selection.
+  // modulation member inspection is local, leaving the shared profile selection unchanged
   const [progResId, setModulationMemberId] = useState<string | null>(null)
   const modulationRoster = useMemo<ResView[]>(() => {
     if (!railRuntime) return []
@@ -267,7 +265,7 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
   useLayoutEffect(() => {
     if (reportTargetScenarioId === railScenarioId) return undefined
     if (cachedRailReport !== undefined) {
-      // an exact recent result satisfies the target change without restarting the worker.
+      // an exact cached result serves the target change without restarting the worker
       setReportTargetScenarioId(railScenarioId)
       return undefined
     }
@@ -281,8 +279,8 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
     setModulationMemberId(null)
   }, [railScenarioId])
 
-  // resolve a pending member only after the requested scenario context becomes
-  // active. the same resonator may belong to multiple scenario teams.
+  // resolve a pending member after its scenario context becomes active, because a resonator can belong to several
+  // scenario teams
   const seatAsk = useImportLanding((state) => state.seatAsk)
   useEffect(() => {
     if (!isModulation || !seatAsk || railResId !== seatAsk.contextId) return
@@ -318,8 +316,8 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
     }
     return projectScenarioUiRuntimes(reportScenario)
   }, [partRtsById, reportScenario, reportTargetScenarioId, runtime, selectedScenarioId])
-  // showcase selects its displayed member immediately; deferred report selection
-  // must not hold back the stat sheet or its independent damage request.
+  // showcase selects its displayed member immediately, independent of deferred report selection, for the stat sheet and
+  // its damage request
   const reportRuntime = isShowcase ? railRuntime : reportProjection?.subjectRuntime ?? null
   const reportParticipants = isShowcase ? railPartRtsById : reportProjection?.runtimesById ?? EMPTY_RUNTIME_MAP
   const reportTargetResId = reportRuntime?.id ?? null
@@ -339,9 +337,8 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
     reportTargetScenarioId,
     selectedScenarioId,
   ])
-  // live enemy and progression writes replace the scenario projection even
-  // though evaluation policy ignores the enemy and maxes progression. preserve
-  // the normalized identity so those writes do not restart report rendering.
+  // preserve the normalized identity across live enemy and progression writes, which replace the scenario projection
+  // and are not read by evaluation, so report rendering does not restart
   const evaluationInputs = useStableEvaluationInputs(nextEvaluationInputs)
   const evaluationRuntime = evaluationInputs.runtime
   const evaluationReportRuntimesById = evaluationInputs.runtimesById
@@ -355,9 +352,8 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
     [evaluationTuneStrain],
   )
   const reportTargets = evaluationInputs.targetSelections
-  // hash the source state, before deferred simulation, to retrieve a report
-  // from an unchanged prior visit. the worker's full payload key still guards
-  // every cold run and refresh.
+  // hash the source state before deferred simulation, to find a report from an unchanged earlier visit; the worker's
+  // full payload key covers every cold run and refresh
   const reportMemberId = scenarioLibrary.scenariosById[selectedScenarioId]?.team.members
     .find((member) => member.resonatorId === reportRuntime?.id)?.id ?? null
   const reportSourceKey = useMemo(() => (
@@ -390,7 +386,7 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
     targetRuntime: reportCalculationEnabled ? evaluationRuntime : null,
     targetSeed: reportCalculationEnabled ? reportSeed : null,
     targetSelections: isSuggestions ? EMPTY_TARGETS : reportTargets,
-    // evaluation scoring uses normalized runtime and enemy assumptions.
+    // evaluation scoring uses normalized runtime and enemy assumptions
     baseRuntimesById: isSuggestions ? EMPTY_RUNTIME_MAP : evaluationReportRuntimesById,
     enemy: evaluationEnemy,
     deferHeavyWork: reportCalculationEnabled,
@@ -474,8 +470,7 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
     () => echoLoadout.map((echo) => (echo ? makeEchoSlot(echo) : null)),
     [echoLoadout],
   )
-  // a resonator with no substat weights has nothing to score against, so the
-  // slots fall back to the crit value they rolled
+  // without substat weights for a resonator, score the slots by their crit value
   const echoScores = useEchoScores(isShowcase ? null : echoRuntime?.id, echoLoadout)
   const equipEvaluationEcho = useCallback((echo: EchoInstance, slotIndex: number) => {
     const resonatorId = echoRuntime?.id
@@ -489,7 +484,7 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
       },
     }))
   }, [echoRuntime?.id, updateRailRuntime])
-  // loadout actions use the same member runtime as individual echo slots.
+  // loadout actions use the same member runtime as individual echo slots
   const setEchoLoadout = useCallback((echoes: Array<EchoInstance | null>) => {
     const resonatorId = echoRuntime?.id
     if (!resonatorId) return
@@ -528,13 +523,12 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
     })
   }, [echoLoadout, echoRuntime, setEchoLoadout, showToast])
   const pasteWorkspaceItem = useCallback(async (slotIndex?: number, pastedText?: string) => {
-    // a stage paste can receive either workspace clipboard type. read the text
-    // once so both parsers inspect the same system clipboard value.
+    // read the clipboard text once for both parsers, because a stage paste accepts either workspace clipboard type
     let raw: string | null = pastedText ?? null
     if (raw == null) {
       try {
         raw = await navigator.clipboard?.readText() ?? null
-      } catch { /* fall back to the same-session clipboard caches below. */ }
+      } catch { /* use the cached session clipboard below */ }
     }
     raw ??= lastWorkspaceClipboardText()
 
@@ -780,8 +774,8 @@ export function BuildWorkspaceSurface({ page }: { page: WorkspaceSurface }) {
     : null
   const dockAccent = dockMember ? ATTR_COLORS[dockMember.attribute] ?? accent : accent
   const reportMatchesRail = reportTargetScenarioId === railScenarioId
-  // keep completed readings visible while this scenario is being reevaluated.
-  // a cache hit retains the same report; a fresh result replaces it together.
+  // show completed readings while this scenario is being evaluated again; a cache hit returns the same report, and a
+  // new result replaces it
   const visibleReport = reportMatchesRail ? report : null
   const score = isShowcase ? (showcaseAnalysis?.percent != null ? showcaseAnalysis.percent * 100 : null)
     : isOptimizer ? (optimizerSummary?.percent != null && reportMatchesRail ? optimizerSummary.percent * 100 : null)

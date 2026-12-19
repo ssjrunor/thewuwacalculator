@@ -16,7 +16,8 @@ import { selActTgtSlc } from '@/application/state'
 import { useAppStore } from '@/application/state'
 import { selectedCombatScenario } from '@/domain/entities/scenarioLibrary.ts'
 import { contextScenarioMember } from '@/domain/entities/combatScenario.ts'
-import { listRotationDamageSources, resolveRotationDamageSource, rotationCombatSetup, rotationDamageContext } from '@/engine/rotation/damageSource.ts'
+import { listRotationDamageSources, resolveRotationDamageSource, rotationDamageContext } from '@/engine/rotation/damageSource.ts'
+import { rotationCombatSetup } from '@/engine/pipeline/rotationSetup'
 import { cancelSuggestionsJobs, runCompactSuggestion } from '@/engine/suggestions/client.ts'
 import { clearSuggsSss, readSuggsSss, writeSuggsSs } from '@/engine/suggestions/sessionCache.ts'
 import { evalSuggChs, mkRotSuggCtx, resSuggDmg } from '@/engine/suggestions/shared.ts'
@@ -195,7 +196,7 @@ export function useSuggRuns({
   const hasFixedTarget = fixedTargetOptions.some((option) => option.value === selTgtVl)
   useEffect(() => {
     if (!savedRotationsHydrated && suggsStt.settings.rotationSourceId?.startsWith('saved:')) return
-    // earlier selections stored cross-scenario rotation ids as skill targets.
+    // a skill target that matches a rotation source id selects that rotation
     if (!suggsStt.settings.rotationMode && sourceOptions.some((option) => option.id === selTgtVl)) {
       updActResSug((state) => ({
         ...state,
@@ -224,8 +225,8 @@ export function useSuggRuns({
     suggsStt.settings.targetFeatureId,
   ])
 
-  // the worker uses these rows for direct targets and rotation search heuristics.
-  // rotation candidate totals use the shared numeric damage plan.
+  // the worker uses these rows for direct targets and rotation search heuristics; rotation candidate totals use the
+  // shared numeric damage plan
   const compactSimulation = useMemo<SuggestionSimulation | null>(() => simulation ? ({
     finalStats: simulation.finalStats,
     allSkills: simulation.allSkills.filter((entry) => isOptRotTgt(entry, runtime.id, { includeEchoAttacks: true })),
@@ -258,8 +259,8 @@ export function useSuggRuns({
     return resSuggDmg(simulation, input)
   }, [ctxBase, hasFixedTarget, hasMutableTarget, mode, runtime.build.echoes, simulation])
 
-  // the common input signature is serialized once. mode-specific options are
-  // encoded in the versioned suffixes, preserving the old invalidation rules.
+  // serialize the common input signature once, with mode-specific options in versioned suffixes, which are part of the
+  // invalidation key
   const sharedSig = useMemo(() => inputSig({
     runtime, enemyProfile, prtcRntmById: sourceParticipants, selectedTargets: sourceTargets,
     combatSetup,
@@ -276,9 +277,8 @@ export function useSuggRuns({
     [runtime.id, sharedSig, wpnSets],
   )
 
-  /* a baseline follows the live input immediately, while worker results arrive
-     later. only expose rows produced for the same signature so an old result
-     can never be measured against a new base during that gap. */
+  // a baseline follows the live input immediately and worker results arrive later, so show only rows produced for the
+  // same signature
   const mainStatRslt = mainStatRun.key === mainSttsCchK ? mainStatRun.results : EMPTY_MAIN_RESULTS
   const setPlanRslt = setPlanRun.key === setPlnsCchKe ? setPlanRun.results : EMPTY_SET_RESULTS
   const baseDamage = mode === 'setPlans' && setPlanRun.key === setPlnsCchKe && setPlanRun.baseDamage != null
@@ -292,11 +292,11 @@ export function useSuggRuns({
   }, [setCondsSig])
 
   useEffect(() => {
-    // a changed input or selected mode invalidates queued and synchronous work.
-    // terminating the worker also works when SharedArrayBuffer is unavailable.
+    // a changed input or mode invalidates queued and synchronous work; terminating the worker also works without
+    // SharedArrayBuffer
     let valid = true
     let activeRunId: number | null = null
-    // release stale result graphs before the next job allocates its finalists.
+    // release unused result graphs before the next job allocates its finalists
     setMainStatRun((previous) => previous.key === mainSttsCchK || previous.results.length === 0 ? previous : { key: null, results: [] })
     setSetPlanRun((previous) => previous.key === setPlnsCchKe || previous.results.length === 0 ? previous : { key: null, results: [], baseDamage: null })
     setWpnRun((previous) => previous.key === wpnCchKey || previous.results.length === 0 ? previous : { key: null, results: [] })

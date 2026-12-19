@@ -257,6 +257,7 @@ const formExprSchm: z.ZodMiniType<FormExpr> = z.lazy(() =>
         type: z.literal('mul'),
         values: z.array(formExprSchm),
       }),
+      z.strictObject({ type: z.literal('floor'), value: formExprSchm }),
       z.strictObject({
         type: z.literal('clamp'),
         value: formExprSchm,

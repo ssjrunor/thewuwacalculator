@@ -28,7 +28,8 @@ import { useResonatorData } from '@/application/hooks/useResonatorData.ts'
 import {getEchoById, listEchoes} from '@/data/catalog/echoCatalogService'
 import {weaponEquipState} from '@/engine/optimizer/context/weaponOverlays.ts'
 import {getWpnById} from '@/data/catalog/weaponCatalogService'
-import { listRotationDamageSources, resolveRotationDamageSource, rotationCombatSetup, rotationDamageContext } from '@/engine/rotation/damageSource.ts'
+import { listRotationDamageSources, resolveRotationDamageSource, rotationDamageContext } from '@/engine/rotation/damageSource.ts'
+import { rotationCombatSetup } from '@/engine/pipeline/rotationSetup'
 import { makeRuntimeMap, mkPartRtLkp } from '@/engine/runtime/runtimeAdapters'
 import {useAppStore} from '@/application/state'
 import { useOptimizerRunStore } from '@/application/state/optimizerRunStore'
@@ -141,11 +142,11 @@ const optimizerSurfaceMenu: MenuContribution<OptimizerSurfaceMenuContext>[] = [
   },
 ]
 
-// bound transition waits even when no completion event arrives.
+// a time limit on transition waits, for a missing completion event
 const BAND_SETTLE_CAP_MS = 700
 
-// delay synchronous compilation until react commits the fold and its active
-// transitions finish. skip the wait when no transition runs or motion is reduced.
+// delay synchronous compilation until react commits the fold and its transitions finish; skip the wait without a
+// transition or with reduced motion
 function settleBand(band: HTMLElement | null): Promise<unknown> {
   if (!band) {
     return Promise.resolve()
@@ -173,7 +174,7 @@ function settleBand(band: HTMLElement | null): Promise<unknown> {
 }
 
 
-// a runtime wearing a result's loadout, plus the weapon its search picked
+// a runtime with a result's loadout and the weapon selected by its search
 function withRsltLoadout(
   runtime: ResRuntime,
   echoes: Array<EchoInstance | null>,
@@ -273,18 +274,16 @@ export function Optimizer() {
 
   const [pageIndex, setPageIndex] = useState(0)
   const [viewCriteria, setViewCriteria] = useState<ResultViewCriteria>(DEFAULT_VIEW_CRITERIA)
-  // whether the filter/sort controls are expanded; opening them arms the facet
-  // pass. the dropdowns then list available echoes, sets, and plans.
+  // whether the filter/sort controls are expanded, which runs the facet pass; the dropdowns then list available echoes,
+  // sets, and plans
   const [optToolsOpen, setOptToolsOpen] = useState(false)
   const [facetTable, setFacetTable] = useState<ResultFacetTable | null>(null)
-  // which console mode the body shows: filter (where, subsets) or find (jump).
+  // the console mode in the body: filter (where, subsets) or find (jump)
   const [consoleMode, setConsoleMode] = useState<'filter' | 'find'>('filter')
-  // find predicates navigate within the filtered view without removing rows.
-  // findPos records the last matching display position.
+  // find predicates navigate in the filtered view without removing rows; findPos is the last matching display position
   const [findPreds, setFindPreds] = useState<Predicate[]>([])
   const [findPos, setFindPos] = useState(-1)
-  // index into pageItems whose ellipsis is currently expanded into a jumper
-  // input. only one ellipsis can be in edit mode at a time; null = inactive.
+  // index into pageItems of the ellipsis expanded into a jumper input; null when none is
   const [jumpEditNdx, setJumpEditNdx] = useState<number | null>(null)
   const [jumpDraft, setJumpDraft] = useState('')
   const jumpInputRef = useRef<HTMLInputElement | null>(null)
@@ -359,8 +358,7 @@ export function Optimizer() {
     const nextRuntimesById = { ...optRuntimesById }
     let changed = false
 
-    // teammate echo plans are authored as lightweight preferences, so rebuild
-    // the concrete teammate loadouts here before downstream optimizer prep.
+    // teammate echo plans are stored as preferences, so build the concrete teammate loadouts here before optimizer prep
     for (const slotIndex of [0, 1] as const) {
       const memRt = makeOpSlot(optRt, slotIndex, optRuntimesById)
       if (!memRt) {
@@ -415,8 +413,7 @@ export function Optimizer() {
       return
     }
 
-    // the runtime remains canonical scenario state. only the optimizer's
-    // resonator-specific inputs are re-instantiated for the new subject.
+    // rebuild only the optimizer's resonator-specific inputs for the new subject; the runtime is canonical scenario state
     updOptSets(() => optSets, optResId)
     setEchoPlanS({ resonatorId: optResId, plans: mkMptyEchoPl() })
     clearRun()
@@ -462,7 +459,7 @@ export function Optimizer() {
       grouped.set(skill.tab, existing)
     }
 
-    // group order follows the shared skill-tab order.
+    // group order follows the shared skill-tab order
     return OPT_SKILL_TABS
       .map((tab) => ({
         label: getSkillTabLabel(tab),
@@ -476,11 +473,9 @@ export function Optimizer() {
     [trgtSkll],
   )
 
-  // target skill is an optimizer preference, while the available target list
-  // belongs to the current canonical runtime. a resonator/scenario switch can
-  // therefore leave the persisted preference pointing at the previous
-  // resonator for one render. resolve the effective value synchronously so no
-  // consumer can observe an impossible runtime/skill pair.
+  // target skill is an optimizer preference, and the target list belongs to the current runtime, so after a resonator
+  // or scenario switch the preference can name the last resonator's skill for one render; resolve the effective value
+  // synchronously
   const targetSkillId = trgtSkll.some((skill) => skill.id === optSets.targetSkillId)
     ? optSets.targetSkillId
     : trgtSkll[0]?.id ?? null
@@ -705,8 +700,7 @@ export function Optimizer() {
       return null
     }
 
-    // stat weights are derived from the live runtime so filters and result
-    // scoring stay consistent with the current build and target context.
+    // derive stat weights from the live runtime, for the same build and target context in filters and result scoring
     return makeStatWeights({
       finalStats: prepTgtSkll.combat.finalStats,
       skill: prepTgtSkll.skill,
@@ -988,8 +982,8 @@ export function Optimizer() {
     return buildResultView(facetTable, viewCriteria)
   }, [facetTable, viewCriteria])
 
-  // reverse lookup (original index -> display position) so the selected/preview
-  // row can be located within the current view.
+  // reverse lookup (original index -> display position) so the selected/preview row can be located within the current
+  // view
   const dispPosOf = (origIndex: number): number =>
     viewIndices ? viewIndices.indexOf(origIndex) : origIndex
 
@@ -998,7 +992,7 @@ export function Optimizer() {
   const pageStart = pageIndex * rsltsPerPage
   const pageEnd = pageStart + rsltsPerPage
 
-  // original result indices for the rows on the current page.
+  // original result indices for the rows on the current page
   const pageOrigIndices = useMemo<number[]>(() => {
     const out: number[] = []
     const end = Math.min(pageEnd, resultLength)
@@ -1021,8 +1015,8 @@ export function Optimizer() {
     })
   }, [invChsByUid, optResults, optResultData, optResultEchoes, pageOrigIndices])
 
-  // display positions in the current view satisfying the find predicates: the
-  // rows the jump steps through (without hiding anything).
+  // display positions in the current view that match the find predicates, which the jump steps through without hiding
+  // rows
   const findMatches = useMemo<number[]>(() => {
     if (findPreds.length === 0 || !facetTable) {
       return []
@@ -1039,7 +1033,7 @@ export function Optimizer() {
     return out
   }, [findPreds, facetTable, viewIndices, optResults.length])
 
-  // 1-based position of the current match within the run, 0 when none active.
+  // 1-based position of the current match within the run, 0 without a match
   const findMatchIndex = useMemo(() => {
     const at = findMatches.indexOf(findPos)
     return at >= 0 ? at + 1 : 0
@@ -1073,7 +1067,7 @@ export function Optimizer() {
     jumpToFind(next)
   }, [findMatches, findPos, jumpToFind])
 
-  // search from the current page and wrap to the first match if needed.
+  // search from the current page and wrap to the first match if needed
   const onFindPreds = useCallback((preds: Predicate[]) => {
     setFindPreds(preds)
     setFindPos(pageStart - 1)
@@ -1105,7 +1099,7 @@ export function Optimizer() {
     ? selPrvwDispPos - pageStart
     : null
 
-  // drop a stale filter/sort when a new run clears the results.
+  // clear the filter and sort when a new run clears the results
   const noResults = optResults.length === 0
   useEffect(() => {
     if (noResults) {
@@ -1115,7 +1109,7 @@ export function Optimizer() {
     }
   }, [noResults])
 
-  // keep the page in range when filtering shrinks the view below the cursor.
+  // clamp the page when filtering shrinks the view below the cursor
   useEffect(() => {
     if (pageIndex > totalPages - 1) {
       setPageIndex(Math.max(0, totalPages - 1))
@@ -1149,8 +1143,7 @@ export function Optimizer() {
     setPrvwTrgt({ kind: 'base' })
   }, [])
 
-  // resolve the searched weapon for a result, if weapon search produced one.
-  // raw theory results store a weaponIds index; materialized results store the ID.
+  // the searched weapon of a result, if any: a weaponIds index in a raw theory result, an id in a materialized one
   function rsltWeaponId(index: number): string | null {
     const entry = optResults[index] as
       | { weaponId?: string; weapon?: number }
@@ -1176,8 +1169,7 @@ export function Optimizer() {
   ) {
     const weaponId = resultIndex == null ? null : rsltWeaponId(resultIndex)
 
-    // a preview is detached until this explicit commit. clone it once more at
-    // the boundary so later local edits cannot share objects with live state.
+    // clone the detached preview at this commit, so later local edits share no objects with live state
     updateScenarioRuntime((runtime) => withRsltLoadout(
       runtime,
       cloneEchoLoadout(nextEchoes),
@@ -1214,7 +1206,7 @@ export function Optimizer() {
     if (!showWeapon) {
       return base
     }
-    // insert the weapon column right after "Main", mirroring the row layout
+    // insert the weapon column after "Main", matching the row layout
     const mainIdx = base.indexOf('Main')
     const at = mainIdx >= 0 ? mainIdx + 1 : 1
     return [...base.slice(0, at), 'Weapon', ...base.slice(at)]
@@ -1279,7 +1271,7 @@ export function Optimizer() {
     closeJump()
   }, [jumpDraft, totalPages, closeJump])
 
-  // close the jumper whenever the page set changes underneath it.
+  // close the jump field whenever the page set changes
   useEffect(() => {
     if (jumpEditNdx != null && jumpEditNdx >= pageItems.length) {
       closeJump()
@@ -1358,7 +1350,7 @@ export function Optimizer() {
       settle: () => settleBand(bandRef.current),
     })
 
-    // an empty build has no baseline to score, so the search starts right away
+    // an empty build has no baseline to score, so start the search at once
     if (rotationMode && bslnInput) {
       setBaselineEvaluation(null)
       let baselineWorker: Worker | null = new Worker(
@@ -1523,7 +1515,7 @@ export function Optimizer() {
                             }
                           }}
                           onBlur={() => {
-                            // blur cancels an empty draft and commits a populated one.
+                            // blur cancels an empty draft and commits a filled one
                             if (jumpDraft.length === 0) {
                               closeJump()
                             } else {
@@ -1580,8 +1572,8 @@ export function Optimizer() {
     ? `${optResId}:result:${rslvPrvwTgt.index}`
     : `${optResId}:base`
 
-  // theory search obtains its exact candidate count from worker progress,
-  // unlike inventory mode's precomputed combination count.
+  // theory search obtains its exact candidate count from worker progress, unlike inventory mode's precomputed
+  // combination count
   const stagePermutations = isThryMode
     ? null
     : shldCntCombo

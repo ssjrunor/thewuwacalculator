@@ -56,7 +56,7 @@ function prepare(runtime: ResRuntime, skillId: string, runtimes: Record<string, 
 beforeAll(async () => { await initGameData({ mode: 'beta' }) })
 
 describe('Lily beta contracts', () => {
-  it('keeps S5 free of damage increases and adds S6 damage to the Heavy Attack finishers and Intro', () => {
+  it('adds no damage at S5, and adds S6 damage to the Heavy Attack finishers and Intro', () => {
     // S6: Fairytale's Finale and Phantasm's End gain 100%, Intro Skill - Eternal Bloom gains 700%
     for (const [id, extra] of [['1512015', 100], ['1512016', 100], ['1512023', 700]] as const) {
       const base = prepare(runtimeFor('1512', 0), id).skill
@@ -194,7 +194,8 @@ describe('Lily beta contracts', () => {
     expect(refined.skillType.echoSkill.dmgBonus - baseline.skillType.echoSkill.dmgBonus).toBe(48)
     const wielder = prepare(lily, '1512001', { '1506': target }).context.finalStats
     expect(wielder.hp.final).toBeGreaterThan(wielder.hp.base * 1.12)
-    expect(weapon.effects?.map((effect) => effect.targetScope)).toEqual(['self', 'active', 'active'])
+    // unison ATK goes to whichever member earns Unison, on or off field; see unisonFollowups.invariants.test.ts
+    expect(weapon.effects?.map((effect) => effect.targetScope)).toEqual(['self', 'teamWide', 'active'])
   })
 
   it.each([0, 60, 180])('recomputes packed damage from candidate ER below and above the cap (+%s ER)', (extraEr) => {
