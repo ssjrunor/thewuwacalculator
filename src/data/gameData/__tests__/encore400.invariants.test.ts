@@ -1,3 +1,8 @@
+/*
+  Author: Runor Ewhro
+  description: checks Lucielle’s skill scaling, Tune damage and enemy vulnerabilities across calculation paths.
+*/
+
 import { beforeAll, describe, expect, it } from 'vitest'
 import { listSkillsFor } from '@/data/catalog/gameDataService'
 import { getResSeedBy } from '@/data/catalog/resonatorSeedService'
@@ -33,7 +38,7 @@ function prepare(runtime: ResRuntime, skillId: string, target = enemy) {
 beforeAll(async () => { await initGameData({ mode: 'beta' }) })
 
 describe('Lucielle damage', () => {
-  it('retains both Quick Draw: Overcharge packets and their individual buildup', () => {
+  it('retains both Quick Draw - Overcharge packets and their individual buildup', () => {
     const runtime = mkMaxResRt(getResSeedBy(lucielleId)!, 0)
     const packets = prepare(runtime, '1513106').skill.damageEntries ?? []
     expect(packets).toHaveLength(2)
@@ -102,11 +107,43 @@ describe('Lucielle damage', () => {
   })
 })
 
-describe('Tune Concord damage', () => {
+describe('Tune response damage', () => {
+  function checkTunePaths(runtime: ResRuntime, skillId: string, target: EnemyProfile, expected: number) {
+    const id = runtime.id
+    const seed = getResSeedBy(id)!
+    const { skill, context } = prepare(runtime, skillId, target)
+    const rotation = runDetailedResRotation(runtime, seed, target, {}, {}, {
+      items: [{ id: 'tune', type: 'feature', resonatorId: id, featureId: `damage:${skillId}` }],
+    })
+    expect(rotation.entries).toHaveLength(1)
+    expect(rotation.entries[0].avg).toBeCloseTo(expected, 5)
+
+    const raw = listSkillsFor('resonator', id).find((row) => row.id === skillId)!
+    const portable = new PortableTeam(context.graph, target, id, [])
+    const lane = context.numericLane!
+    const lowered = lowerSkill(portable, lane, resolveSkill(runtime, raw), {
+      id: `damage:${skillId}`, skillId, label: raw.label, source: { type: 'resonator', id },
+    })
+    const avg = lowerDamage(portable, lane, lowered, portable.finals[lane]!, {}, portable.ir.one)
+    const program = portable.ir.finish([avg])
+    expect(executeScalarProgram(program, new Float64Array(program.inputCount))[0]).toBeCloseTo(expected, 5)
+
+    const compiled = makeOptContext({ resonatorId: id, runtime, skill, finalStats: context.finalStats, enemy: target })
+    const packed = packTargetCtx({
+      compiled, skill, runtime, comboN: 1, comboK: 1, comboCount: 1,
+      comboBaseIndex: 0, lockEchoIdx: -1, setRtMask: 0,
+    })
+    const result = evalTarget({
+      context: packed, stats: new Float32Array(ECHO_STAT_STRIDE), setConstLut: buildSetRows(runtime),
+      mainEchoBuffs: new Float32Array(MAIN_BUFF_LEN), sets: new Uint8Array(1),
+      kinds: new Uint16Array(1), comboIds: new Int32Array([0]), mainIndex: 0,
+    })!
+    expect(result.damage).toBeCloseTo(expected, 1)
+  }
+
   it.each([
     { id: '1213', skillId: '1213504', coefficient: 1.9881, tuneBase: 10028.7036486, level: 90, enemyClass: 4 },
     { id: '1513', skillId: '1513604', coefficient: 0.2983, tuneBase: 437.0762311, level: 80, enemyClass: 1 },
-    { id: '1513', skillId: '1513:quick-draw-perfect:s1', coefficient: 7.2, tuneBase: 2149.0079247, level: 90, enemyClass: 2 },
   ])('shares level $level and class $enemyClass scaling for $skillId across damage paths', ({
     id, skillId, coefficient, tuneBase, level, enemyClass,
   }) => {
@@ -141,37 +178,55 @@ describe('Tune Concord damage', () => {
     expect(damage.crit).toBe(damage.normal)
     expect(damage.avg).toBe(damage.normal)
     expect(calcSkillDamage(plain.context.finalStats, plain.skill, baselineTarget, level).avg).toBe(damage.avg)
-    const rotation = runDetailedResRotation(runtime, seed, target, {}, {}, {
-      items: [{ id: 'concord', type: 'feature', resonatorId: id, featureId: `damage:${skillId}` }],
-    })
-    expect(rotation.entries.map(({ avg }) => avg)).toEqual([damage.avg])
-
-    const raw = listSkillsFor('resonator', id).find((row) => row.id === skillId)!
-    const portable = new PortableTeam(context.graph, target, id, [])
-    const lane = context.numericLane!
-    const lowered = lowerSkill(portable, lane, resolveSkill(runtime, raw), {
-      id: `damage:${skillId}`, skillId, label: raw.label, source: { type: 'resonator', id },
-    })
-    const avg = lowerDamage(portable, lane, lowered, portable.finals[lane]!, {}, portable.ir.one)
-    const program = portable.ir.finish([avg])
-    expect(executeScalarProgram(program, new Float64Array(program.inputCount))[0]).toBeCloseTo(expected, 5)
-
-    const compiled = makeOptContext({ resonatorId: id, runtime, skill, finalStats: context.finalStats, enemy: target })
-    const packed = packTargetCtx({
-      compiled, skill, runtime, comboN: 1, comboK: 1, comboCount: 1,
-      comboBaseIndex: 0, lockEchoIdx: -1, setRtMask: 0,
-    })
-    const result = evalTarget({
-      context: packed, stats: new Float32Array(ECHO_STAT_STRIDE), setConstLut: buildSetRows(runtime),
-      mainEchoBuffs: new Float32Array(MAIN_BUFF_LEN), sets: new Uint8Array(1),
-      kinds: new Uint16Array(1), comboIds: new Int32Array([0]), mainIndex: 0,
-    })!
-    expect(result.damage).toBeCloseTo(expected, 1)
+    checkTunePaths(runtime, skillId, target, expected)
   })
 
-  it('gates Quick Draw’s separate Concord hit behind S1', () => {
+  it('applies live vulnerabilities only to the matching damage types', () => {
+    const runtime = mkMaxResRt(getResSeedBy(lucielleId)!, 1)
+    runtime.state.controls = {}
+    const stats = (id: string, status: EnemyProfile['status'] = { tuneStrain: 0 }) =>
+      prepare(runtime, '1513604', { ...enemy, id, source: 'catalog', status }).context.finalStats
+    const polemos = stats('340000350')
+    expect(polemos.skillType.tuneConcord.dmgVuln).toBe(60)
+    expect(polemos.skillType.tuneRupture.dmgVuln).toBe(0)
+    const ceto = stats('340000340', { tuneStrain: 0, tuneRuptureShifting: true })
+    expect(ceto.skillType.tuneRupture.dmgVuln).toBe(80)
+    expect(ceto.skillType.tuneConcord.dmgVuln).toBe(0)
+    expect(ceto.dmgVuln - stats('340000340').dmgVuln).toBe(20)
+    for (const id of ['340000360', '340000380']) {
+      const satoris = stats(id, { tuneStrain: 0, satorisEchoStacks: 3 })
+      expect(satoris.skillType.echoSkill.dmgVuln).toBe(36)
+      expect(satoris.skillType.basicAtk.dmgVuln).toBe(0)
+    }
+  })
+
+  it('ignores enemy Off-Tune for the S1 Rupture hit and increases its multiplier at S4', () => {
     const seed = getResSeedBy(lucielleId)!
-    expect(prepare(mkMaxResRt(seed, 0), '1513:quick-draw-perfect:s1')).toBeNull()
-    expect(prepare(mkMaxResRt(seed, 1), '1513:quick-draw-perfect:s1')?.skill.multiplier).toBe(7.2)
+    const id = '1513:quick-draw-perfect:s1'
+    expect(prepare(mkMaxResRt(seed, 0), id)).toBeNull()
+    const avg = (sequence: number, enemyClass: number) => {
+      const runtime = mkMaxResRt(seed, sequence)
+      const target = { ...enemy, class: enemyClass }
+      const { skill, context } = prepare(runtime, id, target)
+      expect(skill.archetype).toBe('tuneRupture')
+      expect(skill.triggeredBy).toBeUndefined()
+      expect(skill.multiplier).toBeCloseTo(14.5 * (sequence >= 4 ? 1.3 : 1))
+      return calcSkillDamage(context.finalStats, skill, target, runtime.base.level).avg
+    }
+    const s1 = avg(1, 1)
+    expect(s1).toBeGreaterThan(0)
+    expect(avg(1, 4)).toBeCloseTo(s1)
+    expect(avg(4, 4)).toBeCloseTo(s1 * 1.3)
+
+    const ceto: EnemyProfile = {
+      ...enemy, id: '340000340', source: 'catalog', class: 3, level: 100,
+      status: { tuneStrain: 0, tuneRuptureShifting: true }, res: { ...enemy.res, 5: 40 },
+    }
+    const runtime = mkMaxResRt(seed, 4)
+    runtime.state.controls = {}
+    // apply the level 90 base, S1 and S4 multipliers, Tune Break Boost, Spectro RES, double DEF and both Ceto
+    // vulnerabilities
+    const expected = 255.83427675 * 14.5 * 1.3 * 1.1 * 0.6 * (1520 / (1520 + 3184)) * 2
+    checkTunePaths(runtime, id, ceto, expected)
   })
 })

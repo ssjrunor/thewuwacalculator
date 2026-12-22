@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: defines the level scaling table and enemy max off-tune factor
-               used by tune rupture and hack damage.
+  description: resolves Tune level scaling and the enemy Off-Tune multiplier for Tune damage and Hack.
 */
 
 const TUNERPTRLVLS = [
@@ -98,16 +97,20 @@ const TUNERPTRLVLS = [
   255.83427675,
 ] as const
 
-// kuro makes these hard to derive :(
-// clamp levels into the authored table so callers can feed live runtime values safely
+// round the resonator level and clamp it to the table’s range of 1 to 90
 export function getTuneLevel(level: number): number {
   const numeric = Number(level)
   const clamped = Math.max(1, Math.min(90, Number.isFinite(numeric) ? Math.round(numeric) : 1))
   return TUNERPTRLVLS[clamped] ?? TUNERPTRLVLS[1]
 }
 
+// use the neutral factor for hits such as Lucielle’s S1 that ignore the target’s Off-Tune Level
+export function tuneDamageFactor(enemyClass: number, ignoresOffTune = false): number {
+  return ignoresOffTune ? 1 : getEnemyMaxOffTune(enemyClass)
+}
+
 export function getEnemyMaxOffTune(enemyClass: number): number {
   const classMultiplier = enemyClass === 3 || enemyClass === 4 ? 14 : enemyClass === 2 ? 3 : 1
-  // 28 tenths per class multiplier preserves the one-decimal gauge values.
+  // multiply in tenths to retain the gauge’s single decimal place
   return (classMultiplier * 28) / 10
 }

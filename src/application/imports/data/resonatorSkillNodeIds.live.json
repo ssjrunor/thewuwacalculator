@@ -139,6 +139,13 @@
     "introSkill": 1005906,
     "forteCircuit": 1005907
   },
+  "1213": {
+    "normalAttack": 1006501,
+    "resonanceSkill": 1006502,
+    "resonanceLiberation": 1006503,
+    "introSkill": 1006506,
+    "forteCircuit": 1006507
+  },
   "1301": {
     "normalAttack": 1001401,
     "resonanceSkill": 1001402,
@@ -390,6 +397,13 @@
     "resonanceLiberation": 1006303,
     "introSkill": 1006306,
     "forteCircuit": 1006307
+  },
+  "1513": {
+    "normalAttack": 1006401,
+    "resonanceSkill": 1006402,
+    "resonanceLiberation": 1006403,
+    "introSkill": 1006406,
+    "forteCircuit": 1006407
   },
   "1601": {
     "normalAttack": 1000901,

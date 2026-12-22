@@ -1,9 +1,8 @@
 /*
   Author: Runor Ewhro
-  description: centralizes small app/catalog version labels used in exported
-               and locally persisted community-facing data.
+  description: defines the app and game versions used in exports and saved data.
 */
 
 export const APP_VERSION = '0.0.0'
-export const GAME_DATA_VER = '4.0.0'
+export const GAME_DATA_VER = '4.0'
 export const CURRENT_VERSION = GAME_DATA_VER

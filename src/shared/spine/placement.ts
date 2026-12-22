@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: resolves per-resonator spine placement overrides with a stable
-               evaluation fallback.
+  description: selects the portrait focal point and zoom for each resonator.
 */
 
 import type { SpinePlacement } from './SpinePortrait'
@@ -14,6 +13,7 @@ const DEFAULT_EVALUATION_SPINE_PLACEMENT: SpinePlacement = {
 
 const defaults = DEFAULT_EVALUATION_SPINE_PLACEMENT
 
+// center the 4096-unit portrait on each focal point before applying the user’s position and zoom adjustments
 const EVALUATION_SPINE_PLACEMENTS: Record<string, SpinePlacement> = {
   '1412': { x: 1907.173, y: defaults.y, scale: defaults.scale },
   '1411': { x: 1907.173, y: defaults.y, scale: defaults.scale },
@@ -28,6 +28,8 @@ const EVALUATION_SPINE_PLACEMENTS: Record<string, SpinePlacement> = {
   '1312': { x: defaults.x, y: defaults.y - 250, scale: defaults.scale },
   '1308': { x: defaults.x, y: defaults.y + 350, scale: defaults.scale },
   '1512': { x: defaults.x + 250, y: defaults.y + 50, scale: defaults.scale },
+  '1213': { x: defaults.x + 280, y: defaults.y + 180, scale: defaults.scale },
+  '1513': { x: defaults.x + 50, y: defaults.y + 110, scale: defaults.scale },
 }
 
 export function getEvaluationSpinePlacement(resId: string | null): SpinePlacement {

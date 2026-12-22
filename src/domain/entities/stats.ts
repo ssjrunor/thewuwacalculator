@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: defines shared stat, buff, and skill calculation types used
-               across resonator data, final stats, and damage computation.
+  description: defines combat stats, skill scaling, damage entries and Off-Tune contributions.
 */
 
 import type { CondExpr } from '@/domain/gameData/contracts'
@@ -83,8 +82,8 @@ export interface NegEffectBuff {
   multiplier: number
 }
 
-// scoped damage immunities applied against an enemy. a skill deals zero damage when it matches
-// any populated scope: `all`, its `element`, any of its `skillTypes`, or its negative-effect archetype.
+// damage is zero when the skill matches any immunity by element, skill type or negative effect, or when all damage is
+// blocked
 export interface ImmunitySet {
   all: boolean
   elements: AttributeKey[]
@@ -115,7 +114,7 @@ export interface UnifiedBuffPool {
   defIgnore: number
   defShred: number
   dmgVuln: number
-  /** additive bonus applied on top of the native 1.0 (100%) baseline. */
+  /** additive bonus to the base Off-Tune Buildup Rate of 1 */
   offTuneBuildupRate: number
   tuneBreakBoost: number
   finalDmg: number
@@ -151,7 +150,7 @@ export interface FinalStats {
   defIgnore: number
   defShred: number
   dmgVuln: number
-  /** resolved factor; 1 is the native 100% buildup rate. */
+  /** final Off-Tune Buildup Rate, where 1 represents 100% */
   offTuneBuildupRate: number
   tbb: number
   finalDmg: number
@@ -215,7 +214,7 @@ export interface SkillDamageEntry {
   provenance: 'matched' | 'authored' | 'unlinked'
 }
 
-/** one hit's share of a skill's off-tune, before any buildup rate. */
+/** Off-Tune contribution per hit before the buildup rate applies */
 export interface OffTuneHit {
   label: string
   count: number
@@ -225,32 +224,27 @@ export interface OffTuneHit {
   total: number
 }
 
-/** a named addition to a skill's off-tune, on one side of the buildup rate. */
+/** named Off-Tune contribution applied before or after the buildup rate */
 export interface OffTuneSource {
   label: string
   value: number
 }
 
-/**
- * how one execution arrived at its off-tune.
- *
- * unrounded contributions behind the register cell's final gauge value.
- * the readout can name each hit and buff.
- */
+/** unrounded hit and buff contributions to the gauge change for one rotation entry */
 export interface OffTuneTrace {
   /** the gauge before this entry */
   before: number
   /** the gauge after it */
   after: number
-  /** the ceiling the gauge is read against */
+  /** maximum Off-Tune Level for this enemy */
   max: number
-  /** this entry emptied the gauge, which only a tune break does */
+  /** whether Tune Break emptied the gauge */
   reset: boolean
-  /** the gain was dropped: the target still refuses off-tune after a break */
+  /** whether the interval after Tune Break blocked this gain */
   sealed: boolean
-  /** whether this entry occurs after a tune break. */
+  /** whether this entry follows a Tune Break */
   afterBreak: boolean
-  /** this entry is where counting starts again, by mark or by default */
+  /** first entry that can accumulate Off-Tune after a break */
   resume: 'mark' | 'default' | null
   /** the first entry to fill the gauge since the last reset */
   crest: boolean
@@ -258,21 +252,21 @@ export interface OffTuneTrace {
   held: boolean
   hits: OffTuneHit[]
   hitTotal: number
-  /** additions that ride the buildup rate alongside the hits */
+  /** additions multiplied by the same buildup rate as the hits */
   pre: OffTuneSource[]
   preTotal: number
-  /** the rate those were multiplied by */
+  /** buildup rate applied to hits and pre-rate additions */
   rate: number
-  /** what the rate is made of, each as a share of 1 */
+  /** individual contributions to the buildup rate, expressed as fractions */
   rateSources: OffTuneSource[]
   /** (hitTotal + preTotal) x rate */
   rated: number
-  /** additions the rate never touches */
+  /** fixed additions applied after the buildup rate */
   post: OffTuneSource[]
   postTotal: number
-  /** the node's repeat count, which the whole gain is taken through */
+  /** repeat count applied to the total gain */
   repeats: number
-  /** what this entry actually put on the gauge */
+  /** resulting gauge increase for this entry */
   gain: number
 }
 
@@ -292,7 +286,7 @@ export interface SkillDef {
   label: string
   tab: string
   sectionTitle?: string
-  // ordered skill types; the primary display type is always skillType[0]
+  // ordered skill types with the display type at index 0
   skillType: SkillTypeKey[]
   archetype: SkillArch
   aggregationType: SkillAggType
@@ -303,17 +297,19 @@ export interface SkillDef {
   flatValues?: number[]
   fixedDmg?: number
   fixedDmgValues?: number[]
-  /** additional off-tune that is multiplied by off-tune buildup rate. */
+  /** Off-Tune gain multiplied by the buildup rate */
   offTune?: number
-  /** fixed off-tune applied after off-tune buildup rate. */
+  /** fixed Off-Tune gain applied after the buildup rate */
   directOffTune?: number
   scaling: ScalingStats
   skillBuffs?: Partial<ModBuff>
   skillFinalDmg?: number
   skillHealingBonus?: number
   skillShieldBonus?: number
-  // legacy fallback for manually-authored seeds without explicit tune rupture hits
+  // fallback multiplier for Tune Rupture and Hack skills without explicit hits
   tuneRuptureScale?: number
+  // use a multiplier of 1 for enemy Off-Tune without changing the damage type or its other modifiers
+  ignoresOffTune?: boolean
   tuneRuptureCritRate?: number
   tuneRuptureCritDmg?: number
   negativeEffectCritRate?: number
@@ -325,7 +321,7 @@ export interface SkillDef {
   visibleWhen?: CondExpr
   /** team event that adds this response as an attached rotation feature. */
   triggeredBy?: 'teamTuneBreak'
-  /** shifting applications in priority order. Hit indices refer to the skill's hit rows. */
+  /** Shifting applications in priority order, with indices into the skill’s hit list */
   tuneShifting?: Array<{ kind: TuneShifting; when?: CondExpr; hitIndices?: number[] }>
   skillTypeWhen?: Array<{
     when: CondExpr

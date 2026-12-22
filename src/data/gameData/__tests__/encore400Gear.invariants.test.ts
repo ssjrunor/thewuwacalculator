@@ -1,3 +1,8 @@
+/*
+  Author: Runor Ewhro
+  description: checks Echo hit counts, Sonata effects, team buffs and optimizer scores.
+*/
+
 import { beforeAll, describe, expect, it } from 'vitest'
 import { listSkillsFor } from '@/data/catalog/gameDataService'
 import { getResSeedBy } from '@/data/catalog/resonatorSeedService'
@@ -53,11 +58,18 @@ function prepare(runtime: ResRuntime, skillId: string, team: Record<string, ResR
   })!
 }
 
-describe('4.0.0 Echo and Sonata effects', () => {
-  it('keeps Polemos’s repeat coefficient and splits the Wreckborn Siren summons', () => {
+describe('4.0 Echo and Sonata effects', () => {
+  it('applies the Echo hit multipliers and separates Wreckborn Siren’s Intro summon', () => {
     expect(listSkillsFor('echo', '6000244')[0]?.hits).toEqual([
-      { count: 1, multiplier: 0.4104 }, { count: 6, multiplier: 0.1094 },
+      { count: 1, multiplier: 0.4104 }, { count: 6, multiplier: expect.closeTo(0.0912, 8) },
       { count: 1, multiplier: 1.7784 },
+    ])
+    expect(listSkillsFor('echo', '6000236')[0]?.hits).toEqual([
+      { count: 8, multiplier: expect.closeTo(0.2406, 8) }, { count: 1, multiplier: 0.4501 },
+    ])
+    expect(listSkillsFor('echo', '6000237')[0]?.hits).toEqual([{ count: 8, multiplier: expect.closeTo(0.2406, 8) }])
+    expect(listSkillsFor('echo', '6000238')[0]?.hits).toEqual([
+      { count: 1, multiplier: 1.0728 }, { count: 3, multiplier: 0.5364 },
     ])
     for (const id of ['6000234', '6000235']) {
       expect(listSkillsFor('echo', id).map(({ hits }) => hits)).toEqual([
@@ -69,6 +81,30 @@ describe('4.0.0 Echo and Sonata effects', () => {
       hits: [{ count: 1, multiplier: 0.094 }, { count: 6, multiplier: 0.0128 }],
     })
     expect(listSkillsFor('echo', '6000243')[0]?.element).toBe('spectro')
+  })
+
+  it.each([
+    ['tune_concord', 0, 0.2, 16],
+    ['tune_concord', 2, 0.2, 40],
+    ['tune_concord', 2, 0.7, 100],
+    ['tune_rupture', 2, 0.7, 40],
+  ] as const)('uses the recipient’s buildup for Bloodbathed in %s at S%i with %f extra rate', (mode, sequence, rate, boost) => {
+    const anna = runtimeFor('1213')
+    anna.base.sequence = sequence
+    const recipient = runtimeFor('1513')
+    anna.build.team = [anna.id, recipient.id, null]
+    recipient.build.team = [recipient.id, anna.id, null]
+    anna.state.controls['resonator:1213:mode:value'] = mode
+    recipient.state.manualBuffs.modifiers = [
+      { id: 'rate', enabled: true, scope: 'topStat', stat: 'offTuneBuildupRate', value: rate },
+    ]
+    const stats = () => prepare(recipient, liberationId, { [anna.id]: anna }).context.finalStats
+    const before = stats()
+    anna.state.controls['resonator:1213:bloodbathed:shifted'] = true
+    expect(stats().tbb - before.tbb).toBeCloseTo(boost)
+    anna.state.controls['resonator:1213:bloodbathed:bloodthirst'] = 3
+    expect(stats().tbb - before.tbb).toBeCloseTo(boost)
+    expect(stats().dmgBonus - before.dmgBonus).toBe(mode === 'tune_rupture' ? 6 : 3)
   })
 
   it('routes Polemos and Thorns to the incoming teammate', () => {

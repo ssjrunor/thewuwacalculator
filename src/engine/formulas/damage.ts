@@ -1,8 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: computes final skill results for direct damage, support,
-               tune rupture, and negative-effect archetypes by combining
-               final stats, enemy data, and skill metadata.
+  description: calculates damage, healing and shields for individual skills and rotation entries.
 */
 
 import type { EnemyProfile } from '@/domain/entities/appState'
@@ -19,7 +17,7 @@ import type {
 } from '@/domain/entities/stats'
 import { getNegEffectDef, NEG_EFFECT_ELEM } from '@/engine/gameData/negativeEffects'
 import { getNegBase } from '@/engine/formulas/negativeEffects'
-import { getEnemyMaxOffTune, getTuneLevel } from '@/engine/formulas/tuneRupture'
+import { getTuneLevel, tuneDamageFactor } from '@/engine/formulas/tuneRupture'
 import {
   compileSkillRecord,
   FIELD_AMPLIFY,
@@ -35,6 +33,7 @@ import {
 } from '@/engine/formulas/skillRecord.ts'
 import {
   defenseReduction,
+  enemyDefenseBase,
   getEnemyRes,
   resistMult,
   resolveDamageFactors,
@@ -88,9 +87,7 @@ export interface CalcSkillDamageOptions {
   includeSubHits?: boolean
 }
 
-// allocation-free damage output used by compiled rotation execution.
-// the caller provides the storage, so a feature evaluation can contribute its
-// three scalar results without constructing a DamageResult or sub-hit rows
+// write normal, critical and average damage into caller-provided storage during compiled rotation execution
 export interface SkillDamageScoreTarget {
   values: Float64Array
   offset?: number
@@ -101,8 +98,7 @@ interface HitSummary {
   hitCount: number
 }
 
-// the names this file's callers already use, over the shared factor set. the
-// math is implemented in damageFactors so the results pane explains the same numbers
+// map the shared damage factors to the fields used by skill results
 function calcDamageCtx(
     finalStats: FinalStats,
     skill: SkillDef,
@@ -217,7 +213,7 @@ export interface NumericDamageLane {
   immunityElements: number
   immunitySkillTypes: number
   immunityNegative: number
-  // only search replay records reads; normal simulation pays no Set cost
+  // track stat reads during search replay for cache validation
   reads?: Set<number>
 }
 
@@ -276,7 +272,7 @@ function teamDamageLane(
     lane: number,
     finals: Float64Array = state.finals,
 ): NumericDamageLane {
-  // reading derived stats is the point where any deferred rebuild has to land
+  // apply pending stat updates before reading derived values
   syncNumericTeam(state)
   return {
     finals,
@@ -305,8 +301,7 @@ interface MemoizedNumericDamage {
   result: Float64Array
 }
 
-// cache event results within one search using only values read by that
-// invocation; rotation writes still execute in order
+// reuse an event score only when its recorded inputs match, then execute rotation writes in order
 export class NumericDamageMemo {
   private readonly events = new Map<string, MemoizedNumericDamage[]>()
   private readonly enemies = new WeakMap<EnemyProfile, string>()
@@ -359,7 +354,7 @@ export class NumericDamageMemo {
     lane.reads = new Set()
     runNumericDamageKernel(target, lane, skill, enemy, level, combat, multiplier)
     const cells = Uint16Array.from(lane.reads)
-    // bound variants per event; the finite authored event list bounds keys
+    // limit the cached variants for each rotation event
     if (entries.length >= 4) entries.shift()
     entries.push({
       skill, enemy: enemyKey, level, multiplier,
@@ -452,8 +447,7 @@ function numericSkillMultiplier(skill: SkillDef): number {
     : skill.multiplier
 }
 
-// read the rotation register from the damage kernel's numeric final plane
-// without recalculating stats or building context objects
+// read final stats directly from the rotation’s numeric buffers
 export function resolveNumericEffectiveStats(
     state: NumericTeamState,
     laneIndex: number,
@@ -551,12 +545,7 @@ function writeScore(target: SkillDamageScoreTarget, normal: number, crit: number
   target.values[offset + 2] = avg
 }
 
-// canonical damage kernel. every app-facing damage route reaches this function.
-// it reads a flat final-stat lane and can either write only three score scalars
-// or additionally capture the exact per-hit rows from the same arithmetic.
-// the lowered path for ordinary direct damage reads cell indices resolved when
-// the skill was compiled. it iterates through index arrays without strings, maps, or hit
-// objects
+// evaluate one lane of final stats and optionally record each hit alongside the totals
 function runLoweredSkillDamage(
     target: SkillDamageScoreTarget,
     lane: NumericDamageLane,
@@ -600,7 +589,7 @@ function runLoweredSkillDamage(
   const defShred = field(FIELD_DEF_SHRED)
   const enemyDefense = noEnemy
     ? 0
-    : ((8 * enemy.level) + 792) * defenseReduction(defIgnore, defShred)
+    : enemyDefenseBase(enemy) * defenseReduction(defIgnore, defShred)
   const defenseMult = noEnemy
     ? 1
     : (800 + 8 * level) / (800 + 8 * level + Math.max(0, enemyDefense))
@@ -649,8 +638,7 @@ function runNumericDamageKernel(
     multiplierScale: number,
     subHits?: DamageResult['subHits'],
 ): void {
-  // the lowered path omits sub-hit rows. they are display data and do not
-  // contribute another sum
+  // use the precomputed cell indices for direct damage when the caller requests totals only
   if (!subHits) {
     const record = compileSkillRecord(skill)
     if (record.lowered) {
@@ -724,7 +712,7 @@ function runNumericDamageKernel(
     const defShred = numericTop(lane, 'defShred') + numericLayer(lane, skill, 'defShred')
     const enemyDefense = noEnemy
       ? 0
-      : ((8 * enemy.level) + 792) * defenseReduction(defIgnore, defShred)
+      : enemyDefenseBase(enemy) * defenseReduction(defIgnore, defShred)
     const defenseMult = noEnemy
       ? 1
       : (800 + 8 * level) / (800 + 8 * level + Math.max(0, enemyDefense))
@@ -752,6 +740,8 @@ function runNumericDamageKernel(
   if (skill.archetype === 'tuneRupture' || skill.archetype === 'hack' || skill.archetype === 'tuneConcord') {
     const kind = skill.archetype
     let enemyFactor = 1
+    // apply DEF and RES to Tune Rupture and Hack while sharing vulnerability and Tune Break Boost across all three
+    // types
     if (kind !== 'tuneConcord') {
       const baseRes = getEnemyRes(enemy, skill.element)
       if (baseRes === 100) {
@@ -760,7 +750,7 @@ function runNumericDamageKernel(
       }
       const defIgnore = numericTop(lane, 'defIgnore') + numericLayer(lane, skill, 'defIgnore')
       const defShred = numericTop(lane, 'defShred') + numericLayer(lane, skill, 'defShred')
-      const enemyDefense = ((8 * enemy.level) + 792) * defenseReduction(defIgnore, defShred)
+      const enemyDefense = enemyDefenseBase(enemy) * defenseReduction(defIgnore, defShred)
       const defenseMult = (800 + 8 * level) /
         (800 + 8 * level + Math.max(0, enemyDefense))
       enemyFactor = resistMult(baseRes - numericLayer(lane, skill, 'resShred') - numericLayer(lane, skill, 'resIgnore')) * defenseMult
@@ -768,7 +758,7 @@ function runNumericDamageKernel(
     const perHit =
       enemyFactor *
       (1 + (numericTop(lane, 'dmgVuln') + numericLayer(lane, skill, 'dmgVuln')) / 100) *
-      getEnemyMaxOffTune(enemy.class) *
+      tuneDamageFactor(enemy.class, skill.ignoresOffTune) *
       (kind === 'tuneConcord' ? 1 : 1 + numericSkillType(lane, kind, 'dmgBonus') / 100) *
       (1 + numericTop(lane, 'tuneBreakBoost') / 100) *
       (1 + numericTop(lane, 'finalDmg') / 100)
@@ -820,7 +810,7 @@ function runNumericDamageKernel(
     + typeDefShred
   const enemyDefense = noEnemy
     ? 0
-    : ((8 * enemy.level) + 792) * defenseReduction(
+    : enemyDefenseBase(enemy) * defenseReduction(
       typeDefIgnore + (skill.skillBuffs?.defIgnore ?? 0),
       defShred,
     )
@@ -866,7 +856,7 @@ function runNumericDamageKernel(
   writeScore(target, normalTotal, critTotal, avgTotal)
 }
 
-// object compatibility boundary. object stats are packed once, then use the same kernel
+// pack the supplied stats once for the numeric damage calculation
 export function calcSkillDamageScoreInto(
     target: SkillDamageScoreTarget,
     finalStats: FinalStats,
@@ -887,7 +877,7 @@ export function calcSkillDamageScoreInto(
   )
 }
 
-// allocation-free score execution against a prepared three-lane team state
+// write scores into the supplied result for a prepared team
 export function calcPackedSkillDamageScoreInto(
     target: SkillDamageScoreTarget,
     state: NumericTeamState,
@@ -909,7 +899,7 @@ export function calcPackedSkillDamageScoreInto(
   )
 }
 
-// score a supplied final plane using the team's immunity lane
+// score the supplied final stats with the team’s active immunities
 export function calcNumericPlaneSkillDamageScoreInto(
     target: SkillDamageScoreTarget,
     state: NumericTeamState,
@@ -932,7 +922,7 @@ export function calcNumericPlaneSkillDamageScoreInto(
   )
 }
 
-// detailed output is optional capture from the same flat numeric kernel
+// record individual hits during the same calculation as the totals
 export function calcNumericSkillDamage(
     state: NumericTeamState,
     lane: number,
@@ -983,7 +973,7 @@ export function calcNumericPlaneSkillDamage(
   return { normal: values[0]!, crit: values[1]!, avg: values[2]!, subHits }
 }
 
-// object-shaped api for external callers: a packing boundary over the shared kernel
+// pack the caller’s stats for the shared damage calculation
 export function calcSkillDamage(
     finalStats: FinalStats,
     skill: SkillDef,

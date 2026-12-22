@@ -1,13 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: protects authored enemy mechanics that are not represented by
-               resistance rows in the generated enemy catalog.
+  description: checks enemy DEF curves, effect conditions and stack limits against the game catalogs.
 */
 
 import { describe, expect, it } from 'vitest'
 import type { EffectScope, SrcPkg } from '@/domain/gameData/contracts'
 import { mkGameDataRe, listSrcRtFfc } from '@/data/gameData/registry'
 import { evalCond, evalForm } from '@/engine/effects/evaluator'
+import { enemyDefenseBase } from '@/engine/formulas/damageFactors'
+import enemyCatalogRaw from '../../../../public/data/live/enemies/catalog.json?raw'
 import enemySourcesRaw from '../../../../public/data/beta/enemies/sources.json?raw'
 import liveSourcesRaw from '../../../../public/data/live/enemies/sources.json?raw'
 
@@ -31,6 +32,17 @@ function getEnemySource(sources: SrcPkg[], enemyId: string): SrcPkg {
 }
 
 describe('enemy source invariants', () => {
+  it('matches the catalog DEF curve at every published level', () => {
+    const catalog = JSON.parse(enemyCatalogRaw) as { Id: number, Stats: Record<string, { def: number }> }[]
+    for (const { Id, Stats } of catalog) {
+      for (const [level, stats] of Object.entries(Stats ?? {})) {
+        const defense = enemyDefenseBase({ id: String(Id), level: Number(level) })
+        if (defense !== stats.def) expect(defense, `enemy ${Id}, level ${level}`).toBe(stats.def)
+      }
+    }
+    expect(enemyDefenseBase({ id: '340000340', level: 100, source: 'custom' })).toBe(1592)
+  })
+
   it('adds Prowler invisibility as 30% All-Attribute RES', () => {
     for (const sources of [liveSources, betaSources]) {
       const source = getEnemySource(sources, '320000560')
@@ -41,7 +53,7 @@ describe('enemy source invariants', () => {
       }))
     }
   })
-  it('keeps beta and live enemy mechanics identical', () => {
+  it('matches enemy effects in the beta and live catalogs', () => {
     expect(liveSources).toEqual(betaSources)
   })
 

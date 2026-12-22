@@ -1,9 +1,9 @@
 /*
   Author: Runor Ewhro
-  description: renders enemy resistance, level, and authored enemy and team
-               effects from the current scenario.
+  description: displays enemy stats and updates encounter settings and effect controls.
 */
 
+import { enemyDefenseBase } from '@/engine/formulas/damageFactors'
 import { DisplayImage } from '@/shared/ui/DisplayImage'
 import { ContextTrigger } from '@/application/context-menu/ContextTrigger'
 import { useMemo, useState } from 'react'
@@ -74,8 +74,7 @@ interface DragNumProps {
   onChange: (value: number) => void
 }
 
-// pointer movement maps every six pixels to one integer step; a click without movement advances once and wraps at
-// the authored bounds
+// change the value once per six pixels of movement or advance one step on click, wrapping at the configured bounds
 function DragNum({ value, min, max, label, onChange }: DragNumProps) {
   const onPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
     event.preventDefault()
@@ -234,7 +233,7 @@ export function EnemyConsole({
   const [byElem, setByElem] = useState<EnemyElemId | null>(null)
   const [byClass, setByClass] = useState<EnemyClassId | null>(null)
   const [focus, setFocus] = useState<EnemyElemId>(2)
-  // store only expanded ids; all other descriptions stay collapsed
+  // store the IDs of expanded descriptions
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   const isOpen = (id: string) => opened.has(id)
   const toggleOpen = (id: string) => setOpened((current) => {
@@ -259,7 +258,7 @@ export function EnemyConsole({
     [runtime, enemyProfile.id],
   )
 
-  // include fixed-max negative effects even though they expose no control state
+  // include effects with fixed maximum stacks even when they have no control
   const loads = useMemo(
     () => (runtime ? negEffectsFor(runtime, runtimesById) : []),
     [runtime, runtimesById],
@@ -280,7 +279,7 @@ export function EnemyConsole({
     )
   }, [runtime, enemyProfile, simulation])
 
-  // combat-state responders modify tune strain and are grouped with negative-effect sources
+  // group Tune Strain modifiers with the negative effect sources
   const responders = useMemo(() => {
     if (!runtime) return []
     const details = getResDtlsBy()[runtime.id]
@@ -321,6 +320,7 @@ export function EnemyConsole({
     () => new Set(responders.flatMap((entry) => entry.states.map((state) => state.controlKey))),
     [responders],
   )
+  // exclude effects already listed under a resonator’s combat states
   const targetRows = vulns.rows.filter((row) => !responderKeys.has(row.id))
 
   const attrBucket = simulation?.finalStats.attribute ?? null
@@ -328,7 +328,7 @@ export function EnemyConsole({
     attrBucket ? attrBucket.all.resShred + (attrBucket[attributeKey as AttributeKey]?.resShred ?? 0) : 0
   )
 
-  const defense = 8 * enemyProfile.level + 792
+  const defense = enemyDefenseBase(enemyProfile)
   const boost = (1 + vulns.dmgVuln / 100) * (1 + vulns.finalDmg / 100)
   const readings = getEnemyReys(enemyProfile, ELEMENTS).map((row) => {
     const shred = shredFor(row.attributeKey)

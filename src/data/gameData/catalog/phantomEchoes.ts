@@ -47,6 +47,9 @@ export const PHANTOM_ECHO_IDS: readonly string[] = [
   '6000216',
   '6000217',
   '6000220',
+  '6000227',
+  '6000234',
+  '6000236',
 ]
 
 export function getPhantomEchoIcon(id: string): string | null {
