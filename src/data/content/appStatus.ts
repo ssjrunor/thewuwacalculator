@@ -18,7 +18,7 @@ export interface CoverageDomain {
 }
 
 export const STATUS_DATA = {
-  lastUpdated: '31/10/2026',
+  lastUpdated: '22/12/2026',
 
   wallpaper: {
     src: '/assets/app/phoebeW.webp',
@@ -33,17 +33,17 @@ export const STATUS_DATA = {
   ],
   notes: [
     'hello my pookie wookiesss~! (∩˃o˂∩)♡',
-    'updated the app\'s beta game data with 4.0.0\'s beta data. tongue twister?',
+    'updated the app\'s game data with 4.0.0\'s release data.',
   ],
   // consumers join these status records with live catalog counts by key.
   coverage: [
-    { key: 'resonators', title: 'Resonators', status: 'ok', note: 'some missing assets' },
-    { key: 'weapons',    title: 'Weapons',    status: 'ok', note: 'some missing assets' },
-    { key: 'echoes',     title: 'Echoes',     status: 'ok', note: 'some missing assets' },
-    { key: 'enemies',    title: 'Enemies',    status: 'ok', note: 'some missing assets' },
+    { key: 'resonators', title: 'Resonators', status: 'ok', note: '' },
+    { key: 'weapons',    title: 'Weapons',    status: 'ok', note: '' },
+    { key: 'echoes',     title: 'Echoes',     status: 'ok', note: '' },
+    { key: 'enemies',    title: 'Enemies',    status: 'ok', note: '' },
   ] as CoverageDomain[],
   recentChanges: [
-    '4.0 beta update...',
+    '4.0 release update and game assets.',
   ],
 
   knownIssues: [] as string[]
