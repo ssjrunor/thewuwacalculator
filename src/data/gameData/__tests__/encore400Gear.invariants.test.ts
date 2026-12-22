@@ -40,6 +40,7 @@ function runtimeFor(id: string) {
   return runtime
 }
 
+// use zero stat values to isolate the effects of the main Echo and set bonuses
 function echoesFor(ids: string[], set: number): EchoInstance[] {
   return ids.map((id, index) => ({
     id, set, uid: id, mainEcho: index === 0,

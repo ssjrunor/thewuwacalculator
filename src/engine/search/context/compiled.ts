@@ -349,7 +349,7 @@ export function makeOptContext(options: {
   }
 }): CompTargetSkill {
   const { resonatorId, runtime, skill, finalStats, enemy, combatState } = options
-  // Suisui's ER conversion applies only when all source controls are enabled and this member is the resolved recipient.
+  // apply Suisui’s ER conversion to the selected recipient when all three controls are active
   const reflectingTarget = getScopedTargetSelection(options.selectedTargets, runtime.id, 'team:1110:reflecting_shadows')?.value
   const reflectingShadows = resonatorId === '1110'
     && (reflectingTarget ?? options.activeResonatorId ?? runtime.id) === runtime.id

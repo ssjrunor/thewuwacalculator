@@ -40,6 +40,7 @@ describe('enemy source invariants', () => {
         if (defense !== stats.def) expect(defense, `enemy ${Id}, level ${level}`).toBe(stats.def)
       }
     }
+    // custom targets use the standard DEF curve even when their ID matches a catalog exception
     expect(enemyDefenseBase({ id: '340000340', level: 100, source: 'custom' })).toBe(1592)
   })
 
