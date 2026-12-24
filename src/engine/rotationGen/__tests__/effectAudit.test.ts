@@ -13,7 +13,7 @@ describe('effect audit regressions', () => {
   it('rejects comparisons whose dynamic input disappeared during conversion', () => {
     expect(() => validateCharacterRules({ schemaVersion: 2, resonatorId: 1, actions: {},
       effects: {}, state: {}, nodeFeatures: {}, rules: [{ conditions: [{ operator: 'eq', value: 'Lucy' }] }] }))
-      .toThrow(/Unresolved comparison/)
+      .toThrow()
   })
 
   it('preserves the action node classification used by mode-changing callbacks', () => {

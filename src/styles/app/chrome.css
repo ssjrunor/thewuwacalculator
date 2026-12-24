@@ -158,7 +158,7 @@ body,
 :root.ax-front .ax-head { padding: 1.5rem 4.5rem 1rem; opacity: 1 }
 
 .ax:not(:has(.hm)) .ax-head:not(:hover, :focus-within) .ax-w:not(.is-at) { opacity: 0.2 }
-.ax:not(:has(.hm)) .ax-head:not(:hover, :focus-within) :is(.ax-sep, .ax-mark, .ax-stamp, .ax-drop-holder:not(:has(> .tooltip-trigger))) { opacity: 0.4; }
+.ax:not(:has(.hm)) .ax-head:not(:hover, :focus-within) :is(.ax-sep, .ax-mark, .ax-stamp:not(.is-held), .ax-drop-holder:not(:has(> .tooltip-trigger))) { opacity: 0.4; }
 .ax-chrome:has(.lbs) .ax-head[data-stuck] {
   background: color-mix(in srgb, var(--bg) 96%, transparent);
 }
@@ -312,6 +312,8 @@ body,
 }
 
 .ax .ax-stamp__dot.is-warn { background: var(--warning, #e0a33c); }
+.ax .ax-stamp__dot.is-bad { background: var(--danger, #e5534b); }
+.ax .ax-stamp.is-held > span:nth-child(2) { color: var(--text); }
 
 .ax .ax-drop-holder { position: relative; display: inline-flex; align-items: center; align-self: center; }
 

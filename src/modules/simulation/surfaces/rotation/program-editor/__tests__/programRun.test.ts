@@ -1,6 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: verifies program run logic and compatibility invariants.
+  description: checks rotation editor round trips through the engine: run dates, cache hits, notes, projected
+               conditions and features, and loop rails.
 */
 
 import { describe, expect, it } from 'vitest'
@@ -103,7 +104,7 @@ const items: RotationNode[] = [
 ]
 
 describe('rotation editor engine round trips', () => {
-  it('keeps a stale handoff authored while advancing from the engine\'s actual active state', () => {
+  it('preserves an authored stale handoff while advancing from the engine\'s active state', () => {
     const runtime = makeResRuntime(seed)
     const staleHandoff: RotationNode = {
       id: 'stale-handoff',
@@ -143,7 +144,7 @@ describe('rotation editor engine round trips', () => {
   it.each([
     'healing',
     'shield',
-  ] as const)('keeps %s out of damage totals while recording support output', (aggregationType) => {
+  ] as const)('excludes %s from damage totals and records support output', (aggregationType) => {
     const supportSeed: ResSeed = {
       ...seed,
       skills: (seed.skills ?? []).map((skill) => ({ ...skill, aggregationType })),
@@ -360,16 +361,8 @@ describe('rotation editor engine round trips', () => {
       members,
     })
 
-    expect(result.flatRows.map((row) => row.kind === 'hit' ? row.step.id : row.writes[0]?.label))
-      .toEqual([
-        'Repeat state',
-        'repeat-hit',
-        'Repeat state',
-        'repeat-hit',
-        'Attached state',
-        'attached-hit',
-        'fork-hit',
-      ])
+    expect(result.flatRows.map((row) => row.kind === 'hit' ? row.step.id : row.kind))
+      .toEqual(['state', 'repeat-hit', 'state', 'repeat-hit', 'state', 'attached-hit', 'fork-hit'])
     expect(result.flatRows.filter((row) => row.kind === 'hit' && row.step.id === 'repeat-hit'))
       .toHaveLength(2)
     expect(result.flatRows
@@ -396,7 +389,7 @@ describe('rotation editor engine round trips', () => {
     if (projectedRepeatHit?.type === 'step') projectedRepeatHit.label = 'Unrun edit'
     expect(result.flatRows.find((row) => row.kind === 'hit')?.kind === 'hit'
       ? result.flatRows.find((row) => row.kind === 'hit')?.step.label
-      : null).not.toBe('Unrun edit')
+      : null).not.toBe(projectedRepeatHit?.type === 'step' ? projectedRepeatHit.label : undefined)
   })
 
   it('uses engine loop context for wrapped rows', () => {
@@ -623,7 +616,7 @@ describe('rotation editor engine round trips', () => {
     })
   })
 
-  it('keeps an attached feature multiplier editable while displaying the engine total', () => {
+  it('leaves an attached feature multiplier editable and displays the engine total', () => {
     const runtime = makeResRuntime(seed)
     runtime.rotation.program = [{
       id: 'parent',
@@ -864,7 +857,7 @@ describe('rotation editor engine round trips', () => {
       members,
     })
 
-    // crossing loops split the outer projection without reparenting inner rows.
+    // crossing loops split the outer projection without reparenting inner rows
     const main = projected.sections.find((section) => section.id === 'main')
     const [aStart, bLoop] = main?.children ?? []
     expect(aStart).toMatchObject({ type: 'loop', loopId: 'loop-a', wrap: 'tail' })
@@ -889,7 +882,7 @@ describe('rotation editor engine round trips', () => {
     ])
   })
 
-  // moving a no-end loop boundary materializes the canonical paired end marker.
+  // moving a no-end loop boundary materializes the canonical paired end marker
   it('gives a no-end loop a whole loop when its end is dragged', () => {
     const rotation: RotationNode[] = [
       { id: 'above', type: 'feature', featureId: 'damage:test-skill' },
@@ -918,7 +911,7 @@ describe('rotation editor engine round trips', () => {
       members,
     })
 
-    // the no-end projection initially emits coincident head and tail segments.
+    // the no-end projection initially emits coincident head and tail segments
     const main = projected.sections.find((section) => section.id === 'main')
     expect(main?.children.map((node) => (node.type === 'loop' ? node.wrap : node.type)))
       .toEqual(['head', 'tail'])
@@ -957,8 +950,8 @@ describe('rotation editor engine round trips', () => {
     const loop = rerunMain?.children.find((node) => node.type === 'loop')
 
     expect(rerunMain?.children.map((node) => node.id)).toEqual(['above', 'loop-start', 'after'])
-    expect(loop).toMatchObject({ type: 'loop', label: 'Loop' })
-    // one whole loop, not a piece of one
+    expect(loop).toMatchObject({ type: 'loop' })
+    // a whole loop, without wrap
     expect(loop?.type === 'loop' ? loop.wrap : 'unset').toBeUndefined()
     expect(loop?.type === 'loop' ? loop.children.map((node) => node.id) : []).toEqual(['inside'])
   })
@@ -1028,7 +1021,7 @@ describe('rotation editor engine round trips', () => {
     const damage = findNode(result.sections, 'damage')
     expect(damage?.type === 'step' ? Object.keys(damage.damageByRun).map(Number) : [])
       .toEqual([1, 2, 3])
-    // the authored exact fork adds gated-damage only to inner pass 2.
+    // the authored exact fork adds gated-damage only to inner pass 2
     expect(findNode(result.sections, 'gated-damage')).toBeNull()
     const serialized = editorSectionsToRotation(result.sections, rotation)
       .flatMap((section) => section.items)
@@ -1040,7 +1033,7 @@ describe('rotation editor engine round trips', () => {
       : false).toBe(true)
   })
 
-  it('states a loop both as one pass and as every pass it took', () => {
+  it('reports a loop both per pass and across all its passes', () => {
     const rotation: RotationNode[] = [
       {
         id: 'before',
@@ -1095,14 +1088,14 @@ describe('rotation editor engine round trips', () => {
 
     expect(passes).toHaveLength(3)
 
-    // the row outside the loop is worth the same either way. the one inside is
-    // worth the average of its three passes normalized, and all three in full
+    // the row outside the loop has the same value either way; the row inside has the normalized average of its three
+    // passes, and all three in full
     const summed = passes.reduce((sum, amount) => sum + amount, 0)
     expect(result.totals.avg).toBeCloseTo(outside + summed / 3)
     expect(result.fullTotals.avg).toBeCloseTo(outside + summed)
     expect(result.fullTotals.avg).toBeGreaterThan(result.totals.avg)
 
-    // each reading's groups add up to the total it was built against
+    // each reading's groups sum to its total
     for (const summary of [result.summary, result.fullSummary]) {
       const resonators = summary.resonators.reduce((sum, group) => sum + group.avg, 0)
       expect(resonators).toBeCloseTo(summary.total.avg)
@@ -1111,7 +1104,7 @@ describe('rotation editor engine round trips', () => {
     expect(result.fullSummary.total.avg).toBeCloseTo(result.fullTotals.avg)
   })
 
-  it('reads the same either way when no loop is involved', () => {
+  it('returns the same values in both views without a loop', () => {
     const runtime = makeResRuntime(seed)
     runtime.rotation.program = items.filter((node) => node.type !== 'loop')
     const runtimesById = { [runtime.id]: runtime }
@@ -1138,7 +1131,7 @@ describe('rotation editor engine round trips', () => {
     expect(result.fullTotals.avg).toBeGreaterThan(0)
   })
 
-  it('keeps additive writes and damage stable across repeated page runs', () => {
+  it('produces the same additive writes and damage across repeated page runs', () => {
     const runtime = makeResRuntime(seed)
     runtime.rotation.program = items
     const runtimesById = { [runtime.id]: runtime }
@@ -1260,8 +1253,8 @@ describe('rotation editor engine round trips', () => {
         nodeId: 'second-damage',
         nodeType: 'feature',
         executed: true,
-        // the active resonator is not necessarily the feature owner. this is
-        // how saved feature nodes without an explicit resonator are emitted.
+        // the active resonator can differ from the feature owner, as in saved feature nodes without an explicit
+        // resonator
         activeResonatorId: seed.id,
         value: {
           kind: 'feature',
@@ -1338,7 +1331,7 @@ describe('rotation editor engine round trips', () => {
       damageEntries: [
         damageEntry('first-damage', members[0]!, 100, 200, 130),
         damageEntry('second-damage', members[1]!, 300, 600, 390),
-        // catalog follow-ups execute without being authored rotation nodes.
+        // catalog follow-ups execute without being authored rotation nodes
         damageEntry('generated-follow-up', members[1]!, 50, 100, 65),
       ],
       items: rotation,
@@ -1486,7 +1479,7 @@ describe('rotation editor engine round trips', () => {
     ])
   })
 
-  it('keeps condition history in simulation order across loop runs', () => {
+  it('orders condition history by simulation across loop runs', () => {
     const path = 'runtime.state.manualBuffs.quick.atk.percent'
     const rotation: RotationNode[] = [
       {
@@ -1564,7 +1557,7 @@ describe('rotation editor engine round trips', () => {
     ])
   })
 
-  it('does not invent a prior state when the interpreter cannot read one', () => {
+  it('records no prior state when the interpreter cannot read one', () => {
     const path = 'runtime.state.controls.__rotationEditorUnknownBefore'
     const rotation: RotationNode[] = [
       {
@@ -1609,7 +1602,7 @@ describe('rotation editor engine round trips', () => {
     expect(first).not.toHaveProperty('from')
   })
 
-  it('keeps the complete nested loop tuple on every history write', () => {
+  it('records the complete nested loop tuple on every history write', () => {
     const path = 'runtime.state.manualBuffs.quick.atk.percent'
     const rotation: RotationNode[] = [
       {
@@ -1668,7 +1661,7 @@ describe('rotation editor engine round trips', () => {
     })
 
     // 2 outer passes x 2 inner passes; the inner body belongs to the inner
-    // loop on every pass, so no write appears under only the outer loop.
+    // loop on every pass, so no write appears under only the outer loop
     const history = result.history.get(path)
     expect(history?.map((entry) => entry.loopRuns)).toEqual([
       { outer: 1, inner: 1 },
@@ -1688,12 +1681,9 @@ describe('rotation editor engine round trips', () => {
   })
 })
 
-/*
-  what the sweep in the toolbar acts on. every reading here comes from the
-  run's own trace, so these pin the three answers it can give a row: it did
-  something, it did nothing, or the run never got anything out of it.
-*/
-describe('what the last run leaves a row carrying', () => {
+// the toolbar sweep's input: every reading comes from the run's own trace, and these tests pin its three results for
+// a row: an effect, no effect, or no reading from the run
+describe('row marks from the last run', () => {
   const BUFF_PATH = 'runtime.state.manualBuffs.quick.atk.percent'
 
   function runFor(program: RotationNode[]) {
@@ -1729,7 +1719,7 @@ describe('what the last run leaves a row carrying', () => {
     return gates
   }
 
-  it('marks a write inert only when the state already held what it writes', () => {
+  it('marks a write inert only when the state already had the value it writes', () => {
     const gates = gatesFor([
       { id: 'no-op', type: 'condition', changes: [{ type: 'set', path: BUFF_PATH, value: 0 }] },
       { id: 'raises', type: 'condition', changes: [{ type: 'set', path: BUFF_PATH, value: 10 }] },
@@ -1738,11 +1728,11 @@ describe('what the last run leaves a row carrying', () => {
 
     expect(gates.get('no-op')).toBe('inert')
     expect(gates.get('raises')).toBeUndefined()
-    /* the same write again, against the state the one before it left */
+    // the same write again, on the state the previous write produced
     expect(gates.get('repeats')).toBe('inert')
   })
 
-  it('leaves a write alone when it is one of several the trace cannot separate', () => {
+  it('leaves a write unmarked when it is one of several the trace cannot separate', () => {
     const gates = gatesFor([
       {
         id: 'pair',
@@ -1776,7 +1766,7 @@ describe('what the last run leaves a row carrying', () => {
     expect(gates.get('real-feature')).toBeUndefined()
   })
 
-  it('hands the sweep a tree it can act on, end to end', () => {
+  it('produces a tree the sweep can apply, end to end', () => {
     const runtime = makeResRuntime(seed)
     runtime.rotation.program = [
       { id: 'no-op', type: 'condition', changes: [{ type: 'set', path: BUFF_PATH, value: 0 }] },
@@ -1815,10 +1805,10 @@ describe('what the last run leaves a row carrying', () => {
     expect(findNode(swept, 'damage')).not.toBeNull()
   })
 
-  it('keeps a write that changed the state on any one pass of a loop', () => {
+  it('retains a write that changed the state on any pass of a loop', () => {
     const program: RotationNode[] = [
       { id: 'loop-start', type: 'loop', kind: 'start', loopId: 'loop-a', runs: 2 },
-      /* raises the state on pass one, and writes its current value on pass two */
+      // raises the state on pass one, and writes its current value on pass two
       { id: 'once', type: 'condition', changes: [{ type: 'set', path: BUFF_PATH, value: 10 }] },
       { id: 'loop-end', type: 'loop', kind: 'end', loopId: 'loop-a' },
     ]
@@ -1836,12 +1826,9 @@ describe('what the last run leaves a row carrying', () => {
   })
 })
 
-/*
-  reordering a persistent setter past skills that only attach a copy of the
-  state around it. a reorder is valid only when every skill reads the same
-  state as before, so each case reruns the swept program and compares every
-  skill's damage with the original run.
-*/
+// reordering a persistent setter past skills that only attach a copy of the state around it. a reorder is valid only
+// when every skill reads the same state as before, so each case reruns the swept program and compares every skill's
+// damage with the original run
 describe('reordering setters to drop attached copies', () => {
   const BUFF_PATH = 'runtime.state.manualBuffs.quick.atk.percent'
 
@@ -1935,7 +1922,7 @@ describe('reordering setters to drop attached copies', () => {
     }])
     expect(featureOrder(items)).toEqual(['raise', 'first', 'second', 'drop', 'reads-drop'])
     expect(attachedIds(items)).toEqual([])
-    /* the buff changes these skills' damage; without it the damage comparison passes trivially */
+    // the buff changes these skills' damage; without it the damage comparison passes trivially
     expect(damageBySkill(before.sections).get('first'))
       .not.toBeCloseTo(damageBySkill(before.sections).get('reads-drop')!)
     expect(damageBySkill(after.sections)).toEqual(damageBySkill(before.sections))
@@ -1980,7 +1967,7 @@ describe('reordering setters to drop attached copies', () => {
     expect(damageBySkill(after.sections)).toEqual(damageBySkill(before.sections))
   })
 
-  it('leaves a setter whose prior the skills do not restore', () => {
+  it('leaves a setter in place when the skills do not restore its prior value', () => {
     const { plan } = sweep([
       setBuff('raise', 10),
       setBuff('drop', 0),

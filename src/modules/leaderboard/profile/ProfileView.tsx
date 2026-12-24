@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: a player's profile and every build they submitted, with the saved and account tabs on the viewer's own.
+  description: displays a player's builds and the account tabs available to the viewer.
 */
 
 import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react'
@@ -10,14 +10,14 @@ import { Copy, ExternalLink, Link2, Palette, PenLine, Pin, PinOff, Search, Venet
 import type { MenuEntry } from '@/shared/ui/CtxMenu.tsx'
 import type { PlayerProfileResponse } from '@/domain/leaderboard/api'
 import { queryClient } from '@/shared/lib/queryClient'
-import { lbApi } from '../core/api/client'
 import { lbKeys, lbq } from '../core/api/queries'
-import { canWrite, startActing, changed } from '../viewer/session'
+import { canWrite } from '@/application/account/session'
+import { actAsPlayer, changed } from '../viewer/session'
 import { failed } from '../core/toasts'
-import { can } from '@/domain/leaderboard/permissions'
+import { can } from '@/domain/app/permissions'
 import { troubleOf } from '../viewer/sanctions'
 import { isSection } from './account/sections'
-import { errorText } from '../core/errors'
+import { errorText } from '@/application/server/errors'
 import { resName, wpnOf } from '../core/game'
 import { pinOf, standingOf } from '../people/players'
 import { playerPath, type Who } from '../core/routes'
@@ -44,6 +44,8 @@ import { More } from './More'
 import { SORT_BY, type Sort } from './sort'
 import { Guest, NoUid } from './EmptyProfile'
 import { AccountTab, ProfileEditor, tabLoading } from './lazyTabs'
+import { appApi } from '@/application/server/api'
+import { appq } from '@/application/server/queries'
 
 // one player's list, with the resonator in place of the player
 const OWN_LIST = { res: true, self: true }
@@ -59,7 +61,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const [sort, setSort] = useLbPref('profile', 'sort')
   const [tab, setTab] = useProfileTab(own)
   const [q, setQ] = useState('')
-  // while a draft is open, the own profile shows it
+  // render the draft on the viewer's profile while editing
   const drafting = useDraftState()
   const draft = own ? drafting.draft : null
   const editing = draft != null
@@ -68,7 +70,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const [open, setOpen, toggle] = useOpen()
 
   const uid = who?.uid ?? null, buildId = who?.buildId ?? '', slug = who?.slug
-  // the own profile is read privately, with hidden builds across all the viewer's uids
+  // include hidden builds across all linked UIDs in the private profile
   const myUids = own ? me?.uids ?? [] : []
   const focus = myUids[0] ?? null
   const ownUid = focus?.uid ?? null
@@ -78,8 +80,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const base: PlayerProfileResponse | null = read.data ?? null
   const profile = applyDraft(base, draft)
   const error = read.error
-  // replace an address by uid, build or earlier slug with the account's current one (/leaderboard/p/<slug>); the
-  // owner's own page stays at /me
+  // canonicalize public profile URLs to the current slug and preserve /me for the owner
   const home = base?.slug ? playerPath({ uid: null, buildId: '', slug: base.slug }) : null
   const moveTo = who && home && plainPath(pathname) !== plainPath(home) ? home : null
   useEffect(() => {
@@ -88,7 +89,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
     navigate(`${moveTo}${query}`, { replace: true })
   }, [moveTo, base, own, navigate, query])
 
-  // the pin count and the viewer's own pin, by uid, or by a build when the uid is hidden
+  // resolve pins by build ID when the UID is hidden
   const socialRef = profile ? profile.uid ?? profile.builds[0]?.buildId ?? null : null
   // the identifier a curator acts as the person by: their account's address, else their uid
   const actAs = profile && can(me?.account?.roles ?? [], 'accounts.act') ? profile.slug ? { slug: profile.slug } : profile.uid ? { uid: profile.uid } : null : null
@@ -96,7 +97,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const socialRead = useQuery({ ...lbq.playerSocial(socialRef ?? ''), enabled: Boolean(socialRef) })
   const social = socialRead.isError ? null : socialRead.data
   // an active mute, suspension or ban marks the Account tab
-  const sanctionsRead = useQuery({ ...lbq.sanctions(), enabled: own && Boolean(me?.account) })
+  const sanctionsRead = useQuery({ ...appq.sanctions(), enabled: own && Boolean(me?.account) })
   const trouble = own ? troubleOf(me, sanctionsRead.data?.sanctions) : null
   const search = new URLSearchParams(query)
 
@@ -104,7 +105,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
   const rows = useMemo(() => base ? base.builds.map((b) => fromPlayer(base, b)) : [], [base])
   useEffect(() => seeRows(rows), [rows])
   // featured builds first, in the owner's order, then the rest by the selected sort
-  const featured = profile?.profile?.featured
+  const featured = profile?.featured
   const sorted = useMemo(() => {
     const lead = (x: Row) => { const i = featured?.indexOf(x.buildId) ?? -1; return i < 0 ? Infinity : i }
     const by = (a: Row, b: Row) => sort === 'res'
@@ -125,13 +126,13 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
 
   const name = playerName({ name: profile.name })
   const hidden = own ? Boolean(focus?.hideUid) : !profile.uid
-  // only the owner can open an anonymous profile
+  // restrict anonymous profile access to the owner
   const anonymous = own && Boolean(focus?.anonymous)
   const shownUid = own ? ownUid : profile.uid
   const pin = pinOf(profile, standing)
   const pinned = pin ? playerPinned(pins, pin) : false
   const best = standing.best
-  // add the viewer's own pin to the count, which was read before it
+  // add the viewer's pin to the count from the earlier query
   const pinnedBy = social?.followers == null ? null
     : social.followers + (pinsOnAccount() && !own ? Number(pinned) - Number(social.following) : 0)
   const doc = profile.profile
@@ -147,8 +148,8 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
     ...(pin ? [{ id: 'profile:pin', label: pinned ? 'Unpin player' : 'Pin player', icon: pinned ? <PinOff size="1em" /> : <Pin size="1em" />, onSelect: () => togglePlayerPin(pin) }] : []),
     { id: 'profile:copy', label: 'Copy link', icon: <Link2 size="1em" />, onSelect: () => links.copy(linkPath()) },
   ]
-  const avatar = doc?.avatar ? lbApi.mediaUrl(doc.avatar) : null
-  const banner = doc?.banner ? lbApi.mediaUrl(doc.banner) : null
+  const avatar = doc?.avatar ? appApi.mediaUrl(doc.avatar) : null
+  const banner = doc?.banner ? appApi.mediaUrl(doc.banner) : null
   const canSave = Boolean(me?.account)
   const shownName = doc?.displayName ?? name
   const editProfile = () => canWrite(me) ? base && beginDraft(base) : navigate(accountAt('signin'), { replace: true })
@@ -166,8 +167,6 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
     }))
   }
 
-  // a player's accent sets their whole page's colours: the leaderboard colour (--res) and the app accent its controls
-  // read
   const ink = doc?.accent ? { '--res': doc.accent, '--accent': doc.accent, '--accent-2': `color-mix(in srgb, ${doc.accent} 74%, var(--text))` } as CSSProperties : undefined
   return (
     <main className={`lpage pf${ink ? ' tint' : ''}`} style={ink}>
@@ -197,7 +196,7 @@ export function ProfileView({ who, own }: { who: Who | null; own: boolean }) {
         </> : <>
           {pin ? <Ib icon={Pin} label={pinned ? 'Unpin player' : 'Pin player'} on={pinned} className="txt" onClick={() => togglePlayerPin(pin)}>{pinned ? 'Pinned' : 'Pin'}</Ib> : null}
           <CopyIb icon={Link2} label="Copy link" text={linkTo} />
-          {actAs ? <Ib icon={VenetianMask} label="Act as" onClick={() => startActing(actAs).catch(failed)} /> : null}
+          {actAs ? <Ib icon={VenetianMask} label="Act as" onClick={() => actAsPlayer(actAs).catch(failed)} /> : null}
           {socialRef ? <More refKey={socialRef} social={social} /> : null}
         </>}
         rows={rows} featured={featured ?? []} open={tab === 'builds' ? open : null} onOpen={openFeatured}

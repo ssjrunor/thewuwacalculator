@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: the viewer's saved builds, newest first: the account's, or this browser's while signed out.
+  description: lists the viewer's saved builds in reverse chronological order.
 */
 
 import { useQueries, useQuery } from '@tanstack/react-query'
@@ -10,7 +10,7 @@ import type { BookmarksResponse } from '@/domain/leaderboard/api'
 import { queryClient } from '@/shared/lib/queryClient'
 import { lbApi } from '../core/api/client'
 import { lbKeys, lbq } from '../core/api/queries'
-import { errorText } from '../core/errors'
+import { errorText } from '@/application/server/errors'
 import { grp, initialOf, monthDay, pct1, playerName } from '../core/text'
 import { resName, scoreInk, wpnOf, resThumb } from '../core/game'
 import { useScope } from '../core/scope'
@@ -21,7 +21,7 @@ import { linkEntries, useLinkAct } from '../menus/menus'
 import { failed } from '../core/toasts'
 
 type Saved = BookmarksResponse['builds'][number]
-// read scores for the first rows only; the others load theirs when opened
+// defer scores beyond the initial rows until the build opens
 const SCORED = 40
 
 export function SavedView({ local = false }: { local?: boolean }) {
@@ -35,7 +35,7 @@ export function SavedView({ local = false }: { local?: boolean }) {
   const details = useQueries({ queries: (list ?? []).slice(0, SCORED).map((b) => lbq.build(b.buildId)) })
   const detail = Object.fromEntries((list ?? []).slice(0, SCORED).map((b, index) => [b.buildId, details[index]?.data]))
 
-  // a build opens on its player's profile, or on its board for an anonymous player, who has no profile
+  // open anonymous builds on the board and other builds on the player's profile
   const target = (b: Saved) => b.player.anonymous ? boardPath(b.resonatorId) : `${playerTo({ uid: b.player.uid, buildId: b.buildId, slug: b.player.slug })}?build=${b.buildId}`
 
   // remove the row at once and restore it when the unsave is refused

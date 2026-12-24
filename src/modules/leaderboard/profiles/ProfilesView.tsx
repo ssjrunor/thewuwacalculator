@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: the profiles index: every uid with a public profile, sorted, filtered and searched on the service.
+  description: lists public profiles with sorting, filtering and search.
 */
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
@@ -10,7 +10,7 @@ import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Search } from 'lucide-react'
 import type { ProfileSort } from '@/domain/leaderboard/api'
 import { lbq } from '../core/api/queries'
-import { ownsPlayer } from '../viewer/session'
+import { ownsPlayer } from '@/application/account/session'
 import { plural } from '../core/text'
 import { SERVERS, SERVER_INK } from '../core/game'
 import { useScope } from '../core/scope'
@@ -19,7 +19,7 @@ import { PageTitle } from '../core/ui/PageHead'
 import { ProfileRow } from '../people/ProfileRow'
 
 const SORTS: Array<[ProfileSort, string]> = [['upload', 'Last upload'], ['age', 'Profile age'], ['builds', 'Builds'], ['name', 'Name']]
-// the delay after typing before the search is sent
+// search debounce interval
 const TYPE_MS = 220
 
 export function ProfilesView() {

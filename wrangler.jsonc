@@ -1,3 +1,6 @@
+// Author: Runor Ewhro
+// description: configures site worker routes, assets and bindings for each environment.
+
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "thewuwacalculator",
@@ -5,8 +8,6 @@
   "compatibility_date": "2026-04-09",
   "keep_vars": true,
   "vars": {
-    "GOOGLE_CLIENT_ID": "309991415986-jhmb0m80e3j5erkvfvbl7dsvt7na9btf.apps.googleusercontent.com",
-    "GOOGLE_REDIRECT_URI": "https://thewuwacalculator.com/",
     "VITE_GOOGLE_CLIENT_ID": "309991415986-jhmb0m80e3j5erkvfvbl7dsvt7na9btf.apps.googleusercontent.com"
   },
   "assets": {
@@ -24,19 +25,19 @@
       "id": "c924c643843143c9bf95b13111e25de4"
     }
   ],
-  // /api/lb/* goes to the leaderboard api worker (services/leaderboard/wrangler.jsonc).
+  // forward every /api request to the app's server (services/app); the share pages read SHARES here
   "services": [
-    { "binding": "LEADERBOARD", "service": "twc-leaderboard-api" }
+    { "binding": "SERVER", "service": "twc-leaderboard-api" }
   ],
   "env": {
-    // the leaderboard beta: the app with the boards, on its own host. bindings are not inherited from the top level
+    // redeclare bindings for the leaderboard beta host because Wrangler environments do not inherit them
     "beta": {
       "workers_dev": false,
       "routes": [{ "pattern": "beta.thewuwacalculator.com", "custom_domain": true }],
       "vars": {},
       "kv_namespaces": [],
       "services": [
-        { "binding": "LEADERBOARD", "service": "twc-leaderboard-api" }
+        { "binding": "SERVER", "service": "twc-leaderboard-api" }
       ]
     }
   }

@@ -13,7 +13,7 @@ const ROOT = __dirname
 const LAYERS: Record<string, number> = {
   core: 0, media: 0, hover: 1, viewer: 2, menus: 3, people: 4, build: 5,
   board: 6, boards: 6, activity: 6, profiles: 6, profile: 6, staff: 6, previews: 6,
-  chrome: 7, page: 8, api: 9,
+  chrome: 7, page: 8, entry: 9,
 }
 // folders on one layer that cannot import each other: each is its own page, or its own kind of code
 const ISOLATED = new Set(['core', 'media', 'board', 'boards', 'activity', 'profiles', 'profile', 'staff', 'previews'])
@@ -48,7 +48,7 @@ describe('the leaderboard dependency rule', () => {
   })
 
   it('is imported from outside only through its entry points', () => {
-    const ENTRIES = new Set(['api/page', 'api/head', 'api/submitBar', 'api/submit', 'api/prefetch'])
+    const ENTRIES = new Set(['entry/page', 'entry/head', 'entry/submitBar', 'entry/submit', 'entry/prefetch'])
     const outside = resolve(ROOT, '../..')
     const broken: string[] = []
     const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {

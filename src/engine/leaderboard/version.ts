@@ -6,5 +6,5 @@
                versions.
 */
 
-export const LEADERBOARD_ENGINE_VER = 'lb-engine-beta-10'
-export const ROTATION_GEN_VER = 'rotation-gen-beta-8'
+export const LEADERBOARD_ENGINE_VER = 'lb-engine-beta-11'
+export const ROTATION_GEN_VER = 'rotation-gen-beta-9'

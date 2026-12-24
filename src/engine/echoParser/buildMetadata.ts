@@ -30,9 +30,9 @@ export interface RawBuildScreenshotReadings {
   skillLevelText: RawCoreSkillLevels
   attribute: AttributeKey | null
   activeSequences: boolean[]
-  // what the name span held: no gold ink (a blank name), art behind the letters, or a clean name
+  // what the name span contained: no gold ink (a blank name), art behind the letters, or a clean name
   playerNameInk?: PlayerNameInk
-  // the name is one model's guess that no second read agreed with (a chinese card's non-latin name)
+  // the name is one model's guess that no second read matched (a chinese card's non-latin name)
   playerNameUnconfirmed?: boolean
 }
 
@@ -44,9 +44,9 @@ export interface ParsedBuildMetadata {
     uid: string | null
     // both uid reads were complete and identical; the leaderboard requires this
     uidAgreed?: boolean
-    // what the name span held, when the parser looked
+    // what the name span contained, when the parser read it
     nameInk?: PlayerNameInk
-    // the name is one model's guess that no second read agreed with
+    // the name is one model's guess that no second read matched
     nameUnconfirmed?: boolean
   }
   resonator: {
@@ -86,10 +86,9 @@ function parseUid(value: string): string | null {
   return runs.find((run) => run.length === UID_LENGTH) ?? null
 }
 
-// the check read is digits-only, so the "UID:" label's I or colon comes back
-// as a leading digit ("1500395087"). the label always precedes the number,
-// so the check's last nine digits are its uid. this cannot invent a uid:
-// agreement still needs the first read to be exactly the same nine digits
+// the check read is digits-only, so the "UID:" label's I or colon comes back as a leading digit ("1500395087"). the
+// label always precedes the number, so the check's last nine digits are its uid; a match still requires the first
+// read to be the same nine digits
 function parseCheckUid(value: string): string | null {
   const runs = value.match(/\d+/g) ?? []
   const longest = runs.reduce((best, run) => (run.length > best.length ? run : best), '')
@@ -139,7 +138,7 @@ const SMALL_KANA: Record<string, string> = {
   あ: 'ぁ', い: 'ぃ', う: 'ぅ', え: 'ぇ', お: 'ぉ', つ: 'っ', や: 'ゃ', ゆ: 'ゅ', よ: 'ょ', わ: 'ゎ',
   ア: 'ァ', イ: 'ィ', ウ: 'ゥ', エ: 'ェ', オ: 'ォ', ツ: 'ッ', ヤ: 'ャ', ユ: 'ュ', ヨ: 'ョ', ワ: 'ヮ',
 }
-const FULL_WIDTH = /^[　-鿿＀-￯]+$/
+const FULL_WIDTH = /^[\u3000-\u9fff\uff00-\uffef]+$/
 // on the japanese cards a small kana's ink stood 9 px of a line's 13 to 15 (the "ぃ" of "ひぃちゃ"), a full one 13 or
 // more (the "い" of "あいにゃす")
 const SMALL_KANA_SHARE = 0.75
@@ -149,7 +148,7 @@ const SMALL_KANA_SHARE = 0.75
 export function smallKana(name: string, heights: number[]): string {
   const chars = [...name]
   if (chars.length !== heights.length || !FULL_WIDTH.test(name)) return name
-  // the long vowel mark and punctuation are short by nature
+  // the long vowel mark and punctuation are always short
   const sizes = heights.filter((_, index) => /[぀-ヺ一-鿿]/.test(chars[index])).sort((a, b) => a - b)
   if (sizes.length < 2) return name
   const line = sizes[sizes.length >> 1]
@@ -170,7 +169,7 @@ export interface ZhNameReads {
 
 export interface ZhNameVerdict {
   name: string
-  // the english model agreed with another model: a latin name read the same by two models with different mistakes
+  // the english model matched another model: a latin name read the same by two models with different mistakes
   confirmed: boolean
   // two latin reads that share little: letters neither model reads, which the greek model may read ("Λæα")
   askGreek: boolean

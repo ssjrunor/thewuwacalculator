@@ -1,8 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: formats rich description text by resolving placeholders,
-               preserving highlight markup, and applying keyword-based
-               coloring for elemental and status-related terms.
+  description: resolves game text parameters, plural forms, input prompts and keyword highlights.
 */
 
 import { ATTR_COLORS } from '@/modules/simulation/model/display'
@@ -20,7 +18,7 @@ const FIXED_MARKS: Record<string, string> = {
 
 const ELEM_WORDS = ['glacio', 'spectro', 'havoc', 'electro', 'aero', 'fusion'] as const
 
-// phrases that should be highlighted case-insensitively in formatted descriptions
+// phrases matched without regard to case
 const ELEM_PHRASES = ELEM_WORDS.flatMap((element) => [
   `${element} dmg bonus`,
   `${element} damage bonus`,
@@ -37,7 +35,7 @@ const ELEM_PHRASES = ELEM_WORDS.flatMap((element) => [
   element,
 ])
 
-// escape text before using it in a regular expression.
+// escape text before using it in a regular expression
 function escapeRegex(value: string): string {
   return value.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')
 }
@@ -102,13 +100,13 @@ function prtcFxdHghbr(html: string): { html: string, prtcSgmn: Map<string, strin
   return { html: processed, prtcSgmn: prtcSgmn }
 }
 
-// inject highlight markup into html while preserving existing formatting
+// highlight keywords in HTML while preserving existing markup
 function hghlKywrInHt(html: string, xtrKywr: string[] = []): string {
   if (!html) {
     return html
   }
 
-  // elemental res phrases get handled first so they are protected from later replacements
+  // protect elemental RES phrases from subsequent replacements
   const resPhrases = ELEM_WORDS.map(
       (element) => `${element.charAt(0).toUpperCase() + element.slice(1)} RES`,
   )
@@ -123,7 +121,7 @@ function hghlKywrInHt(html: string, xtrKywr: string[] = []): string {
   let processed = html
   const prtcSgmn = new Map<string, string>()
 
-  // protect elemental resistance phrases with their own explicit colored markup
+  // format elemental resistance phrases with the matching element color
   processed = processed.replace(resRegex, (match) => {
     const elementKey = match.split(' ')[0].toLowerCase() as keyof typeof ATTR_COLORS
     const color = ATTR_COLORS[elementKey] ?? 'inherit'
@@ -163,7 +161,7 @@ function hghlKywrInHt(html: string, xtrKywr: string[] = []): string {
       return `<strong style="color: ${color}; font-weight: bold;">${match}</strong>`
     }
 
-    // everything else falls back to generic highlight styling
+    // use the default highlight for other matches
     return `<strong class="highlight">${match}</strong>`
   })
 
@@ -174,7 +172,7 @@ export interface FmtDscrPtns {
   xtrKywr?: string[]
 }
 
-// check whether a raw html tag contains a font-bold class
+// check for the font-bold class on an HTML tag
 function hasFontBoldC(tag: string): boolean {
   const qtdClssMtch = tag.match(/\bclass\s*=\s*(['"])(.*?)\1/i)
   if (qtdClssMtch && /\bfont-bold\b/i.test(qtdClssMtch[2])) {
@@ -187,7 +185,7 @@ function hasFontBoldC(tag: string): boolean {
 
 // strip incoming bold markup and normalize it to the app's highlight spans
 function strpNjctMrkp(text: string): string {
-  // literal newlines provide the base for rebuilding line breaks.
+  // literal newlines provide the base for rebuilding line breaks
   const normalized = text
       .replace(/\bcolor=(?:Highlight|Title|Ice|Fire|Thunder|Wind|Light|Dark|Normal)>/gi, '<span class="highlight">')
       .replace(/(?:<br\s*\/?>\s*)+/gi, '\n')
@@ -201,7 +199,7 @@ function strpNjctMrkp(text: string): string {
     result += normalized.slice(lastIndex, match.index)
     const tag = match[0]
 
-    // preserve only meaningful bold wrappers and discard everything else
+    // keep bold spans as highlight spans and discard other markup
     if (/^<span\b/i.test(tag)) {
       const isBoldSpan = hasFontBoldC(tag)
       spanStack.push(isBoldSpan)
@@ -226,7 +224,7 @@ function strpNjctMrkp(text: string): string {
   return result
 }
 
-// format description text into highlighted html
+// format the description as HTML with keyword highlights
 export function fmtDscr(
     desc: string,
     param: Array<string | number> = [],
@@ -237,21 +235,26 @@ export function fmtDscr(
     return ''
   }
 
-  // kept for call-site compatibility even though this formatter no longer uses it directly
   void curSldrClr
 
-  // normalize line endings first
   let formatted = desc
       .replace(/\r\n/g, '\n')
       .replace(/\r/g, '\n')
 
-  // strip injected markup, trim messy whitespace around lines, then convert newlines to <br>
+  // read the inline amount for lettered plural tags before stripping the game markup
+  formatted = formatted.replace(
+      /<SapTag=([A-Z]+)>([\d.]+)<\/SapTag>(\s*)\{Cus:Sap,S=(.+?) P=(.+?) SapTag=\1\}/g,
+      (_, _tag: string, amount: string, space: string, singular: string, plural: string) =>
+        amount + space + (Number(amount) === 1 ? singular : plural),
+  )
+
+  // strip injected markup, trim whitespace around lines, then convert newlines to <br>
   formatted = strpNjctMrkp(formatted)
       .replace(/[ \t]+\n/g, '\n')
       .replace(/\n[ \t]+/g, '\n')
       .replace(/\n/g, '<br>')
 
-  // resolve pluralization custom tags of the form {cus:... s=... p=... SapTag=n ...}
+  // read the amount for a numeric SapTag from the parameter list
   formatted = formatted.replace(
       /\{Cus:[^}]*S=([^ ]+)\s+P=([^ ]+)\s+SapTag=(\d+)[^}]*\}/g,
       (_, singular: string, plural: string, tagIndex: string) => {
@@ -260,8 +263,7 @@ export function fmtDscr(
       },
   )
 
-  // fixed status phrases can include trailing damage labels and must stay atomic
-  // through the later generic keyword pass.
+  // protect status names and their damage labels during keyword matching
   const fxdHghl = prtcFxdHghbr(formatted)
   formatted = fxdHghl.html
 
@@ -271,7 +273,7 @@ export function fmtDscr(
       (_, index: string) => String(param[Number(index)] ?? `{${index}}`),
   )
 
-  // resolve input prompt custom tags by joining unique device labels
+  // combine distinct device labels from each input prompt
   formatted = formatted.replace(
       /\{Cus:Ipt,[^}]*Touch=([^ ]+)\s+PC=([^ ]+)\s+Gamepad=([^ }]+)[^}]*\}/g,
       (_, touch: string, pc: string, gamepad: string) => {
@@ -280,14 +282,13 @@ export function fmtDscr(
       },
   )
 
-  // finally apply keyword-based highlight formatting
   return rstrPrtcSgmn(
       hghlKywrInHt(formatted, options.xtrKywr),
       fxdHghl.prtcSgmn,
   )
 }
 
-// format description text and return a plain-text version without html
+// return the formatted description as plain text
 export function formatDescription(
     desc: string,
     param: Array<string | number> = [],

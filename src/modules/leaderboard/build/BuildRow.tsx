@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: a build row for boards and other build lists; an open row shows the build detail.
+  description: displays a ranked build and expands its details.
 */
 
 import { lazy, memo, Suspense, useCallback, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
@@ -20,11 +20,10 @@ import { AngelLight, AngelMark, angelVars, ButtonFace } from '../people/Angel'
 import { tiltRef } from '../people/angelTilt'
 import { lookOf } from '../people/look'
 import { LookAvatar, NamecardBack } from '../people/PlayerFace'
-import { ownsPlayer } from '../viewer/session'
-import { CardWeapon, Kit, rowColumns, Sets, StatCells, type RowOpts } from './cells'
+import { ownsPlayer } from '@/application/account/session'
+import { OwnWeapon, Kit, rowColumns, Sets, StatCells, type RowOpts } from './cells'
 
-// an opened build imports the engine, so it loads when a row first opens (or after the list renders, preloadDetail),
-// separate from the list chunk
+// defer the engine import until a row opens or preloadDetail runs
 const loadDetailCode = () => import('./BuildDetail')
 const BuildDetail = lazy(() => loadDetailCode().then((module) => ({ default: module.BuildDetail })))
 // fetch the opened-build code while the page is idle, so the first row opens at once
@@ -37,7 +36,7 @@ export function preloadDetail(): void {
 const LEAD_TAG = { top: '#1', up: 'Upload' }
 const NO_OPTS: RowOpts = {}
 
-// memoized by its own props, so scrolling, page loads and other rows opening skip rendered rows
+// reuse rows with unchanged props during scrolling and pagination
 export const BuildRow = memo(function BuildRow({ x, o = NO_OPTS, i = 0, open, onToggle, mine, p, cls, children }: {
   x: Row
   o?: RowOpts
@@ -45,7 +44,7 @@ export const BuildRow = memo(function BuildRow({ x, o = NO_OPTS, i = 0, open, on
   open: boolean
   // opens or closes the row; one shared callback, called with the row's build
   onToggle: (buildId: string) => void
-  // whether the viewer owns the build (a hidden uid only hides it from the row)
+  // check ownership independently of UID visibility
   mine?: boolean
   // the row's bar length, 0 to 100; the build's standing by default
   p?: number
@@ -63,10 +62,9 @@ export const BuildRow = memo(function BuildRow({ x, o = NO_OPTS, i = 0, open, on
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onToggle(x.buildId) }
   }
   const tone = x.score != null ? getBuildEvaluationTone(x.score) : null
-  // a customized player's look on rows outside their profile (null when plain); the viewer's own rows read their
-  // profile privately, with pending images
+  // read pending profile images from the viewer's private profile
   const listed = x.look !== undefined
-  // the viewer's own profile, read once for the page (ScopeCtx mine)
+  // reuse the page's private profile query
   const ownRead = listed && you ? own : null
   const look = ownRead?.profile ? lookOf(ownRead.profile, Boolean(ownRead.angel)) : x.look ?? null
   // a tuned row and its opened build use the player's accent
@@ -97,7 +95,7 @@ export const BuildRow = memo(function BuildRow({ x, o = NO_OPTS, i = 0, open, on
           {look?.angel ? <><ButtonFace /><AngelLight /></> : null}</span>
         </>}
         <Seq n={x.sequence} cls="k-n" />
-        {x.scenario ? <Kit x={{ resonatorId: x.resonatorId, scenario: x.scenario, buildId: x.buildId }} /> : <CardWeapon weaponId={x.weaponId} />}
+        {x.scenario ? <Kit x={{ resonatorId: x.resonatorId, scenario: x.scenario, buildId: x.buildId }} /> : <OwnWeapon weaponId={x.weaponId} />}
         <Sets x={x} />
         <StatCells s={x.stats} stat={scaleStat(x.resonatorId)} tag={o.res} hover={x} />
         {o.extra ?? null}

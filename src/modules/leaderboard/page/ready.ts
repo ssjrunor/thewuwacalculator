@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: preloads the first data and pictures of a leaderboard page before navigation. cached data counts as
-               ready, and the page refetches it.
+  description: preloads data and images for a leaderboard destination.
 */
 
 import { useAppStore } from '@/application/state'
@@ -14,13 +13,15 @@ import { boardQuery, NONE } from '../core/boardFilter'
 import { boardScene } from '../core/game'
 import { viewOf, type View } from '../core/routes'
 import { restingOn } from '../hover/intent'
+import { appApi } from '@/application/server/api'
+import { appq } from '@/application/server/queries'
 
 // a profile's first picture, without waiting for a slow one
 const IMAGE_MS = 500
 const image = (id: string | null | undefined) => {
   if (!id) return null
   const img = new Image()
-  img.src = lbApi.mediaUrl(id)
+  img.src = appApi.mediaUrl(id)
   return Promise.race([img.decode(), new Promise((done) => { window.setTimeout(done, IMAGE_MS) })])
 }
 
@@ -42,14 +43,14 @@ function reads(view: View): unknown[] {
       return [q.ensureQueryData(lbq.live()), q.ensureQueryData(lbq.board(boardQuery(id, NONE, 0))), q.ensureQueryData(lbq.boardStats(id)),
         q.ensureQueryData(lbq.boardCounts(id)), q.ensureQueryData(lbq.boardSample({ resonatorId: id })), scene ? picturesOf(scene) : null]
     }
-    case 'me': return [q.ensureQueryData(lbq.me()).then((me) => me?.uids.length ? profileReady(q.ensureQueryData(lbq.myProfile())) : null)]
+    case 'me': return [q.ensureQueryData(appq.me()).then((me) => me?.uids.length ? profileReady(q.ensureQueryData(lbq.myProfile())) : null)]
     case 'player': return [profileReady(q.ensureQueryData(lbq.player(view.who)))]
     case 'staff': return [q.ensureQueryData(lbq.staffReports()), q.ensureQueryData(lbq.staffUnverified())]
     case 'build': return [q.ensureQueryData(lbq.build(view.buildId))]
   }
 }
 
-// resolves on failure too, because the page shows its own load error
+// resolve on failure because the page displays its own error
 export const readyFor = (view: View): Promise<unknown> => Promise.allSettled(reads(view))
 
 // props for a link that preload its page when the pointer rests on it or it gets focus

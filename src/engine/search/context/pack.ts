@@ -1,8 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: packs compiled optimizer skill context into the fixed float
-               layout used by CPU/GPU execution and provides patch helpers
-               for per-job gpu dispatch metadata.
+  description: encodes a target in the numeric layout shared by the CPU and GPU optimizers.
 */
 
 import { lucielleErBonuses } from '@/engine/search/score/lucielle'
@@ -60,7 +58,7 @@ import {
   TOGGLES,
   COMBO_N,
 } from '@/engine/search/layout/constants.ts'
-import { getEnemyMaxOffTune, getTuneLevel } from '@/engine/formulas/tuneRupture.ts'
+import { getTuneLevel, tuneDamageFactor } from '@/engine/formulas/tuneRupture.ts'
 import { encSkllId } from '@/engine/search/encode/skillId.ts'
 import {
   calcJingranFireOfLifeMultiplier,
@@ -121,12 +119,12 @@ function mkSpecTggl(runtime: ResRuntime, characterId: number): number {
   return toggles >>> 0
 }
 
-// small helper for checking whether a skill has any of a set of types
+// check whether the skill matches any requested type
 function hasSkillType(skill: SkillDef, ...types: string[]): boolean {
   return skill.skillType.some((type) => types.includes(type))
 }
 
-// brant converts energy regen above 150 into atk, depending on toggle state
+// convert Brant's Energy Regen above 150% to ATK when enabled
 function calcErToAtk(characterId: number, finalER: number, toggle0: boolean): number {
   if (characterId !== 1206) {
     return 0
@@ -136,7 +134,7 @@ function calcErToAtk(characterId: number, finalER: number, toggle0: boolean): nu
   return toggle0 ? Math.min(erOver * 20, 2600) : Math.min(erOver * 12, 1560)
 }
 
-// augusta converts crit rate overflow into crit damage at certain sequences
+// convert Augusta's excess Crit Rate to Crit DMG at the required sequence
 function calcCritConvert(characterId: number, sequence: number, critRateTotal: number): number {
   if (characterId !== 1306 || sequence < 2) {
     return 0
@@ -157,7 +155,7 @@ function calcCritConvert(characterId: number, sequence: number, critRateTotal: n
   return bonusCd
 }
 
-// sigrika gets extra echo skill bonus from excess energy regen
+// apply Sigrika's Echo Skill bonus from excess Energy Regen
 function calcEchoSkill(characterId: number, finalER: number): number {
   if (characterId !== 1412 || finalER <= 125) {
     return 0
@@ -166,7 +164,7 @@ function calcEchoSkill(characterId: number, finalER: number): number {
   return Math.min((finalER - 125) * 2, 50)
 }
 
-// mornye gets dmg bonus from excess energy regen under the toggle state
+// apply Mornye's DMG Bonus from excess Energy Regen when enabled
 function calcDmgBonus(characterId: number, finalER: number): number {
   if (characterId !== 1209) {
     return 0
@@ -175,7 +173,7 @@ function calcDmgBonus(characterId: number, finalER: number): number {
   return Math.min(Math.max(0, finalER - 100) * 0.25, 40)
 }
 
-// mornye gets crit rate on liberation-type skills from excess energy regen
+// apply Mornye's Resonance Liberation Crit Rate bonus from excess Energy Regen
 function calcCritRate(characterId: number, finalER: number): number {
   if (characterId !== 1209) {
     return 0
@@ -184,7 +182,7 @@ function calcCritRate(characterId: number, finalER: number): number {
   return Math.min(Math.max(0, finalER - 100) * 0.5, 80)
 }
 
-// mornye gains crit damage on liberation skills from excess energy regen
+// apply Mornye's Resonance Liberation Crit DMG bonus from excess Energy Regen
 function calcCritDmg(characterId: number, finalER: number): number {
   if (characterId !== 1209) {
     return 0
@@ -193,7 +191,7 @@ function calcCritDmg(characterId: number, finalER: number): number {
   return Math.min(Math.max(0, finalER - 100), 160)
 }
 
-// shorekeeper grants team crit stats from her own final energy regen
+// apply Shorekeeper's team crit bonuses from her final Energy Regen
 function calcShoreCritRate(characterId: number, finalER: number, innerOn: boolean): number {
   if (characterId !== 1505 || !innerOn) {
     return 0
@@ -210,7 +208,7 @@ function calcShoreCritDmg(characterId: number, finalER: number, innerOn: boolean
   return Math.min(Math.max(0, finalER * 0.1), 25)
 }
 
-// remove resonator-side conversions; packed context stores normalized base terms
+// remove equipped stat conversions to recover the base terms for candidate scoring
 function normPckdCtx(options: {
   compiled: CompTargetSkill
   skill: SkillDef
@@ -220,7 +218,6 @@ function normPckdCtx(options: {
   dmgBonus: number
   critRate: number
   critDmg: number
-  finalDmg: number
 } {
   const { compiled, skill, toggles } = options
   const toggle0 = (toggles & 1) !== 0
@@ -231,15 +228,14 @@ function normPckdCtx(options: {
   let dmgBonus = compiled.statDmgBonus
   let critRate = compiled.statCritRate
   let critDmg = compiled.statCritDmg
-  let finalDmg = compiled.statFinalDmg
 
-  // remove the equipped build’s ER bonus so candidates use their own total ER
+  // remove the equipped build's ER bonus so candidates use their own total ER
   if (compiled.characterId === 1513 && compiled.archetype === ARCH_DAMAGE) {
     const er = lucielleErBonuses(compiled.statFinEr, toggles, compiled.sequence)
     finalAtk -= compiled.baseAtk * er.atkPct / 100
     critRate -= er.critRate
     critDmg -= er.critDmg
-    finalDmg -= er.finalDmg
+    dmgBonus -= er.dmgBonus
   }
 
   if (isLilyErCritSkill(compiled.characterId, skill.id)) {
@@ -283,8 +279,7 @@ function normPckdCtx(options: {
 
   if (toggle0) {
     dmgBonus -= calcDmgBonus(compiled.characterId, compiled.statFinEr)
-    // remove the base-build ER conversion before candidate Echo ER is added; candidate scoring reapplies the
-    // conversion once
+    // remove the equipped build's conversion before scoring each candidate with its own ER
     dmgBonus -= calcReflectingShadows(compiled.characterId, compiled.statFinEr)
   }
 
@@ -301,7 +296,6 @@ function normPckdCtx(options: {
     dmgBonus,
     critRate,
     critDmg,
-    finalDmg,
   }
 }
 
@@ -426,13 +420,14 @@ export function packTargetCtx(options: {
   let pckdMplf = 1 + (compiled.statAmp / 100)
   let pckdCritRate = normalized.critRate / 100
   let pckdCritDmg = normalized.critDmg / 100
-  let packedAux0 = 1 + (normalized.finalDmg / 100)
+  let packedAux0 = 1 + (compiled.statFinalDmg / 100)
 
-  // archetype-specific packing adjusts how the execution backend interprets multiplier terms
+  // encode the multipliers and crit terms used by the selected damage formula
   switch (archetype) {
     case ARCH_TUNE:
     case ARCH_HACK:
-      pckdMltp = compiled.hitScale * getTuneLevel(compiled.level) * getEnemyMaxOffTune(compiled.enemyClass)
+      // include the level and target factors in the packed multiplier once per skill
+      pckdMltp = compiled.hitScale * getTuneLevel(compiled.level) * tuneDamageFactor(compiled.enemyClass, skill.ignoresOffTune)
       pckdFlatDmg = 0
       pckdDmgBns = 1 + (compiled.statDmgBonus / 100)
       pckdMplf = 1 + (compiled.statAmp / 100)
@@ -502,7 +497,7 @@ export function packTargetCtx(options: {
   return out
 }
 
-// patch a base context into the per-gpu-job variant without rebuilding the full compiled context
+// copy the target context and update the fields specific to this GPU job
 export function ptchTgtCtxFo(options: {
   baseContext: Float32Array
   comboN: number
@@ -530,7 +525,7 @@ export function ptchTgtCtxFo(options: {
   return out
 }
 
-// update the dispatch workgroup base in-place results before a gpu dispatch
+// update the starting workgroup for the next GPU dispatch
 export function ptchTgtCtxDi(
     context: Float32Array,
     wgBase: number,

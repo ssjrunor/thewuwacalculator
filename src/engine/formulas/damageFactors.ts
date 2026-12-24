@@ -1,9 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: resolves one skill against one stat snapshot into the terms the
-               damage formula multiplies together. both the calculation and the
-               breakdown the results pane prints read from here, so a figure the
-               app shows is the figure it used.
+  description: resolves skill modifiers, enemy DEF and resistance for damage calculations and formula breakdowns.
 */
 
 import { ATTR_ENEMY_RES, isNoEnemy } from '@/domain/entities/appState.ts'
@@ -13,8 +10,7 @@ import { makeModBuff, mergeSkillType } from '@/engine/resolvers/buffPool.ts'
 
 // convert an enemy resistance percentage into the game damage multiplier
 export function resistMult(enemyResPct: number): number {
-  // resistance uses the game's three-piece curve: negative resistance has reduced penalty, normal resistance is
-  // linear, and very high resistance compresses through the asymptotic branch.
+  // halve negative resistance and apply the reciprocal curve from 75% resistance
   if (enemyResPct < 0) return 1 - enemyResPct / 200
   if (enemyResPct < 75) return 1 - enemyResPct / 100
   return 1 / (1 + 5 * (enemyResPct / 100))
@@ -42,8 +38,30 @@ export function makeSkillBuffs(skill: SkillDef): ModBuff {
   }
 }
 
-export function enemyDefenseBase(enemy: EnemyProfile): number {
-  return (8 * enemy.level) + 792
+// each listed enemy uses the same multiple of the standard DEF curve at every level
+const defenseMultipliers: Readonly<Record<string, number>> = {
+  '310001050': 0, // Outlaw
+  '310001051': 0, // Outlaw
+  '310001052': 0, // Outlaw
+  '310001060': 0, // Deep Digger
+  '310001070': 0, // Mirabelle MBD-01
+  '310001140': 0, // Mirabelle MBD-01: Fractured
+  '320000740': 2, // Wreck Shark
+  '320000750': 2, // Wreck Shark: Blast
+  '320000760': 2, // Wreck Shark: Swift
+  '320000770': 2, // Iron Roar
+  '320000780': 2, // Iron Roar: Fractured
+  '320000790': 2, // Ibar V2: Laser
+  '320000800': 2, // Ibar V2: Blast
+  '320000810': 2, // Spiny Saucer
+  '340000340': 2, // Ceto
+  '340000350': 2, // Polemos
+}
+
+export function enemyDefenseBase(enemy: Pick<EnemyProfile, 'id' | 'level' | 'source'>): number {
+  // custom targets use standard DEF even when their ID matches a catalog entry
+  const scale = enemy.source === 'custom' ? 1 : defenseMultipliers[enemy.id] ?? 1
+  return (8 * enemy.level + 792) * scale
 }
 
 export function calcBasePower(finalStats: FinalStats, skill: SkillDef): number {
@@ -59,10 +77,8 @@ export function sumHitScale(hits: SkillDef['hits']): number {
   return hits.reduce((total, hit) => total + hit.multiplier * hit.count, 0)
 }
 
-// resolve the effective hit list for a skill
-// if the skill has no explicit hit breakdown, synthesize one from fallback multiplier
+// resolve the hit list or use the supplied single-hit multiplier
 export function resolveHits(skill: SkillDef, fallbackMult = 0): SkillDef['hits'] {
-  // generated skills should provide explicit hit rows; the fallback keeps legacy single-multiplier skills explainable.
   if (skill.hits.length > 0) {
     return skill.hits
   }
@@ -74,10 +90,7 @@ export function resolveHits(skill: SkillDef, fallbackMult = 0): SkillDef['hits']
   return [{ count: 1, multiplier: fallbackMult }]
 }
 
-/**
- * the buff buckets a skill is resolved against: generic, per attribute, per
- * skill type, and the skill's own.
- */
+// modifiers for all attributes, the matching element, all skill types, matching types and the individual skill
 export interface DamagePools {
   skillTypeAll: ModBuff
   skillTypeBuff: ModBuff
@@ -96,11 +109,7 @@ export function gatherPools(finalStats: FinalStats, skill: SkillDef): DamagePool
   }
 }
 
-/**
- * every scope that contributes one modifier, summed. the sheet's figure is
- * only the first of six; the rest arrive from the attribute, skill type and
- * skill buffs in force.
- */
+// sum the five scoped contributions to a modifier before adding any global stat
 export function layerModifier(pools: DamagePools, read: (pool: ModBuff) => number): number {
   return read(pools.attributeAll)
     + read(pools.attrElement)
@@ -110,7 +119,7 @@ export function layerModifier(pools: DamagePools, read: (pool: ModBuff) => numbe
 }
 
 export interface DamageFactors extends DamagePools {
-  /** enemy base resistance is 100, which is immunity before any shred */
+  // base resistance of 100% grants immunity before resistance reduction
   zeroed: boolean
   ignoresEnemy: boolean
   baseRes: number
@@ -137,10 +146,7 @@ export interface DamageFactors extends DamagePools {
   critDmg: number
 }
 
-/**
- * resolve one skill against one stat snapshot. percentages are kept beside the
- * multipliers they produce, because explaining a number needs both.
- */
+// return both percentages and multipliers for the calculation and its breakdown
 export function resolveDamageFactors(
   finalStats: FinalStats,
   skill: SkillDef,
@@ -152,7 +158,7 @@ export function resolveDamageFactors(
   const baseRes = ignoresEnemy ? 0 : getEnemyRes(enemy, skill.element)
   const zeroed = !ignoresEnemy && baseRes === 100
 
-  // keep reduction and ignore separate until applying the shared resistance curve
+  // apply resistance reduction and ignore separately before evaluating the resistance curve
   const resShred = layerModifier(pools, (pool) => pool.resShred)
   const resIgnore = layerModifier(pools, (pool) => pool.resIgnore ?? 0)
   const enemyResVl = ignoresEnemy ? 0 : baseRes - resShred - resIgnore
@@ -169,8 +175,7 @@ export function resolveDamageFactors(
     ? 1
     : (800 + 8 * level) / (800 + 8 * level + Math.max(0, enemyDefense))
 
-  // additive percent buckets are accumulated first and converted to multipliers only after all matching scopes have
-  // contributed.
+  // sum the matching percentages before converting them to multipliers
   const dmgBonusPrcn = finalStats.dmgBonus + layerModifier(pools, (pool) => pool.dmgBonus)
   const ampPrcn = finalStats.amplify + layerModifier(pools, (pool) => pool.amplify)
   const dmgVulnPct = finalStats.dmgVuln + layerModifier(pools, (pool) => pool.dmgVuln)
@@ -189,7 +194,7 @@ export function resolveDamageFactors(
     resMult,
     totalDefIgnore,
     totalDefShred,
-    // the immune shortcut still states what the enemy's defence would have been
+    // include enemy DEF in the breakdown even when immunity prevents damage
     enemyDefBase: ignoresEnemy ? 0 : enemyDefenseBase(enemy),
     enemyDefense,
     defMult,

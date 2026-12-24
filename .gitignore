@@ -30,7 +30,6 @@ prod-app.json
 
 /public/assets/display/
 
-# derived from the rest of public/data by tools/data/buildGameData.mjs
 /public/data/*/source-manifest.json
 /public/data/*/resonators/picker-catalog.json
 /public/data/*/resonators/feature-ids.json
@@ -40,24 +39,32 @@ prod-app.json
 /public/data/*/weapons/runtime-bundles/
 /public/data/*/enemies/summary.json
 
-# built by tools/data/buildSources.mjs
 /src/data/content/currentChangelogNotice.generated.json
 /src/shared/lib/seoExtras.generated.json
 
 /public/assets/app/ocr/*.js
 /legacy/
 /rotation-exports
-/services/leaderboard/rotation-exports
+/services/app/rotation-exports
 
 /src/engine/rotationGen/*.md
-/services/leaderboard/*.md
+/services/app/*.md
 /src/modules/leaderboard/*.md
 
 /notices.txt
 *.tsbuildinfo
 
-services/leaderboard/wrangler.scorer.dev.jsonc
+services/app/wrangler.scorer.dev.jsonc
+services/app/wrangler.staging.jsonc
+services/app/wrangler.staging.bootstrap.jsonc
+services/app/wrangler.scorer.staging.jsonc
 
 /reports
 /research_notes
 /src/engine/rotationGen/__tests__/partialScoring.test.ts
+
+/.claude/
+/.playwright-mcp/
+
+/services/app/tools/loadgen.mjs
+load.csv

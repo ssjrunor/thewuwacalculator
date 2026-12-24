@@ -1,14 +1,13 @@
 /*
   Author: Runor Ewhro
-  description: the card look editor: edits the look for all the viewer's builds of a resonator, with its layers,
-               presets (including cards saved in the calculator) and image uploads.
+  description: edits shared showcase settings for a player's builds of one resonator.
 */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Bookmark, Eye, Image as ImageIcon, PanelTop, Type, Upload, UserRound, X } from 'lucide-react'
-import type { MediaItem } from '@/domain/leaderboard/api'
+import type { MediaItem } from '@/domain/app/api'
 import type { CardDoc } from '@/domain/leaderboard/documents'
 import { DEF_SHOWCASE_CARD_STYLE, DEF_SHOWCASE_HIDE, type ShowcaseCardHidden, type ShowcaseCardStyle } from '@/domain/entities/preferences'
 import { CustomizeInspector, useSpineArt, type CustomizePane, type CustomizePanelProps } from '@/modules/simulation/api/cardCustomization'
@@ -22,7 +21,7 @@ import { loadMgBlob } from '@/application/media/blobImageStore'
 import { canonicalResonatorId, sharedResonatorId } from '@/domain/leaderboard/identity'
 import { lbApi } from '../../core/api/client'
 import { invalidateLb, lbKeys, lbq } from '../../core/api/queries'
-import { errorText } from '../../core/errors'
+import { errorText } from '@/application/server/errors'
 import { dayText, pct1 } from '../../core/text'
 import { resFace, resName } from '../../core/game'
 import { fromPlayer, type Row } from '../../core/rows'
@@ -32,6 +31,9 @@ import { closeLooks } from '../../viewer/looks'
 import { loadCard, useComputed } from '../../build/cardLoad'
 import { LbCard, lookHidden, lookImage, lookStyle } from '../../build/LbCard'
 import { messages, notify, failed } from '../../core/toasts'
+import { appApi } from '@/application/server/api'
+import { appKeys, appq } from '@/application/server/queries'
+import { accountMessages } from '@/application/account/messages'
 
 const DEFAULT_LOOK = { style: { ...DEF_SHOWCASE_CARD_STYLE }, hidden: { ...DEF_SHOWCASE_HIDE } } as CardDoc
 const STATUS: Record<MediaItem['status'], string> = { pending: 'In review', approved: 'Approved', rejected: 'Rejected' }
@@ -42,15 +44,14 @@ const LAYERS: Array<[Layer, string, ComponentType<{ className?: string }>]> = [
   ['type', 'Type', Type], ['marks', 'Marks', Eye], ['glass', 'Glass', PanelTop], ['portrait', 'Portrait', UserRound], ['backdrop', 'Backdrop', ImageIcon],
 ]
 const MORE: Array<[Pane, string, ComponentType<{ className?: string }>]> = [['presets', 'Presets', Bookmark], ['uploads', 'Uploads', Upload]]
-// the card's parts, measured at 992 x 720 and stored as fractions of it, because the card is sized in rem; the
-// backdrop is the whole card
+// normalize measurements from the 992 × 720 reference card to account for rem scaling
 const ZONES: Array<[Layer, number, number, number, number]> = [
   ['backdrop', 0, 0, 992, 720], ['portrait', 6, 6, 330, 356], ['type', 20, 362, 318, 78], ['glass', 362, 44, 612, 390], ['marks', 10, 438, 972, 276],
 ]
 const PANE_GAP = 12
 type AppCard = { style: ShowcaseCardStyle; hidden: ShowcaseCardHidden }
 
-// a calculator card image as a file: stored on this device, inline, or at an https link (fetched by the worker)
+// resolve local and inline card images as files and fetch HTTPS images through the worker
 async function appImageFile(ref: string): Promise<File | null> {
   const fileOf = (blob: Blob) => new File([blob], 'image', { type: blob.type })
   if (ref.startsWith('upload:')) {
@@ -58,7 +59,7 @@ async function appImageFile(ref: string): Promise<File | null> {
     return blob ? fileOf(blob) : null
   }
   if (ref.startsWith('data:image/')) return fileOf(await (await fetch(ref)).blob())
-  if (/^https:\/\//i.test(ref)) return lbApi.linkedImage(ref)
+  if (/^https:\/\//i.test(ref)) return appApi.linkedImage(ref)
   return null
 }
 const appImageCount = (card: AppCard) => [card.style.portraitImage, card.style.backdropImage].filter(Boolean).length
@@ -79,8 +80,7 @@ function changesOf(a: CardDoc, b: CardDoc): number {
   return n
 }
 
-// each resonator once, by its best build: ranked by score, then the newest. a look covers every build of a resonator,
-// so a rover with both forms shows both
+// select the best or most recent build per resonator and include both Rover forms
 function resonatorsOf(rows: Row[]): Row[] {
   const best = new Map<string, Row>()
   const mixed = new Set<string>()
@@ -93,7 +93,7 @@ function resonatorsOf(rows: Row[]): Row[] {
     .sort((a, b) => resName(a.resonatorId).localeCompare(resName(b.resonatorId)))
 }
 
-// the card at its natural size (62 x 45 rem), zoomed to fit under the head with the rail beside it
+// scale the 62 × 45 rem card to the available editor space
 function useFit(): number {
   const fit = () => {
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
@@ -120,7 +120,7 @@ export function LookEditor({ initial }: { initial: string | null }) {
   const d = detailRead.data?.buildId === row?.buildId ? detailRead.data ?? null : null
   const card = useComputed(d ? `${d.buildId}:look` : null, () => loadCard(d!, d!.best))
 
-  // the stored look, a save made here (the build's detail leaves out images in review), and unsaved edits
+  // merge pending images and unsaved edits over the stored settings
   const [saved, setSaved] = useState<Record<string, CardDoc | null>>({})
   const [drafts, setDrafts] = useState<Record<string, CardDoc>>({})
   const stored = resId && resId in saved ? saved[resId] : d?.card ?? null
@@ -146,11 +146,10 @@ export function LookEditor({ initial }: { initial: string | null }) {
 
   const presetsRead = useQuery(lbq.presets())
   const presets = presetsRead.data?.presets ?? null
-  const mediaRead = useQuery(lbq.media())
+  const mediaRead = useQuery(appq.media())
   const uploads = mediaRead.data?.media.filter((m) => m.purpose === 'card') ?? null
   const [presetName, setPresetName] = useState('')
 
-  // the calculator's saved cards, this resonator's first
   const appCardsById = useAppStore((s) => s.ui.preferences.showcaseCards) as Record<string, AppCard>
   const appCards = useMemo(() => {
     const own = resId ? canonicalResonatorId(resId) : null
@@ -179,7 +178,7 @@ export function LookEditor({ initial }: { initial: string | null }) {
   }
   const choose = (id: string) => { setPick(id); setPane(null); setEditMode(null) }
 
-  // esc closes the open pane first, then the editor; bound each render so it reads the current pane and edits
+  // read the latest pane and draft on Escape and close the pane before the editor
   useEffect(() => {
     const on = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('.cfm__seal')) return
@@ -220,13 +219,13 @@ export function LookEditor({ initial }: { initial: string | null }) {
   // prepare and upload a picked file, or the image at a link
   const upload = (target: 'portrait' | 'backdrop', file: Promise<File>) => {
     setBusy(target)
-    file.then((picked) => prepareImage(picked, 'card')).then((image) => lbApi.upload('card', image)).then((m) => {
-      queryClient.setQueryData(lbKeys.media(), (r: { media: MediaItem[] } | undefined) => r ? { media: [m, ...r.media] } : r)
+    file.then((picked) => prepareImage(picked, 'card')).then((image) => appApi.upload('card', image)).then((m) => {
+      queryClient.setQueryData(appKeys.media(), (r: { media: MediaItem[] } | undefined) => r ? { media: [m, ...r.media] } : r)
       wear(target, m.id)
-      notify(messages.uploaded)
+      notify(accountMessages.uploaded)
     }, (e: unknown) => notify(e instanceof PrepareError ? e.message : errorText(e), true)).finally(() => setBusy(null))
   }
-  // apply a calculator card's look as this resonator's draft, uploading its images once per editor visit
+  // upload imported card images once per editor session
   const carried = useRef(new Map<string, string>())
   const carry = async (ref: string | null): Promise<string | null> => {
     if (!ref) return null
@@ -234,8 +233,8 @@ export function LookEditor({ initial }: { initial: string | null }) {
     if (known) return `media:${known}`
     const file = await appImageFile(ref)
     if (!file) return null
-    const m = await lbApi.upload('card', await prepareImage(file, 'card'))
-    queryClient.setQueryData(lbKeys.media(), (r: { media: MediaItem[] } | undefined) => r ? { media: [m, ...r.media] } : r)
+    const m = await appApi.upload('card', await prepareImage(file, 'card'))
+    queryClient.setQueryData(appKeys.media(), (r: { media: MediaItem[] } | undefined) => r ? { media: [m, ...r.media] } : r)
     carried.current.set(ref, m.id)
     return `media:${m.id}`
   }
@@ -250,7 +249,7 @@ export function LookEditor({ initial }: { initial: string | null }) {
       setDrafts((all) => ({ ...all, [target]: docOf(lookStyle(look), lookHidden(look)) }))
       const failed = [portrait, backdrop].find((result): result is PromiseRejectedResult => result.status === 'rejected')
       if (failed) notify(failed.reason instanceof PrepareError ? failed.reason.message : errorText(failed.reason), true)
-      else if (fresh && (image(portrait) || image(backdrop))) notify(messages.uploaded)
+      else if (fresh && (image(portrait) || image(backdrop))) notify(accountMessages.uploaded)
     }).finally(() => setBusy(null))
   }
 
@@ -260,9 +259,9 @@ export function LookEditor({ initial }: { initial: string | null }) {
     confirmLabel: 'Delete upload',
     variant: 'danger',
     onConfirm: () => {
-      lbApi.deleteMedia(m.id).then(() => {
-        queryClient.setQueryData(lbKeys.media(), (r: { media: MediaItem[] } | undefined) => r ? { media: r.media.filter((x) => x.id !== m.id) } : r)
-        notify(messages.uploadDeleted)
+      appApi.deleteMedia(m.id).then(() => {
+        queryClient.setQueryData(appKeys.media(), (r: { media: MediaItem[] } | undefined) => r ? { media: r.media.filter((x) => x.id !== m.id) } : r)
+        notify(accountMessages.uploadDeleted)
       }, failed)
     },
   })
@@ -291,7 +290,6 @@ export function LookEditor({ initial }: { initial: string | null }) {
     : patchStyle(section === 'color' ? { accent: null, surface: null, opacity: null } : { displayFont: null, monoFont: null, text: null })
   const noop = () => undefined
 
-  // the chip row scrolls sideways with the wheel, fades its hidden ends, and scrolls to the current chip
   const chips = useRef<HTMLElement>(null)
   const [more, setMore] = useState('')
   useEffect(() => {
@@ -314,7 +312,7 @@ export function LookEditor({ initial }: { initial: string | null }) {
     chips.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
   }, [resId])
 
-  // the pane is in the stage, outside the card, so the card's zoom and rounded clip do not affect it
+  // mount the pane outside the card's zoom and clipping context
   const stage = useRef<HTMLDivElement>(null)
   const cardBox = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
@@ -361,7 +359,7 @@ export function LookEditor({ initial }: { initial: string | null }) {
     hidden, onToggleHidden: (key) => patchHidden({ [key]: !hidden[key] }),
     onStyleChange: patchStyle, onResetSection: resetSection, onResetGroup: resetGroup,
     onPickImage: (target) => { setPicking(target); picker?.click() },
-    onLinkImage: (target, url) => upload(target, lbApi.linkedImage(url)),
+    onLinkImage: (target, url) => upload(target, appApi.linkedImage(url)),
     onReset: () => edit(DEFAULT_LOOK),
     onCapture: noop, captureAction: null, capturing: false, onExport: noop, onImportFile: noop,
     docked: false, drawerOpen: false, onToggleDrawer: noop, onExpandCss: noop,
@@ -410,7 +408,7 @@ export function LookEditor({ initial }: { initial: string | null }) {
     <div className="ctz-ins-scroll"><div className="lkp-grp">
       {uploads?.length ? <div className="lkp-ups">{uploads.map((m) => (
         <div key={m.id} className="lkp-up">
-          <img src={lbApi.mediaUrl(m.id)} alt="" loading="lazy" />
+          <img src={appApi.mediaUrl(m.id)} alt="" loading="lazy" />
           <span className={`lkp-st ${m.status}`}>{STATUS[m.status]}</span>
           <span className="lkp-up-acts">
             {m.status !== 'rejected' ? <>

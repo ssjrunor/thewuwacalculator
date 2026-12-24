@@ -1,71 +1,18 @@
 /*
   Author: Runor Ewhro
-  description: leaderboard settings documents, one per owner and kind: an account's profile (the person's, across
-               every uid), the account's showcase card per resonator (applied to each new build of it), and the
-               account's saved board views. each is validated json with a version, and the service stores the parsed
-               result (unknown keys dropped) without the raw body. images are uploaded media referenced by id; outside
-               urls are rejected.
+  description: validates versioned profile, showcase, featured build and saved view documents.
 */
 
 import * as z from 'zod/mini'
 import { showcaseCardSchema } from './showcaseCard'
+import { mediaRefId, profileDocSchema, type ProfileDoc } from '../app/profile'
 
-// an uploaded image, by its id; it shows publicly only once a moderator approves it
-const mediaId = z.string().check(z.regex(/^[0-9a-f-]{36}$/))
-// card image field prefix: `media:<id>` (or empty), restricting the app's image fields to uploaded media
-export const MEDIA_REF = 'media:'
-export const mediaRefId = (value: string | null): string | null =>
-  value?.startsWith(MEDIA_REF) ? value.slice(MEDIA_REF.length) : null
-
-const text = (max: number) => z.string().check(z.trim(), z.maxLength(max))
-const hex = z.string().check(z.regex(/^#[0-9a-f]{6}$/i))
-
-// an uploaded image's position in every frame showing it. the image stays whole; each frame is covered with it,
-// places the image's x%, y% point at the frame's x%, y% (as object-position reads it) and zooms around that point,
-// so one framing fits frames of any shape
-const imageFrame = z.object({
-  x: z.number().check(z.minimum(0), z.maximum(100)),
-  y: z.number().check(z.minimum(0), z.maximum(100)),
-  zoom: z.number().check(z.minimum(1), z.maximum(4)),
+// ordered list of builds from the same profile, separate from pins on the follower's account
+export const featuredDocSchema = z.object({
+  builds: z._default(z.array(z.string().check(z.maxLength(64))).check(z.maxLength(6)), []),
 })
 
-// as long as a Discord display name, which fills an empty one (fillProfile). counted in characters: a styled letter
-// or an emoji is one, though it takes two places in a string
-export const DISPLAY_NAME_MAX = 32
-export const clipDisplayName = (name: string): string => [...name].slice(0, DISPLAY_NAME_MAX).join('')
-const displayNameFits = z.check<string>((ctx) => {
-  if ([...ctx.value].length > DISPLAY_NAME_MAX) {
-    ctx.issues.push({ code: 'too_big', origin: 'string', maximum: DISPLAY_NAME_MAX, inclusive: true, input: ctx.value })
-  }
-})
-
-export const profileDocSchema = z.object({
-  // the person's name, which replaces the in-game names on display; the uids and in-game names stay on record
-  displayName: z.optional(z.string().check(z.trim(), z.minLength(1), displayNameFits)),
-  bio: z.optional(text(280)),
-  links: z._default(z.array(z.object({
-    label: z.string().check(z.trim(), z.minLength(1), z.maxLength(24)),
-    url: z.url({ protocol: /^https$/ }),
-  })).check(z.maxLength(4)), []),
-  accent: z.optional(hex),
-  // an angel's second accent, which the premium look runs into from the first; ignored on other profiles
-  accent2: z.optional(hex),
-  avatar: z.optional(mediaId),
-  banner: z.optional(mediaId),
-  // avatar and banner framing; unset uses each frame's default
-  avatarFrame: z.optional(imageFrame),
-  bannerFrame: z.optional(imageFrame),
-  // the profile's featured builds in order, each one of the profile's own (pins are follows stored on the follower's
-  // account)
-  featured: z._default(z.array(z.string().check(z.maxLength(64))).check(z.maxLength(6)), []),
-  // visibility of everything beyond the shown builds to others; owners see everything
-  privacy: z._default(z.object({
-    // how many accounts follow this player
-    followers: z._default(z.boolean(), true),
-  }), { followers: true }),
-})
-
-// a build's showcase card: the app's card customization, without custom css and with uploaded images only
+// showcase card settings with uploaded images and no custom CSS
 export const cardDocSchema = showcaseCardSchema.check(
   z.refine((card) => card.style.customCss == null, 'custom css is not stored on the leaderboard'),
   z.refine((card) => [card.style.portraitImage, card.style.backdropImage]
@@ -75,7 +22,7 @@ export const cardDocSchema = showcaseCardSchema.check(
 const boardViewSchema = z.object({
   name: z.string().check(z.trim(), z.minLength(1), z.maxLength(32)),
   resonatorId: z.string().check(z.regex(/^\d{4}$/)),
-  // the board filter, named like the board's query parameters
+  // board filters keyed by query parameter
   team: z.optional(z.string().check(z.regex(/^\d{4}(-\d{4}){2}$/))),
   member: z.optional(z.string().check(z.regex(/^\d{4}$/))),
   weapon: z.optional(z.string().check(z.regex(/^\d{8}$/))),
@@ -88,8 +35,7 @@ export const viewsDocSchema = z.object({
   views: z._default(z.array(boardViewSchema).check(z.maxLength(30)), []),
 })
 
-export type ProfileDoc = z.infer<typeof profileDocSchema>
-export type ImageFrame = z.infer<typeof imageFrame>
+export type FeaturedDoc = z.infer<typeof featuredDocSchema>
 export type CardDoc = z.infer<typeof cardDocSchema>
 export type CardStyle = CardDoc['style']
 export type ViewsDoc = z.infer<typeof viewsDocSchema>
@@ -98,18 +44,24 @@ export type BoardView = ViewsDoc['views'][number]
 // a card document's owner: the account's resonator, `accountId:resonatorId`
 export const loadoutKey = (accountId: string, resonatorId: string) => `${accountId}:${resonatorId}`
 
-// every kind with its owner type, current version and schema; each version past the first has a migration here
+// owner type, schema version, migration steps and moderation policy for each document kind
 export const DOCUMENTS = {
-  profile: { owner: 'account', version: 1, schema: profileDocSchema },
-  card: { owner: 'loadout', version: 1, schema: cardDocSchema },
-  views: { owner: 'account', version: 1, schema: viewsDocSchema },
+  profile: { owner: 'account', version: 1, schema: profileDocSchema, reviewed: true },
+  featured: { owner: 'account', version: 1, schema: featuredDocSchema, reviewed: false },
+  card: { owner: 'loadout', version: 1, schema: cardDocSchema, reviewed: true },
+  views: { owner: 'account', version: 1, schema: viewsDocSchema, reviewed: false },
 } as const
+
+// the kinds moderators review
+export const REVIEWED_KINDS = (Object.keys(DOCUMENTS) as Array<keyof typeof DOCUMENTS>).filter((kind) => DOCUMENTS[kind].reviewed)
 
 export type DocumentKind = keyof typeof DOCUMENTS
 export const isDocumentKind = (value: string): value is DocumentKind => Object.hasOwn(DOCUMENTS, value)
 
+export type AnyDoc = ProfileDoc | FeaturedDoc | CardDoc | ViewsDoc
+
 // media ids a document shows, used by public reads to withhold unapproved images
-export function documentMedia(kind: DocumentKind, body: ProfileDoc | CardDoc | ViewsDoc): string[] {
+export function documentMedia(kind: DocumentKind, body: AnyDoc): string[] {
   if (kind === 'profile') {
     const doc = body as ProfileDoc
     return [doc.avatar, doc.banner].filter((id): id is string => id != null)
@@ -121,10 +73,8 @@ export function documentMedia(kind: DocumentKind, body: ProfileDoc | CardDoc | V
   return []
 }
 
-type AnyDoc = ProfileDoc | CardDoc | ViewsDoc
 
-// a stored document as its kind reads at the current version: parsed (defaults filled), or null when it does not
-// parse
+// parse the current schema with defaults and return null for invalid documents
 export function readDocument(kind: DocumentKind, version: number, json: string): AnyDoc | null {
   if (version !== DOCUMENTS[kind].version) return null
   const result = DOCUMENTS[kind].schema.safeParse(JSON.parse(json))

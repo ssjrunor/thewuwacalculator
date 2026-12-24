@@ -1,9 +1,9 @@
 /*
   Author: Runor Ewhro
-  description: opens the card look editor on one resonator or the first, from an opened build or the profile.
+  description: opens the showcase editor for a selected resonator.
 */
 
-import { createStore, useStore } from '../core/store'
+import { createStore, useStore } from '@/shared/lib/externalStore'
 
 const open = createStore<{ res: string | null } | null>(null)
 

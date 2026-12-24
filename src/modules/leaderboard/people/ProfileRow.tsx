@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: a profile's row in the profiles index, with its banner, avatar, name, uid, builds, dates, bio and pin
-               button; also the profile editor's preview.
+  description: displays a player's profile summary in the profiles index.
 */
 
 import type { CSSProperties } from 'react'
@@ -9,7 +8,6 @@ import { Link } from 'react-router-dom'
 import { Pin } from 'lucide-react'
 import { ContextTrigger } from '@/application/context-menu/ContextTrigger'
 import type { ProfileListRow } from '@/domain/leaderboard/api'
-import { lbApi } from '../core/api/client'
 import { useScope } from '../core/scope'
 import { agoLong, dayText, fmtUid, playerName, plural } from '../core/text'
 import { pvPlayer } from '../core/ui/hoverMarks'
@@ -21,6 +19,7 @@ import { playerPinned, togglePlayerPin, usePins } from '../viewer/pins'
 import { AngelLight, AngelMark, angelVars } from './Angel'
 import { Framed } from './Framed'
 import { LookAvatar } from './PlayerFace'
+import { appApi } from '@/application/server/api'
 
 export function ProfileRow({ x, own }: { x: ProfileListRow; own: boolean }) {
   const { playerTo } = useScope()
@@ -38,7 +37,7 @@ export function ProfileRow({ x, own }: { x: ProfileListRow; own: boolean }) {
     <ContextTrigger asChild ownsLinks ariaLabel={`${name} actions`} getItems={() => menu.player({ ...who, name, faces: x.resonators })}>
     <div className={`pix-row${look?.accent ? ' tuned' : ''}${look?.banner ? ' bn' : ''}${angel ? ' ang' : ''}`}
       style={{ ...(look?.accent ? { '--pa': look.accent } : {}), ...(angel ? angelVars(look?.accent, look?.accent2) : {}) } as CSSProperties}>
-      {look?.banner ? <Framed className="pix-bn" src={lbApi.mediaUrl(look.banner)} frame={look.bannerFrame} /> : null}
+      {look?.banner ? <Framed className="pix-bn" src={appApi.mediaUrl(look.banner)} frame={look.bannerFrame} /> : null}
       {angel ? <i className="pix-scrim" aria-hidden="true" /> : null}
       <Link to={to} className="pix-hit" onClick={click(to)} {...pvPlayer({ ...who, name: look?.displayName ?? x.name })}>
         {angel ? <span className="pix-pho">{face}<AngelLight /></span> : face}

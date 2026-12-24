@@ -5,7 +5,8 @@
 
 import type { View } from '../core/routes'
 
-interface Faq { q: string; a: string }
+// `must`: read before the first visit can end
+interface Faq { q: string; a: string; must?: true }
 
 export const FAQ: readonly Faq[] = [
   {
@@ -18,6 +19,7 @@ export const FAQ: readonly Faq[] = [
   },
   {
     "q": "why is the leaderboard scoring different from the app (showcase)?",
+    "must": true,
     "a": "simply put, it uses a different rotation entirely. the leaderboard scorer uses a precise, complex and carefully crafted TEAM rotation run over 4 loops, including everything you would do in that rotation given the team. the app (showcase) scorer uses a simplified PERSONAL rotation that isn't practical and is far from accurate. it's built to be a somewhat cheap simulation that scores your build easily, with less time and fewer resources. can't you just make the app score as complex as the leaderboard's? i can't, unless you want me to also restrict the team options to the leaderboard's, because i carefully crafted the rotations for specific teams. so please don't ask me about this, ever."
   },
   {
@@ -30,6 +32,7 @@ export const FAQ: readonly Faq[] = [
   },
   {
     "q": "claim a UID... what...?",
+    "must": true,
     "a": "yes, you need to state that you own the UID you wish to manage. but i need to be very sure it's you, and to do this i use the same ugly wuwabot card you're so used to seeing. you don't know this, but when requested from kuro, it also tells me the day and time that unique build had its card generated. this means if i ask you to generate a new one within... say 15 minutes, i'm 90% sure no one other than you will be able to do that, so that's proof enough. BUT BE WARNED, you HAVE to change the build before generating it, bc if you generate a build you've already generated before, it reuses the same date and time as the first card of THAT build. so you could generate one within 15 minutes but the date shows it was generated 1 year ago; that's because you hadn't changed the build in-game in the year since you last generated it."
   }
 ]

@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: the actions on one build (save, report, hide, delete), shared by an opened build's tools and the build
-               menus. BuildActionsHost renders the report form and delete confirm once per page.
+  description: lists the actions available to the viewer for a build.
 */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -28,7 +27,7 @@ export interface BuildTarget {
   resonatorId: string
   formId: string
   uid: string | null
-  // the player, for a build saved in this browser
+  // player of a locally saved build
   name: string | null
   anonymous?: boolean
 }
@@ -38,8 +37,7 @@ type Pick2 = Pick<BuildTarget, 'buildId' | 'resonatorId'>
 // the page's one report form and delete confirm; null while no leaderboard page is mounted
 let host: { report: (b: Pick2) => void; remove: (b: Pick2) => void } | null = null
 
-// whether the viewer saved a build, from cached reads: the build's social read, the account's saved list, or this
-// browser's saves when signed out; null when none is cached
+// read saved status from cached build or account data, falling back to local saves when signed out
 export function savedNow(buildId: string, signedIn: boolean): boolean | null {
   if (!signedIn) return savedHere(getLocalSaves(), buildId)
   const social = queryClient.getQueryData<BuildSocialResponse>(lbKeys.buildSocial(buildId))
@@ -97,14 +95,13 @@ export function BuildActionsHost() {
 
   const remove = (b: Pick2) => confirmation.confirm({
     title: 'Delete this build?',
-    message: `only you can resubmit this ${resName(b.resonatorId)} card again.`,
+    message: `only you can resubmit this ${resName(b.resonatorId)} build again.`,
     confirmLabel: 'Cool, delete.',
     cancelLabel: 'Keep it',
     variant: 'danger',
     onConfirm: () => {
       lbApi.deleteBuild(b.buildId).then(() => {
-        // a deleted build closes its row and clears its cached reads, because an open ?build= of a deleted build otherwise
-        // redirects between /me and its share address
+        // close the deleted build and invalidate its queries to prevent redirects between /me and the share URL
         if (params.get('build') === b.buildId) setParams((prev) => { const next = new URLSearchParams(prev); next.delete('build'); return next }, { replace: true })
         for (const kind of ['build', 'build-social', 'cell', 'cell-benchmarks'] as const) queryClient.removeQueries({ queryKey: [...lbKeys.every(kind), b.buildId] })
         queryClient.removeQueries({ queryKey: lbKeys.player({ uid: null, buildId: b.buildId }) })

@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: manages browser-side google drive oauth state, including login,
-               redirect handling, token refresh, and cached user/session state.
+  description: handles Google Drive sign-in, redirect callbacks and token refresh.
 */
 
 import { useCallback, useEffect, useState } from 'react'
@@ -16,12 +15,9 @@ import {
 } from '@/infra/googleDrive/googleAuth'
 import { getGglAuthNd } from '@/infra/googleDrive/googleAuthEndpoints'
 import { useNavX, type NavX } from '@/shared/navigation/useNavX'
+import { APP_GOOGLE } from '@/app/property'
 
-const DRIVE_SCOPES = [
-  'https://www.googleapis.com/auth/drive.appdata',
-  'https://www.googleapis.com/auth/userinfo.profile',
-  'https://www.googleapis.com/auth/userinfo.email',
-].join(' ')
+const DRIVE_SCOPES = APP_GOOGLE.driveScopes.join(' ')
 const DRIVE_STATE_KEY = 'wwcalc.googleAuthState'
 
 type GglAuthUxMod = 'popup' | 'redirect'
@@ -48,7 +44,7 @@ function getNtlGglAut(): Pick<UseGglDrvAut, 'accessToken' | 'user'> {
 }
 
 function getGglClntId(): string {
-  return import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ''
+  return import.meta.env.VITE_GOOGLE_CLIENT_ID || APP_GOOGLE.clientId
 }
 
 function getGglAuthUx(): GglAuthUxMod {
@@ -56,8 +52,7 @@ function getGglAuthUx(): GglAuthUxMod {
 }
 
 function getGglRdrcUr(mode: GglAuthUxMod = getGglAuthUx()): string {
-  // redirect mode needs the current page url so google can return the user
-  // back to the same route after consent completes.
+  // return to the current route after Google sign-in
   if (typeof window === 'undefined') {
     return import.meta.env.VITE_GOOGLE_REDIRECT_URI ?? ''
   }
@@ -122,8 +117,7 @@ function makeGoogleState(): string {
 }
 
 function clrAuthQry(navigate: NavX): void {
-  // once redirect-mode auth finishes, strip oauth params so refreshes and
-  // future routing do not keep replaying the callback state.
+  // remove OAuth parameters after the exchange to prevent a second exchange on refresh
   const url = new URL(window.location.href)
   url.searchParams.delete('code')
   url.searchParams.delete('scope')
@@ -135,7 +129,7 @@ function clrAuthQry(navigate: NavX): void {
   navigate(`${url.pathname}${url.search}${url.hash}`, { replace: true })
 }
 
-// manages the browser-side oauth flow and cached token lifecycle for drive sync.
+// the browser-side oauth flow and cached token for drive sync
 export function useGglDrvAut(): UseGglDrvAut {
   const navigate = useNavX()
   const [initAuthStt] = useState(getNtlGglAut)
@@ -174,7 +168,7 @@ export function useGglDrvAut(): UseGglDrvAut {
   }, [accessToken])
 
   useEffect(() => {
-    // refresh immediately after mount and periodically while the app is open.
+    // refresh immediately after mount and periodically while the app is open
     const rfrsTmrId = window.setTimeout(() => {
       void refresh()
     }, 0)
@@ -207,7 +201,7 @@ export function useGglDrvAut(): UseGglDrvAut {
     }
 
     const tokens = payload as Omit<StrdGglTkns, 'issued_at'> & { user?: GglDrvUser | null }
-    // stamp a local issue time so later refresh checks can reason about expiry.
+    // stamp a local issue time for later expiry checks
     const nextTokens: StrdGglTkns = {
       ...tokens,
       issued_at: Date.now(),
@@ -223,8 +217,7 @@ export function useGglDrvAut(): UseGglDrvAut {
       return
     }
 
-    // this effect performs the one-time callback exchange and cleanup after
-    // redirect-mode sign-in returns through normal page navigation.
+    // exchange the authorization code once on return from Google
     const params = new URLSearchParams(window.location.search)
     const rdrcRrr = params.get('error')
     if (rdrcRrr) {

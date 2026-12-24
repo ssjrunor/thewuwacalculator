@@ -22,6 +22,7 @@
     "seo:indexnow": "node tools/seo/indexNow.mjs",
     "lint": "eslint .",
     "check:architecture": "node scripts/architecture/checkImports.mjs",
+    "check:docs": "node scripts/docs/checkPaths.mjs",
     "bench:import": "node scripts/analysis/importCardBench.mjs",
     "bench:import:gate": "node scripts/analysis/importCardGate.mjs",
     "preview": "vite preview",

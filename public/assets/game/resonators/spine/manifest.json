@@ -306,6 +306,20 @@
       ]
     }
   },
+  "1213": {
+    "slug": "anna",
+    "slugs": {
+      "portrait": "anna",
+      "luckdraw": "anna"
+    },
+    "luckdraw": {
+      "skel": "skel.skel",
+      "atlas": "atlas.atlas",
+      "pages": [
+        "texture.webp"
+      ]
+    }
+  },
   "1301": {
     "slug": "kakaluo",
     "slugs": {
@@ -882,6 +896,20 @@
         "texture-0.webp",
         "texture-1.webp"
       ]
+    },
+    "luckdraw": {
+      "skel": "skel.skel",
+      "atlas": "atlas.atlas",
+      "pages": [
+        "texture.webp"
+      ]
+    }
+  },
+  "1513": {
+    "slug": "luxier",
+    "slugs": {
+      "portrait": "luxier",
+      "luckdraw": "luxier"
     },
     "luckdraw": {
       "skel": "skel.skel",

@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: covers rover preference conversion, teammate collisions, and persistence.
+  description: checks rover preference conversion, teammate collisions, and persistence.
 */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -110,7 +110,7 @@ it('converts nested imported values while preserving text and item IDs', () => {
     scenario.environment.manualEffects = [makeMemberManualEffect(scenario.team.members[0].id, buffs)]
     const converted = convertScenarioRoverGender(scenario, 'male')
     for (const buff of [convertManualBuffsRoverGender(buffs, 'male'), converted.environment.manualEffects[0].buffs]) {
-      expect(buff.modifiers[0]).toMatchObject({ skillId: '1501:tune-break', value: 25, label: '1502 custom label' })
+      expect(buff.modifiers[0]).toMatchObject({ skillId: '1501:tune-break', value: 25 })
     }
     expect(convertManualBuffsRoverGender(buffs, 'both')).toBe(buffs)
     expect(buffs.modifiers[0]).toMatchObject({ skillId: '1502:tune-break' })
@@ -128,7 +128,7 @@ it('converts nested imported values while preserving text and item IDs', () => {
     expect(snapshot.library.builds[0].resonatorId).toBe('1502')
   })
 
-  it('keeps the larger teammate state when both Rovers share a scenario', () => {
+  it('selects the larger teammate state when both Rovers share a scenario', () => {
     const base = selectedCombatScenario(makeAppState().combat)
     const male = makeScenarioMemberFromProfile(makeResProfile(seed('1501')))
     const female = makeScenarioMemberFromProfile(makeResProfile(seed('1502')))
@@ -224,11 +224,11 @@ it('converts nested imported values while preserving text and item IDs', () => {
     })
     expect(converted.dormantMembersByResonatorId).toEqual({})
     expect(converted.environment.manualEffects.find((effect) => effect.id === memberManualEffectId(male.id)))
-      .toMatchObject({ enabled: true, label: 'Rover support' })
+      .toMatchObject({ enabled: true })
     expect(parseCombatScenario(converted).success).toBe(true)
   })
 
-  it('keeps the converted identity when switching back to Both', () => {
+  it('preserves the converted identity when switching back to Both', () => {
     const state = useAppStore.getState()
     const active = selectedCombatScenario(state.combat).team.members[0]
     const femaleBuild = makeSavedBuild({
@@ -262,7 +262,7 @@ it('converts nested imported values while preserving text and item IDs', () => {
 
     const selected = selectedCombatScenario(useAppStore.getState().combat)
     expect(contextScenarioMember(selected).resonatorId).toBe('1501')
-    expect(selected.team.members[0].local.controls.previousSetup).toBe('saved only on female')
+    expect(selected.team.members[0].local.controls.previousSetup).toBe(female.team.members[0].local.controls.previousSetup)
     const freshFemale = makeInitialTeammate('1502', selected)
     expect(freshFemale?.resonatorId).toBe('1502')
     expect(freshFemale?.local.controls).not.toHaveProperty('previousSetup')

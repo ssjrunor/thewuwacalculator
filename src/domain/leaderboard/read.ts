@@ -1,16 +1,15 @@
 /*
   Author: Runor Ewhro
-  description: the result of reading one card, as the reader page returns it
-               and as a card_reads row stores it.
+  description: defines card reader results, rejected submissions and fields for staff review.
 */
 
 import type { BuildSnapshot } from '@/domain/leaderboard/snapshot'
 
 // matches card_reads.outcome
-export type CardReadOutcome = 'ok' | 'uid_unreadable' | 'unreadable' | 'unsupported'
+export type ReadOutcome = 'ok' | 'uid_unreadable' | 'unreadable' | 'unsupported'
 
-// why a read was not accepted; several can apply to one card
-export type CardReadIssue =
+// why a read was not accepted; several can apply to one read
+export type ReadIssue =
   | 'not_bot_card'          // the fixed card frame does not match the bot's
   | 'uid_unverified'        // the two uid reads were not both complete and equal
   | 'resonator_unresolved'  // no single resonator matched
@@ -20,8 +19,8 @@ export type CardReadIssue =
   | 'substat_not_exact'     // a value had to be snapped to the nearest roll
   | 'substat_unread'        // a printed substat row produced no reading
 
-// a doubt about an accepted read; none refuses the card, and staff are sent each one with the build
-export type CardReadFlag =
+// flag accepted reads for staff review
+export type ReadFlag =
   | 'name_blank'           // the card prints no player name
   | 'name_obscured'        // portrait art sits behind the name, so the name is not read
   | 'name_unread'          // the name was printed but no text came back
@@ -43,42 +42,40 @@ export interface EchoReadConfidence {
   unreadRows: number
 }
 
-export interface CardReadConfidence {
+export interface ReadConfidence {
   frameScore: number
   botFrame: boolean
   uidAgreed: boolean
-  // set when the resonator was only known up to a gender variant
+  // unresolved resonator gender
   resonatorCandidates: string[]
   echoes: EchoReadConfidence[]
-  issues: CardReadIssue[]
-  // values read one character off where exactly one legal value fits; the read is accepted and each value is listed
-  // for optional moderator review
-  review?: CardReadReview[]
+  issues: ReadIssue[]
+  // flag one-character corrections for review when exactly one legal value matches
+  review?: ReadReview[]
   // doubts about an accepted read's other fields; absent when there are none
-  flags?: CardReadFlag[]
+  flags?: ReadFlag[]
 }
 
-export interface CardReadReview {
+export interface ReadReview {
   slot: number
-  // the substat key, e.g. 'defPercent'
+  // substat key such as defPercent
   key: string
 }
 
-export interface CardReadResult {
+export interface BuildReadResult {
   parserVer: string
-  outcome: CardReadOutcome
+  outcome: ReadOutcome
   uid: string | null
   resonatorId: string | null
-  // present only when outcome is 'ok'
+  // present for successful reads
   snapshot: BuildSnapshot | null
-  // a card refused for its uid alone: the build as read, its uid the reader's best read ('' for none). staff who
-  // read the uid off the image place it under that uid
+  // build rejected solely for its UID, with the best available UID or an empty string for staff correction
   awaitingUid?: BuildSnapshot
-  confidence: CardReadConfidence
+  confidence: ReadConfidence
   // milliseconds the parse took in the page
   ms: number
-  // milliseconds of the whole read as the service saw it (browser start to close); set by the service
+  // elapsed time in milliseconds from browser launch to close, measured by the service
   wallMs?: number
-  // set when the parser threw (e.g. 'invalid_image_size')
+  // parser error code such as invalid_image_size
   error?: string
 }

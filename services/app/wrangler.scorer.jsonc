@@ -1,0 +1,54 @@
+// scorer worker: consumes lb-score and lb-score-bulk, without access to card images (CARDS). each message includes its
+// build's snapshot; ruleset data comes from LB_DATA, and results go to the build's board (BOARDS, the api worker's)
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "twc-leaderboard-scorer",
+  "main": "src/entries/scorer.ts",
+  "compatibility_date": "2026-04-09",
+  // node:async_hooks only (AsyncLocalStorage, which platform/db/audit.ts reads through platform/shared/requestScope.ts), not
+  // nodejs_compat's wider node surface inside the scoring engine
+  "compatibility_flags": ["nodejs_als"],
+  // no workers.dev url: the scorer runs only as a queue consumer
+  "workers_dev": false,
+  // @lb/* and @/ resolve through tsconfig paths into ../../src for the bundled app source
+  "tsconfig": "./tsconfig.json",
+  "limits": { "cpu_ms": 300000 },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "twc-leaderboard", "database_id": "2e536476-d657-4110-a916-6626d6fb974d", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "LB_DATA", "bucket_name": "twc-lb-data" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "BOARDS", "class_name": "BoardDO", "script_name": "twc-leaderboard-api" },
+      // the rollout governor (src/leaderboard/features/rulesets/governor/), told of deliveries boards refused and failed messages
+      { "name": "GOVERNOR", "class_name": "RolloutGovernor", "script_name": "twc-leaderboard-api" },
+      // the scoring pool (src/leaderboard/scorer/pool.ts): a new build's cells score side by side, one object each
+      { "name": "SCORE_POOL", "class_name": "ScorePool" }
+    ]
+  },
+  // the pool's objects keep nothing in storage; sqlite is the backend new classes use
+  "migrations": [{ "tag": "score-pool", "new_sqlite_classes": ["ScorePool"] }],
+  "queues": {
+    "producers": [
+      { "binding": "SCORE_QUEUE", "queue": "lb-score" },
+      { "binding": "SCORE_BULK_QUEUE", "queue": "lb-score-bulk" }
+    ],
+    "consumers": [
+      // 12 retries span a 6 hour outage (src/platform/shared/retry.ts); a cell that fails while storage works ends after 3
+      // a new build's scenarios are scored as soon as they arrive: the 5 s default for filling a batch was most of a
+      // new build's wait. one message a batch: a worker scores a batch's messages one after another, so builds that
+      // arrive together take their own invocations; a build's cells score side by side on the scoring pool
+      { "queue": "lb-score", "max_batch_size": 1, "max_batch_timeout": 0, "max_retries": 12, "dead_letter_queue": "lb-score-dlq" },
+      // rescores on their own backlog, which keeps lb-score (new player builds) ahead of them. a bulk message is a group
+      // (one cell of up to 200 builds sharing a program), so a batch of 2 is a few hundred scores. consumers scale to the
+      // platform's maximum (no max_concurrency), because boards admit bulk work under their budget (leaderboard/shared/governor.ts):
+      // the governor raises it until a board, D1 or the scorer saturates, inside the 30 minute stall window
+      { "queue": "lb-score-bulk", "max_batch_size": 2, "max_retries": 12, "dead_letter_queue": "lb-score-dlq" },
+      // scenarios that failed every attempt become error rows, which lets the job complete
+      { "queue": "lb-score-dlq", "max_batch_size": 10, "max_retries": 12 }
+    ]
+  },
+  "observability": { "enabled": true }
+}

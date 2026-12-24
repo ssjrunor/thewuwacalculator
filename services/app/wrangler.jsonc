@@ -1,0 +1,90 @@
+// api worker: /api/lb, card intake, the read queue consumer and admin routes
+// APP_ORIGIN and READER_URL: the host serving the boards (the beta app until the main app has them)
+// ACCESS_*: the access application on beta.thewuwacalculator.com/api/lb/admin (empty disables admin routes)
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "twc-leaderboard-api",
+  "main": "src/entries/api.ts",
+  "compatibility_date": "2026-04-09",
+  // no workers.dev url: requests arrive only through the app worker's LEADERBOARD binding, behind turnstile and access
+  "workers_dev": false,
+  // @cloudflare/puppeteer (Browser Rendering) imports node:buffer
+  "compatibility_flags": ["nodejs_compat"],
+  // @lb/* and @/ resolve through tsconfig paths into ../../src for the bundled app source
+  "tsconfig": "./tsconfig.json",
+  "vars": {
+    "APP_ORIGIN": "https://beta.thewuwacalculator.com",
+    "KURO_CARD_HOST": "wutheringwaves-dc.kurogames-global.com",
+    "KURO_CARD_PATH_PREFIX": "/back/",
+    "CARD_MAX_BYTES": "4194304",
+    "FRESH_CARD_MAX_AGE_S": "900",
+    "SESSION_TTL_S": "2592000",
+    "ACCOUNT_SESSION_TTL_S": "15552000",
+    "READER_URL": "https://beta.thewuwacalculator.com/reader",
+    "READ_MODE": "beta",
+    "REFUSED_IMAGE_KEEP_DAYS": "30",
+    "VERSION_CACHE_S": "5",
+    "ACCESS_TEAM_DOMAIN": "bitter-darkness-c755.cloudflareaccess.com",
+    "ACCESS_AUD": "a3024aa3dbc145c6b7e8685db838baf5d3b57eca5131efc8faae1ec844ae63e9"
+  },
+  // secrets (wrangler secret put): LINK_HASH_KEY, SESSION_KEY, TURNSTILE_SECRET
+  // optional discord webhook: ALERT_WEBHOOK, the staff channel (src/platform/clients/alerts.ts)
+  // optional oauth secrets: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+  // optional discord linked roles secret: DISCORD_BOT_TOKEN (only to register the metadata)
+  "d1_databases": [
+    { "binding": "DB", "database_name": "twc-leaderboard", "database_id": "2e536476-d657-4110-a916-6626d6fb974d", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "CARDS", "bucket_name": "twc-lb-cards" },
+    { "binding": "LB_DATA", "bucket_name": "twc-lb-data" },
+    // database copies (tools/backup.mjs) and board copies (src/leaderboard/features/upkeep/backups.ts)
+    { "binding": "BACKUPS", "bucket_name": "twc-lb-backups" }
+  ],
+  "kv_namespaces": [
+    // the service's state: maintenance, incidents and open alerts (src/platform/shared/status.ts)
+    { "binding": "STATUS", "id": "82646c0d53c9420fae3f70009a0c9dc0" },
+    // the app's shares (src/platform/features/shares), the namespace the site worker's share pages read
+    { "binding": "SHARES", "id": "c924c643843143c9bf95b13111e25de4" }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "READ_QUEUE", "queue": "lb-read" },
+      { "binding": "SCORE_QUEUE", "queue": "lb-score" },
+      // rescores and rollouts (leaderboard/features/rulesets/rollouts.ts), on a separate queue from new builds
+      { "binding": "SCORE_BULK_QUEUE", "queue": "lb-score-bulk" }
+    ],
+    "consumers": [
+      // a batch reads on one warm reader page (leaderboard/clients/reader.ts), so one submit's builds read together; a batch is
+      // taken as soon as it has a message (max_batch_timeout 0), never held back to fill
+      // 12 retries span a 6 hour outage (platform/shared/retry.ts); a submission that fails while storage works is refused after 3
+      { "queue": "lb-read", "max_batch_size": 10, "max_batch_timeout": 0, "max_retries": 12, "dead_letter_queue": "lb-read-dlq" },
+      // submissions that failed every read are refused as read_failed (leaderboard/features/read/queue.ts)
+      { "queue": "lb-read-dlq", "max_batch_size": 10, "max_retries": 12 }
+    ]
+  },
+  // one board per resonator (builds, scores, ranks), sixteen submission registry shards (src/leaderboard/board/, src/leaderboard/submissions/), and the
+  // rollout governor, which runs rollouts as windows and sets the boards' budgets (src/leaderboard/features/rulesets/governor/)
+  // the scorer's fill (POST /fill): breakdowns omitted by lean bulk scores, computed when a board page or build requests them
+  "services": [{ "binding": "SCORER", "service": "twc-leaderboard-scorer" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "BOARDS", "class_name": "BoardDO" },
+      { "name": "CARD_REGISTRY", "class_name": "CardRegistryDO" },
+      { "name": "GOVERNOR", "class_name": "RolloutGovernor" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["BoardDO", "CardRegistryDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["RolloutGovernor"] }
+  ],
+  "browser": { "binding": "BROWSER" },
+  "ratelimits": [
+    { "name": "SUBMIT_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "REPORT_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } }
+  ],
+  // hourly upkeep: expired sessions, refused-image retention, lost read messages and every board's sweep; every five
+  // minutes: due discord role rows (src/platform/features/discord/roles.ts) and a tick of the rollout governor, which restarts
+  // a lost alarm
+  "triggers": { "crons": ["23 * * * *", "*/5 * * * *"] },
+  "observability": { "enabled": true }
+}

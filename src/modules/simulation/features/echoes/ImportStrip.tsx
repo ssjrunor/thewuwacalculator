@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: renders build-card capture controls and the parsed group inspector.
+  description: imports build cards and displays the results of each parsing step.
 */
 
 import { useEffect, useRef, useState } from 'react'
@@ -20,9 +20,10 @@ import {
   type ReadProgress,
   type ReadStage,
 } from '@/engine/echoParser/readProgress'
+import { APP_DISCORD } from '@/app/property'
 
 const SAMPLE_CARD = '/assets/app/samples/sample-import-image.png'
-const DISCORD_HOME = 'https://discord.gg/wNaauhE4uH'
+const DISCORD_HOME = APP_DISCORD.invite
 const DISCORD_OFFICIAL = 'https://discord.gg/wutheringwaves'
 
 const READ_GROUPS: Array<{ id: CardReadGroup; label: string }> = [
@@ -49,7 +50,7 @@ const WARMING: Partial<Record<ReadStage, string>> = {
   match: 'Matching the portrait',
 }
 
-// what the reader is looking at right now, in the parser's own words
+// current parser region
 function readNote(progress: ReadProgress | null): string {
   if (!progress) return 'Opening the image'
   const warming = WARMING[progress.stage]
@@ -129,7 +130,7 @@ export function ImportStrip({
   const [group, setGroup] = useState<CardReadGroup | null>(null)
   const [dragging, setDragging] = useState(false)
 
-  // a read only ever reports into the last step, so keep it open while it speaks
+  // append progress to the final step while the worker parses the card
   const openStep = loading || error ? 3 : step
 
   function toggleStep(next: StripStep) {
@@ -143,7 +144,7 @@ export function ImportStrip({
     if (file) onFile(file)
   }
 
-  // progressively expose only parser regions already processed by the worker.
+  // show each region after the worker processes it
   const readCount = loading && progress?.area != null ? progress.area : -1
   const readPct = loading ? Math.round(getReadFraction(progress ?? {
     stage: 'catalog',

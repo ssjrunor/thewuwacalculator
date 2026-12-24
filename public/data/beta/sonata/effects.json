@@ -2292,7 +2292,7 @@
     "setMax": 5,
     "desc": {
       "twoPiece": "Fusion DMG + 10%",
-      "fivePiece": "When the Resonator provides healing to themselves, they gain Truce for 10s. Inflicting Tune Concord - Shifting on an enemy grants Greed for 10s. When the Resonator has both Truce and Greed, casting Outro Skill removes both and increases the ATK of the incoming Resonator using an Intro Skill by 40% for 15s or until they are switched out."
+      "fivePiece": "The Resonator gains Truce for 10s when they heal themselves. Inflicting Tune Concord - Shifting on an enemy grants the Resonator Compulsion for 10s. When the Resonator has both Truce and Compulsion, casting Outro Skill removes both Truce and Compulsion and increases the ATK of the incoming Resonator switched in with an Intro Skill by 40% for 15s or until they are switched out."
     },
     "twoPiece": [
       {
@@ -2329,8 +2329,8 @@
       {
         "key": "thornsOfAmbition5pc",
         "label": "5pc Incoming ATK",
-        "trigger": "Casting Outro Skill with Truce and Greed active.",
-        "description": "When the Resonator provides healing to themselves, they gain Truce for 10s. Inflicting Tune Concord - Shifting on an enemy grants Greed for 10s. When the Resonator has both Truce and Greed, casting Outro Skill removes both and increases the ATK of the incoming Resonator using an Intro Skill by 40% for 15s or until they are switched out."
+        "trigger": "Casting Outro Skill with Truce and Compulsion active.",
+        "description": "The Resonator gains Truce for 10s when they heal themselves. Inflicting Tune Concord - Shifting on an enemy grants the Resonator Compulsion for 10s. When the Resonator has both Truce and Compulsion, casting Outro Skill removes both Truce and Compulsion and increases the ATK of the incoming Resonator switched in with an Intro Skill by 40% for 15s or until they are switched out."
       }
     ]
   },
@@ -2341,7 +2341,7 @@
     "setMax": 5,
     "desc": {
       "twoPiece": "Healing + 10%",
-      "fivePiece": "When the Resonator heals Resonators in the team, they gain Dusk for 3s. Each time they deduct their HP, they gain Dawn for 3s. When they have both Dusk and Dawn, both are removed, and all nearby Resonators in the team gain 0.01% All-Attribute DMG Bonus for every 0.1% Energy Regen the Resonator has, up to 25%. This effect lasts for 30s."
+      "fivePiece": "When the Resonator heals Resonators in the team, they gain Dusk for 3s. Each time they deduct their HP, they gain Dawn for 3s. When they have both Dusk and Dawn, both are removed, and all the nearby Resonators in the team gain 0.01% All-Attribute DMG Bonus for every 0.1% Energy Regen the Resonator has, up to 25%. This effect lasts for 30s."
     },
     "twoPiece": [
       {
@@ -2368,14 +2368,14 @@
         "key": "vowForTomorrow5pc",
         "label": "5pc Team DMG Bonus",
         "trigger": "Having both Dusk and Dawn active.",
-        "description": "When the Resonator heals Resonators in the team, they gain Dusk for 3s. Each time they deduct their HP, they gain Dawn for 3s. When they have both Dusk and Dawn, both are removed, and all nearby Resonators in the team gain 0.01% All-Attribute DMG Bonus for every 0.1% Energy Regen the Resonator has, up to 25%. This effect lasts for 30s."
+        "description": "When the Resonator heals Resonators in the team, they gain Dusk for 3s. Each time they deduct their HP, they gain Dawn for 3s. When they have both Dusk and Dawn, both are removed, and all the nearby Resonators in the team gain 0.01% All-Attribute DMG Bonus for every 0.1% Energy Regen the Resonator has, up to 25%. This effect lasts for 30s."
       }
     ],
     "extraEffects": [
       {
         "id": "vowForTomorrow5pc",
         "label": "Vow for Tomorrow 5pc",
-        "description": "When the Resonator heals Resonators in the team, they gain Dusk for 3s. Each time they deduct their HP, they gain Dawn for 3s. When they have both Dusk and Dawn, both are removed, and all nearby Resonators in the team gain 0.01% All-Attribute DMG Bonus for every 0.1% Energy Regen the Resonator has, up to 25%. This effect lasts for 30s.",
+        "description": "When the Resonator heals Resonators in the team, they gain Dusk for 3s. Each time they deduct their HP, they gain Dawn for 3s. When they have both Dusk and Dawn, both are removed, and all the nearby Resonators in the team gain 0.01% All-Attribute DMG Bonus for every 0.1% Energy Regen the Resonator has, up to 25%. This effect lasts for 30s.",
         "stage": "postStats",
         "targetScope": "teamWide",
         "condition": {

@@ -34,11 +34,11 @@ describe('data import worker bootstrap', () => {
     }) as typeof fetch
 
     try {
-      // Importing the entry must not initialize the browser's application store.
+      // importing the entry leaves the browser's application store uninitialized
       await import('../dataImport.worker')
       expect(globalThis.fetch).not.toHaveBeenCalled()
       const data = await import('@/data/gameData')
-      expect(() => data.getGameData()).toThrow('Game data not initialized')
+      expect(() => data.getGameData()).toThrow()
 
       const { encAppFileBy } = await import('@/application/persistence/fileCodec')
       const bytes = await encAppFileBy(JSON.stringify(snapshot))

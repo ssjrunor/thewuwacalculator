@@ -1,13 +1,13 @@
 /*
   Author: Runor Ewhro
-  description: account profile address slugs made from names.
+  description: checks profile slug generation and URL matching.
 */
 
 import { describe, expect, it } from 'vitest'
-import { slugOf, slugOfSegment } from '../people'
+import { slugOf, slugOfSegment } from '../../app/people'
 
 describe('account address slugs', () => {
-  it('preserves latin letters and digits, lowercase and without accents, with other runs as one dash', () => {
+  it('normalizes Latin letters to lowercase without accents and joins alphanumeric groups with a dash', () => {
     expect(slugOf('Ana Plays!')).toBe('ana-plays')
     expect(slugOf('  Café  ')).toBe('cafe')
     expect(slugOf('ＡＢＣ')).toBe('abc')
@@ -16,7 +16,7 @@ describe('account address slugs', () => {
     expect(slugOf('x'.repeat(40))).toHaveLength(32)
   })
 
-  it('preserves the letters and digits of a name without latin letters', () => {
+  it('preserves non-Latin letters and digits in names without Latin letters', () => {
     expect(slugOf('鳴潮 2')).toBe('鳴潮-2')
     expect(slugOf('ちゃん')).toBe('ちゃん')
   })

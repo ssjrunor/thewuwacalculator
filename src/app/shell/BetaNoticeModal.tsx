@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: the beta notice modal: requires a timed countdown before acknowledgement, and records it for the day.
+  description: requires a timed acknowledgement of the beta notice once per day.
 */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -13,10 +13,11 @@ import {
   closeBetaNotice,
   isBetaNoticeAcknowledgedToday,
 } from '@/application/persistence/betaNotice'
+import { APP_DISCORD } from '@/app/property'
 
 const NOTICE_DELAY_MS = 10000
 const COUNTDOWN_TICK_MS = 100
-const DISCORD_URL = 'https://discord.gg/wNaauhE4uH'
+const DISCORD_URL = APP_DISCORD.invite
 
 function countdownLabel(seconds: number) {
   return `${seconds} second${seconds === 1 ? '' : 's'}`
@@ -33,6 +34,7 @@ export function BetaNoticeModal() {
   useEffect(() => {
     if (dismissed) return
 
+    // measure elapsed time independently of timer delays in background tabs
     const unlockAt = performance.now() + NOTICE_DELAY_MS
     unlockAtRef.current = unlockAt
 

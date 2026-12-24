@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: configures eslint for project source and excludes generated files, build output, and local archives.
+  description: configures ESLint and checks imports across the app, service and build tools.
 */
 
 import js from '@eslint/js'
@@ -11,7 +11,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import path from 'node:path'
 
-/** relative imports must resolve inside their root: the app outside services/ and scripts/, the service outside the app. */
+// restrict relative imports to the app or service root
 const boundaries = {
   rules: {
     'stay-inside': {
@@ -65,8 +65,8 @@ export default defineConfig([
             message: 'core and domain modules cannot import app or infrastructure modules.',
           },
           {
-            // WorkerChannel and staleBuild have no app-layer imports and serve browser worker clients.
-            regex: '^@/shared/(?!lib/(WorkerChannel|staleBuild)(\\.ts)?$)',
+            // WorkerChannel, staleBuild and truncTo have no app dependencies
+            regex: '^@/shared/(?!lib/(WorkerChannel|staleBuild|truncTo)(\\.ts)?$)',
             message: 'import the helper from an engine or domain module.',
           },
         ],
@@ -74,25 +74,25 @@ export default defineConfig([
     },
   },
   {
-    files: ['services/leaderboard/**/*.{ts,tsx}'],
-    // tools/ are node scripts run from a checkout (local dev and the scorer deploy), not worker code.
-    ignores: ['services/leaderboard/tools/**'],
+    files: ['services/app/**/*.{ts,tsx}'],
+    // run tools/ scripts in Node.js during development and scorer deployment
+    ignores: ['services/app/tools/**'],
     languageOptions: { globals: globals.worker },
     rules: {
       'no-restricted-imports': ['error', {
         paths: [
-          { name: 'react', message: 'the leaderboard service cannot import React.' },
-          { name: 'react-dom', message: 'the leaderboard service cannot import react-dom.' },
-          { name: 'react-router-dom', message: 'the leaderboard service cannot import router APIs.' },
+          { name: 'react', message: 'the server cannot import React.' },
+          { name: 'react-dom', message: 'the server cannot import react-dom.' },
+          { name: 'react-router-dom', message: 'the server cannot import router APIs.' },
         ],
-        // the service imports the app only through the @lb aliases (tsconfig.json paths), and lifting it out repoints those
-        // three; @lb/parser-version is one constant with no imports and adds no engine code
+        // allow server imports through the aliases in tsconfig.json, including the dependency-free @lb/parser-version
+        // constant
         patterns: [{
           regex: '^@/',
-          message: 'import the app only through @lb/contract/*, @lb/scoring and @lb/parser-version.',
+          message: 'import the site only through @app/property, @app/contract/*, @lb/contract/*, @lb/scoring and @lb/parser-version.',
         }],
       }],
-      'boundaries/stay-inside': ['error', { root: 'services/leaderboard', message: 'the service reaches the app only through the @lb aliases.' }],
+      'boundaries/stay-inside': ['error', { root: 'services/app', message: 'the server reaches the site only through its aliases.' }],
     },
     plugins: { boundaries },
   },

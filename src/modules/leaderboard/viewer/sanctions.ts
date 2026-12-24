@@ -1,9 +1,9 @@
 /*
   Author: Runor Ewhro
-  description: describes the viewer's sanctions: a suspension or ban blocks the account, and a mute blocks its writes.
+  description: checks which actions an account restriction blocks.
 */
 
-import type { MeResponse, OwnSanction } from '@/domain/leaderboard/api'
+import type { MeResponse, OwnSanction } from '@/domain/app/api'
 import { fmtUid } from '../core/text'
 
 export const KIND: Record<OwnSanction['kind'], string> = { warn: 'Warning', mute: 'Mute', suspend: 'Suspension', ban: 'Ban' }
@@ -15,7 +15,7 @@ export const covers = (s: OwnSanction) => s.subjectKind === 'uid' ? `UID ${fmtUi
 
 type Trouble = 'banned' | 'suspended' | 'muted' | null
 
-// the sanction that stops or mutes the viewer; null for a warning only
+// active restriction or null for warnings
 export function troubleOf(me: MeResponse | null, sanctions: OwnSanction[] | null | undefined, now = Date.now()): Trouble {
   const stop = me?.account?.suspension
   if (stop) return stop.kind === 'ban' ? 'banned' : 'suspended'

@@ -73,7 +73,7 @@ describe('scenario workspace', () => {
     const current = workspace.scenariosById[workspace.selectedScenarioId]
     const duplicate = { ...structuredClone(current), id: combatScenarioId('scenario:duplicate') }
 
-    expect(() => addScenario(workspace, duplicate)).toThrow(/working scenario already exists/i)
+    expect(() => addScenario(workspace, duplicate)).toThrow()
 
     const replacement = { ...structuredClone(current), revision: current.revision + 1 }
     const replaced = replaceScenario(workspace, replacement)

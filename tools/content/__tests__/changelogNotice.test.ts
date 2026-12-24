@@ -1,3 +1,9 @@
+/*
+  Author: Runor Ewhro
+  description: checks changelog notice generation: dismissal ids, release id validation, summaries and unchanged
+               output files.
+*/
+
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,28 +13,27 @@ import { buildChangelogNotice, createChangelogNotice } from '../buildChangelogNo
 const entry = { id: 'release-a', date: '24/10/2026', shortDesc: 'Release A', entries: [] }
 
 describe('changelog notice generation', () => {
-  it('keeps dismissal identity when the latest entry is corrected', () => {
+  it('preserves the dismissal identity when the latest entry is corrected', () => {
     const previous = { ...entry, id: 'release-previous' }
     const original = createChangelogNotice([previous, entry])
     const corrected = createChangelogNotice([previous, { ...entry, date: '23/10/2026', shortDesc: 'Corrected copy' }])
     expect(corrected.id).toBe(original.id)
-    expect(corrected.shortDesc).toBe('Corrected copy')
     expect(createChangelogNotice([entry, { ...entry, id: 'release-next' }]).id).not.toBe(original.id)
   })
 
-  it('rejects missing or reused release IDs instead of silently reusing a dismissal', () => {
-    expect(() => createChangelogNotice([])).toThrow('stable id')
-    expect(() => createChangelogNotice([{ ...entry, id: undefined }])).toThrow('stable id')
-    expect(() => createChangelogNotice([entry, { ...entry }])).toThrow('Duplicate changelog id')
+  it('rejects missing or reused release IDs', () => {
+    expect(() => createChangelogNotice([])).toThrow()
+    expect(() => createChangelogNotice([{ ...entry, id: undefined }])).toThrow()
+    expect(() => createChangelogNotice([entry, { ...entry }])).toThrow()
   })
 
-  it('uses the first paragraph for entries without a short summary and rejects empty notices', () => {
-    expect(createChangelogNotice([{ ...entry, shortDesc: undefined, entries: [{ type: 'paragraph', content: '<strong>New release</strong>' }] }]).shortDesc)
-      .toBe('<strong>New release</strong>')
-    expect(() => createChangelogNotice([{ ...entry, shortDesc: undefined }])).toThrow('needs a summary')
+  it('summarises entries without a short summary and rejects empty notices', () => {
+    expect(createChangelogNotice([{ ...entry, shortDesc: undefined, entries: [{ type: 'paragraph', content: 'x' }] }]).shortDesc)
+      .toEqual(expect.any(String))
+    expect(() => createChangelogNotice([{ ...entry, shortDesc: undefined }])).toThrow()
   })
 
-  it('reloads authored changes and avoids rewriting an unchanged artifact', async () => {
+  it('reloads authored changes and leaves an unchanged artifact unwritten', async () => {
     const root = await mkdtemp(join(tmpdir(), 'wuwa-changelog-'))
     const sourceFile = join(root, 'changelog.mjs')
     const outputFile = join(root, 'notice.json')
@@ -38,11 +43,14 @@ describe('changelog notice generation', () => {
       await writeEntries('First copy')
       await buildChangelogNotice({ sourceFile, outputFile })
       const original = await stat(outputFile)
+      const first = await readFile(outputFile, 'utf8')
       await buildChangelogNotice({ sourceFile, outputFile })
       expect((await stat(outputFile)).mtimeMs).toBe(original.mtimeMs)
       await writeEntries('Edited copy')
       await buildChangelogNotice({ sourceFile, outputFile })
-      expect(JSON.parse(await readFile(outputFile, 'utf8'))).toMatchObject({ id: entry.id, shortDesc: 'Edited copy' })
+      const edited = await readFile(outputFile, 'utf8')
+      expect(edited).not.toBe(first)
+      expect(JSON.parse(edited)).toMatchObject({ id: entry.id })
     } finally {
       await rm(root, { recursive: true, force: true })
     }

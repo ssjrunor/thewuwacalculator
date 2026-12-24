@@ -1,0 +1,106 @@
+
+.lbd-comp { --sgl-tone: var(--accent); --sgl-spring: cubic-bezier(.2, .9, .25, 1) }
+.lbd-comp:has(> .sgl) { width: 25.8rem }
+.sgl.t-warn { --sgl-tone: #e9a84a }
+.sgl.t-bad, .lbd-card.bad { --sgl-tone: #ec6a5e }
+
+:is(.lbd-bar, .sgl, .lbd-sheet, .lbd-card, .lbd-more, .lfq-btn) { isolation: isolate; color: var(--text);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sheet) 82%, transparent), color-mix(in srgb, var(--bg) 88%, transparent)); -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: 0 1px 1.5px rgba(0, 0, 0, .28), 0 10px 22px -10px rgba(0, 0, 0, .55), 0 30px 60px -22px rgba(0, 0, 0, .6); transition: box-shadow .35s ease, color .2s }
+:is(.lbd-bar, .sgl, .lbd-sheet, .lbd-card, .lbd-more) { position: relative }
+:is(.lbd-bar, .sgl, .lbd-sheet, .lbd-card, .lbd-more, .lfq-btn)::before, :is(.lbd-bar, .sgl, .lbd-sheet, .lbd-card, .lbd-more, .lfq-btn)::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; height: auto; border-radius: inherit; pointer-events: none }
+:is(.lbd-bar, .sgl, .lbd-sheet, .lbd-card, .lbd-more, .lfq-btn)::before { padding: 1px;
+  background: linear-gradient(162deg, rgba(255, 255, 255, var(--sgl-rim, .42)) 0%, rgba(255, 255, 255, .12) 16%, rgba(255, 255, 255, .04) 45%, rgba(255, 255, 255, .05) 72%, rgba(255, 255, 255, .22) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude }
+:is(.lbd-bar, .sgl, .lbd-sheet, .lbd-card, .lbd-more, .lfq-btn)::after { background: radial-gradient(120% 70% at 50% -18%, rgba(255, 255, 255, .075), transparent 62%) }
+:is(.sgl, .lbd-card.bad)::after { background: radial-gradient(7rem 3.2rem at var(--sgl-lx, 1.6rem) var(--sgl-ly, 50%), color-mix(in srgb, var(--sgl-tone) 17%, transparent), transparent 72%),
+  radial-gradient(120% 70% at 50% -18%, rgba(255, 255, 255, .075), transparent 62%) }
+.blur-off :is(.lbd-bar, .sgl, .lbd-sheet, .lbd-card, .lbd-more, .lfq-btn) { -webkit-backdrop-filter: none; backdrop-filter: none; background: linear-gradient(180deg, var(--sheet), var(--bg)) }
+
+:is(.lbd-bar, .lbd-more, .lfq-btn) { color: var(--say) }
+:is(.lbd-bar, .lbd-more, .lfq-btn):hover { --sgl-rim: .6; color: var(--text); box-shadow: 0 1px 1.5px rgba(0, 0, 0, .28), 0 10px 22px -10px rgba(0, 0, 0, .55), 0 30px 60px -22px rgba(0, 0, 0, .6) }
+.lfq-btn { transition: left .3s var(--ez), color .2s, box-shadow .35s ease, opacity .2s }
+.lbd:has(.sgl) .lfq-btn { left: calc(50% + 13.4rem) }
+.lbd-bt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
+
+.lbd-sheet { padding: .55rem .55rem .6rem; border-radius: 1.7rem }
+.lbd-field { height: 2.7rem; padding: 0 .3rem 0 .95rem; border-radius: 1.3rem; background: color-mix(in srgb, #000 30%, transparent);
+  box-shadow: inset 0 1px 2.5px rgba(0, 0, 0, .55), inset 0 0 0 .5px rgba(0, 0, 0, .45), 0 1px 0 rgba(255, 255, 255, .055) }
+.lbd-field:focus-within, .lbd-field.over { box-shadow: inset 0 1px 2.5px rgba(0, 0, 0, .55), inset 0 0 0 .5px color-mix(in srgb, var(--accent) 60%, transparent), 0 1px 0 rgba(255, 255, 255, .055) }
+.lbd-go { height: 2.1rem; padding: 0 1.05rem; border-radius: 1.05rem; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -1.5px 2px rgba(0, 0, 0, .18), 0 3px 9px -3px color-mix(in srgb, var(--accent) 55%, transparent) }
+.lbd-img { border-radius: 50% }
+.lbd-sheet :is(.lbd-foot, .sbm-ts, .crl) { padding-inline: .45rem }
+
+.lbd-card { border-radius: 1.45rem; animation: lbd-rise .2s var(--ez) }
+.lbd-card.bad { box-shadow: 0 1px 1.5px rgba(0, 0, 0, .28), 0 10px 22px -10px rgba(0, 0, 0, .55), 0 30px 60px -22px rgba(0, 0, 0, .6) }
+.lbd-card .lbd-x { border-radius: 0 1.45rem 1.45rem 0 }
+.lbd-more { padding: .25rem .7rem }
+
+.sgl-dc { position: relative; flex: none; display: grid; place-items: center; width: 2.55rem; height: 2.55rem; border-radius: 50%; color: #fff;
+  background: radial-gradient(130% 130% at 28% 18%, color-mix(in srgb, var(--sgl-tone) 62%, #fff), var(--sgl-tone) 48%, color-mix(in srgb, var(--sgl-tone) 72%, #000) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -1.5px 2px rgba(0, 0, 0, .18), 0 3px 9px -3px color-mix(in srgb, var(--sgl-tone) 55%, transparent) }
+.sgl-dc > svg:first-child { width: 1.15rem; height: 1.15rem; filter: drop-shadow(0 .5px .5px rgba(0, 0, 0, .25)) }
+.sgl-dc.sm { width: 1.5rem; height: 1.5rem }
+.sgl-dc.sm > svg:first-child { width: .78rem; height: .78rem }
+.sgl-arc { position: absolute; inset: -.32rem; width: calc(100% + .64rem); height: calc(100% + .64rem); transform: rotate(-90deg); overflow: visible }
+.sgl-arc circle { fill: none; stroke-width: 1.6 }
+.sgl-dc.sm .sgl-arc { inset: -.22rem; width: calc(100% + .44rem); height: calc(100% + .44rem) }
+.sgl-dc.sm .sgl-arc circle { stroke-width: 2.4 }
+.sgl-arc .t { stroke: color-mix(in srgb, var(--text) 12%, transparent) }
+.sgl-arc .p { stroke: var(--sgl-tone); stroke-linecap: round; transition: stroke-dasharray .9s var(--sgl-spring) }
+.sgl-tt { min-width: 0; text-align: left }
+.sgl-tt b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 .8rem/1.2 var(--body-font); color: var(--text); letter-spacing: .005em }
+.sgl-tt small { display: block; margin-top: .18rem; font: .72rem/1.3 var(--body-font); color: var(--say); text-wrap: pretty }
+.sgl-cnt { display: inline-flex; align-items: baseline; font: 600 .86rem/1 var(--display-font); color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .01em; white-space: nowrap }
+.sgl-cnt small { font: 500 .62rem/1 var(--display-font); color: var(--say); margin-right: .22rem }
+.sgl-cnt > span { display: inline-block }
+.sgl-gb { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; color: var(--say);
+  background: color-mix(in srgb, var(--text) 6.5%, transparent); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--text) 14%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent); transition: background .2s, color .2s, transform .35s var(--sgl-spring) }
+.sgl-gb svg { width: .8rem; height: .8rem; transition: transform .45s var(--sgl-spring) }
+.sgl-gb:hover, .sgl-row:hover .sgl-gb { background: color-mix(in srgb, var(--text) 11%, transparent); color: var(--text) }
+.sgl-gb:active { transform: scale(.92) }
+.sgl.is-open .sgl-gb.chev svg { transform: rotate(180deg) }
+
+.sgl-plat { display: flex; flex-direction: column; justify-content: flex-end; padding: .4rem; border-radius: 1.7rem; --sgl-lx: 1.15rem; --sgl-ly: calc(100% - 4.4rem) }
+.sgl-plat > * { flex: none }
+.sgl-row { display: flex; align-items: center; gap: .5rem; height: 2.35rem; padding: 0 .1rem 0 .3rem }
+.sgl-open { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .6rem; flex: 1; min-width: 0; height: 100%; cursor: pointer }
+.sgl-open .sgl-cnt { font-size: .84rem; margin-right: .15rem }
+.sgl-row .sgl-gb { width: 1.7rem; height: 1.7rem }
+.sgl-plat .lbd-bar { border-radius: 1.3rem; margin-top: .05rem; -webkit-backdrop-filter: none; backdrop-filter: none;
+  background: color-mix(in srgb, #000 30%, transparent); box-shadow: inset 0 1px 2.5px rgba(0, 0, 0, .55), inset 0 0 0 .5px rgba(0, 0, 0, .45), 0 1px 0 rgba(255, 255, 255, .055) }
+.sgl-plat .lbd-bar::before, .sgl-plat .lbd-bar::after { display: none }
+.sgl-plat .lbd-bar:hover { background: color-mix(in srgb, #000 38%, transparent); box-shadow: inset 0 1px 2.5px rgba(0, 0, 0, .55), inset 0 0 0 .5px color-mix(in srgb, var(--accent) 45%, transparent), 0 1px 0 rgba(255, 255, 255, .055) }
+
+.sgl-more { display: none; padding: .55rem .55rem .5rem }
+.sgl.is-open .sgl-more { display: block }
+.sgl-say { margin: 0 0 .2rem; font: .76rem/1.35 var(--body-font); color: var(--say) }
+.sgl-trk { position: relative; height: 2.25rem; margin: .25rem .15rem .1rem }
+.sgl-trk .ln, .sgl-trk .wn { position: absolute; top: .6rem; height: .28rem; border-radius: 1rem }
+.sgl-trk .ln { background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: inset 0 1px 1px rgba(0, 0, 0, .25) }
+.sgl-trk .wn { background: linear-gradient(90deg, color-mix(in srgb, var(--sgl-tone) 70%, #fff), var(--sgl-tone)); box-shadow: 0 0 0 .5px color-mix(in srgb, var(--sgl-tone) 40%, transparent) }
+.sgl-trk .wn.past { background: color-mix(in srgb, var(--text) 26%, transparent); box-shadow: none }
+.sgl-trk .wn.open { -webkit-mask: linear-gradient(90deg, #000 70%, transparent); mask: linear-gradient(90deg, #000 70%, transparent) }
+.sgl-trk .th { position: absolute; top: .3rem; width: 1.55rem; height: .88rem; margin-left: -.775rem; border-radius: 1rem; background: linear-gradient(180deg, rgba(255, 255, 255, .96), rgba(222, 229, 238, .9));
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 1px rgba(0, 0, 0, .14), 0 1px 2px rgba(0, 0, 0, .35), 0 5px 12px -3px rgba(0, 0, 0, .5) }
+.sgl-trk .lb { position: absolute; top: 1.42rem; transform: translateX(-50%); font: 500 .6rem/1 var(--display-font); color: var(--say); font-variant-numeric: tabular-nums; white-space: nowrap }
+.sgl-trk .lb.now { color: var(--text); font-weight: 600 }
+.sgl-trk .lb.gap { top: .42rem; color: var(--whisper) }
+.sgl-upd { margin: .45rem 0 0; padding: .55rem .75rem; border-radius: .85rem; background: color-mix(in srgb, var(--text) 4.5%, transparent); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--text) 6%, transparent);
+  font: .75rem/1.35 var(--body-font); color: var(--say) }
+.sgl-upd time { margin-right: .5rem; font: 600 .64rem/1 var(--display-font); color: var(--text); font-variant-numeric: tabular-nums }
+.sgl-foot { display: flex; align-items: center; justify-content: space-between; gap: .6rem; margin-top: .6rem; padding-top: .55rem; border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent) }
+.sgl-hide { padding: .3rem .1rem; font: .72rem/1 var(--body-font); color: var(--whisper) }
+.sgl-hide:hover { color: var(--text) }
+
+.sgl-dock { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .8rem; padding: .62rem 1.05rem .62rem .62rem; border-radius: 1.65rem }
+.sgl-dock .sgl-tt b { font-size: .84rem }
+.sgl-end { display: grid; justify-items: end; gap: .25rem }
+.sgl-end small { font: 500 .6rem/1 var(--display-font); color: var(--say) }
+.sgl-end .sgl-cnt { font-size: .9rem }
+.sgl-dock.t-bad .sgl-dc { animation: sgl-breathe 2.8s ease-in-out infinite }
+@keyframes sgl-breathe { 50% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -1.5px 2px rgba(0, 0, 0, .18), 0 3px 14px -2px color-mix(in srgb, var(--sgl-tone) 70%, transparent) } }
+
+:is(.reduce-animation, .no-entrance-anim) :is(.sgl-dock .sgl-dc, .sgl-arc .p) { animation: none; transition: none }
+.reduce-animation :is(.lbd-bar, .sgl, .sgl-gb, .sgl-gb svg, .lbd-sheet, .lbd-card, .lbd-more, .lfq-btn) { transition: none }

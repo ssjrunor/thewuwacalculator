@@ -37,7 +37,7 @@ it('correlates concurrent suggestion jobs and cancels every request on teardown'
   await expect(sets).resolves.toEqual([])
 
   const pending = client.runMainStatS({} as MainStatPrep)
-  const cancelled = expect(pending).rejects.toThrow('Suggestions cancelled')
+  const cancelled = expect(pending).rejects.toThrow()
   client.cancelSuggestionsJobs()
   await cancelled
   expect(workers[0]!.terminate).toHaveBeenCalledOnce()

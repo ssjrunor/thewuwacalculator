@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: renders the persistent application header within AppLayout.
+  description: renders the app header and route-specific controls.
 */
 
 import { useState } from 'react'
@@ -16,7 +16,8 @@ import { AxLink } from '@/shared/navigation/useNavX'
 import { LinkGlyph } from '@/app/shell/linkGlyphs'
 import { AppDrawer } from '@/app/shell/AppDrawer'
 import { Tooltip } from '@/shared/ui/Tooltip'
-import { LbHeadTools } from '@/modules/leaderboard/api/head'
+import { AccountTools } from '@/application/account/AccountTools'
+import { LbHeadTools, useServiceWord } from '@/modules/leaderboard/entry/head'
 
 // header stops: the simulation surfaces, then the leaderboard
 const HEAD_STOPS: GoStop[] = [
@@ -32,6 +33,11 @@ interface ChromeHeaderProps {
   stamp?: () => void
   tools?: ReactNode
   onPort: (node: HTMLElement | null) => void
+}
+
+// the stamp on leaderboard pages, which shows the service's state while it is not fully open
+function BoardStamp({ go }: { go?: () => void }) {
+  return <AppStamp go={go} held={useServiceWord()} />
 }
 
 export function ChromeHeader({ at, stamp, tools, onPort }: ChromeHeaderProps) {
@@ -52,7 +58,7 @@ export function ChromeHeader({ at, stamp, tools, onPort }: ChromeHeaderProps) {
         <div className="ax-port" ref={onPort} />
 
         <div className="ax-ctl">
-          <LbHeadTools />
+          <AccountTools><LbHeadTools /></AccountTools>
           {tools}
 
           <ThemeDrop
@@ -83,7 +89,7 @@ export function ChromeHeader({ at, stamp, tools, onPort }: ChromeHeaderProps) {
 
         <span className="ax-sep" aria-hidden="true" />
 
-        <AppStamp go={stamp} />
+        {at === 'leaderboard' ? <BoardStamp go={stamp} /> : <AppStamp go={stamp} />}
       </div>
     </header>
   )

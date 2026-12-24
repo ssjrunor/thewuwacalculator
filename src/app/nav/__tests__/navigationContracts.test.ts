@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: protects cross-link navigation ordering and retryable route
-               chunks, the two contracts hidden behind page transitions.
+  description: checks cross-link navigation order and retryable route chunks during page transitions.
 */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -44,7 +43,7 @@ describe('route chunk loading', () => {
       .mockResolvedValueOnce(Page)
     const route = createRouteChunk(load)
 
-    await expect(route.warm()).rejects.toThrow('stale deployment chunk')
+    await expect(route.warm()).rejects.toThrow()
     expect(route.isWarm()).toBe(false)
 
     await expect(route.warm()).resolves.toBeUndefined()

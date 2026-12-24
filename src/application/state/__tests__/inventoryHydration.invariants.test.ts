@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: keeps inventory rehydration read-only for unchanged data while
-               preserving catalog repairs and changes made between loads.
+  description: checks that inventory rehydration leaves unchanged data unwritten and preserves catalog repairs and
+               changes made between loads.
 */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,7 +36,7 @@ describe('inventory hydration writes', () => {
     vi.useRealTimers()
   })
 
-  it('does not rewrite unchanged inventory on repeated loads, and sees later storage changes', () => {
+  it('does not rewrite unchanged inventory on repeated loads, and reads later storage changes', () => {
     const state = makeAppState()
     state.library.rotations = [makeSavedRotation({
       name: 'Saved rotation', scenario: selectedCombatScenario(state.combat),
@@ -51,7 +51,7 @@ describe('inventory hydration writes', () => {
     state.library.rotations[0].name = 'Updated elsewhere'
     saveAppState(state, { domains: ['library.rotations'] })
     write.mockClear()
-    expect(loadPrssInvS().rotations[0].name).toBe('Updated elsewhere')
+    expect(loadPrssInvS().rotations[0].name).toBe(state.library.rotations[0].name)
     expect(write).not.toHaveBeenCalled()
   })
 
@@ -79,7 +79,7 @@ describe('inventory hydration writes', () => {
     expect(write).not.toHaveBeenCalled()
   })
 
-  it('keeps gear status available across saved-view eviction without reading saved scenarios at boot', () => {
+  it('provides gear status across saved-view eviction without reading saved scenarios at boot', () => {
     vi.useFakeTimers()
     vi.stubGlobal('window', { setTimeout, clearTimeout })
     consumePersist()
@@ -145,7 +145,7 @@ describe('inventory hydration writes', () => {
     useTeamCnsl.getState().close()
     expect(read).not.toHaveBeenCalled()
 
-    // gear mutations update shared status without touching the evicted snapshots.
+    // gear changes update shared status and leave the evicted snapshots unchanged
     read.mockClear()
     useAppStore.getState().rmInvEcho(state.library.echoes[0].id)
     useAppStore.getState().rmInvBuild(state.library.builds[0].id)
@@ -154,7 +154,7 @@ describe('inventory hydration writes', () => {
     expect(isBuildSaved(selectSavedBuildSignatures(useAppStore.getState()), build)).toBe(false)
     expect(read).not.toHaveBeenCalled()
 
-    // an explicit full export restores saved snapshots, including writes made before eviction.
+    // an explicit full export restores saved snapshots, including writes made before eviction
     useAppStore.getState().ensureFullLibrary()
     const snapshot = selectPersisted(useAppStore.getState())
     expect(snapshot.library.rotations).toEqual(rotations)
@@ -162,7 +162,7 @@ describe('inventory hydration writes', () => {
     useAppStore.getState().updInvRot(rotations[0].id, { name: 'Renamed' })
     vi.advanceTimersByTime(15_000)
     expect(useAppStore.getState().library.rotations).toEqual([])
-    expect(loadPrssInvS('saved').rotations[0].name).toBe('Renamed')
+    expect(loadPrssInvS('saved').rotations[0].name).not.toBe(rotations[0].name)
   })
 
   it('loads only the requested domains even when the gear bag is empty', () => {

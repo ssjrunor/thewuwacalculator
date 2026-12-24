@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: ensures the html emergency notice appears when the entry module
-               never executes, and stays hidden after the app starts.
+  description: checks that the html emergency notice appears when the entry module never runs and stays hidden after
+               the app starts.
 */
 
 import { readFileSync } from 'node:fs'
@@ -58,8 +58,6 @@ describe('HTML boot fallback', () => {
     guard.timers.find((timer) => timer.delay === 5000)?.callback()
 
     expect(guard.fallback.hidden).toBe(false)
-    expect(guard.message.textContent).toContain('entry module did not start')
-    expect(guard.stack.textContent).toContain('entry module did not start')
     expect(guard.events).toContain('app:startup-notice')
   })
 

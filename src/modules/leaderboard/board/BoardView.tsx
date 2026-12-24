@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: one board as a paged list with its score chart, filters, saved views and rank jumps.
+  description: loads ranked builds for the selected board, filters and rank range.
 */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
@@ -11,7 +11,8 @@ import type { ScenarioSummary } from '@/domain/leaderboard/api'
 import type { LbBoardSort } from '@/domain/entities/leaderboardPreferences'
 import { getAttributeIconSrc } from '@/domain/gameData/attributeDisplay'
 import { lbq } from '../core/api/queries'
-import { errorText, noRuleset } from '../core/errors'
+import { errorText } from '@/application/server/errors'
+import { noRuleset } from '../core/errors'
 import { erSet, erText, NONE, PAGE, serverFiltered, type Filter } from '../core/boardFilter'
 import { boardFace, boardScene, cvGrade, resAttr, resColor, resName, scaleStat, wpnOf, boardThumb, resThumb, wpnThumb } from '../core/game'
 import { grp, playerName, plural, share, shareSpan, pct1 } from '../core/text'
@@ -31,7 +32,7 @@ import { clamp } from '../core/motion'
 import { matesOf, type Listed } from '../core/rows'
 import { reduced, scroller, useKeys, useScrollFrame } from '../core/dom'
 import { useOpen } from '../viewer/open'
-import { ownsPlayer } from '../viewer/session'
+import { ownsPlayer } from '@/application/account/session'
 import { BallDial } from './ballDial'
 import { BALL, BALL_LINES, HEAD_H, RING, type Tick } from './dial'
 import { BoardStep } from './BoardStep'
@@ -60,24 +61,21 @@ const SORT_BY: Record<Sort, (x: Listed) => number> = {
 }
 
 
-// one board after another: the page stays mounted, and the next board renders in it with its own filters and list
+// reuse the mounted page when switching boards
 export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
   const { mine, live, me, leaving, warm } = useScope()
   // the side the board was stepped to from
   const by = (useLocation().state as { by?: number } | null)?.by ?? 1
   const pins = usePins()
   const stats = useQuery(lbq.boardStats(rid)).data ?? null
-  // the filters are per board, and the sort and dial view are shared by all boards; all are persisted
+  // persist filters by board and share sort and dial settings across boards
   const [filter, setFilter] = useBoardFilter(rid)
   const [sort, setSort] = useLbPref('board', 'sort')
   const [q, setQ] = useState('')
   const [open, setOpen, toggle] = useOpen()
   const [dial] = useState(dialStore)
-  // the dial shows builds by score or, toggled with S, their stats; in stats the pointer selects a spoke
   const [statView, setStatView] = useLbPref('board', 'statView')
   const [flash, setFlash] = useState<number | null>(null)
-  // the board's picture, in the ball and open over the whole head; a board without one, or whose picture cannot be
-  // drawn, has the ring around its face
   const [broken, setBroken] = useState(false)
   const scene = broken ? null : boardScene(rid)
   const [viewing, setViewing] = useState(false)
@@ -98,7 +96,7 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
   const followPins = useRef<((first: number, last: number) => void) | null>(null)
 
   const filtered = serverFiltered(filter)
-  // an Energy Regen range has its own list, read from the server (ErList)
+  // query Energy Regen ranges separately in ErList
   const erOn = erSet(filter)
   const { key, d, ver, error, need, rowAt, loaded, n } = useBoardPages(rid, filter, range)
   const { erLoaded, erMore } = useErList(rid, filter, erOn ? JSON.stringify([key, filter.erMin, filter.erMax]) : null)
@@ -111,7 +109,7 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
   }, [scen])
   const weapons = useMemo(() => [...new Set(scen.map((s) => s.weaponId))].slice(0, MAX_OPTIONS), [scen])
 
-  // the build count of every team and weapon, in one response; options with none are dimmed and disabled
+  // read team and weapon counts together to disable empty filters
   const countsRead = useQuery(lbq.boardCounts(rid))
   const counts = useMemo<Record<string, number>>(() => {
     const r = countsRead.data
@@ -122,7 +120,6 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
 
   const T = stats?.total ?? (filtered ? 0 : n)
   const scores = useMemo(() => stats?.field ?? [], [stats])
-  // the scores with a line, as places on the board: all of them, or the most that fit on the ball's ring
   const drawnAt = useMemo(() => {
     const n = scores.length, most = scene ? Math.min(n, BALL_LINES) : n
     return Array.from({ length: most }, (_, i) => most === n ? i : Math.round(i * (n - 1) / (most - 1)))
@@ -142,19 +139,17 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
   }, [field, N])
 
   const myBuild = rankedOf(mine).find((b) => b.resonatorId === rid) ?? null
-  // the viewer's position on this list: the board rank, or their loaded row's rank when filtered
+  // use the viewer's board rank or their loaded rank after filtering
   const myRank = !filtered ? myBuild?.rank ?? null : loaded.find((x) => ownsPlayer(me, x))?.rank ?? null
   const seek = seekOf(q, n, myRank)
   const term = seek ? '' : q.trim().toLowerCase().replace(/\s/g, '')
-  // the list is the whole board in rank order; sorting by another column or filtering by name lists the loaded rows,
-  // and an Energy Regen range lists the range's loaded rows
+  // apply name searches and column sorts to loaded rows within the selected range
   const whole = (sort === 'score' || sort === 'rank') && !term && !erOn
   const pool = erOn ? erLoaded?.rows : loaded
   const picked = useMemo(() => whole || !pool ? [] : pool.filter((x) => !term || (x.name ?? '').toLowerCase().replace(/\s/g, '').includes(term) || (x.uid ?? '').includes(term))
     .sort((a, b) => SORT_BY[sort](b) - SORT_BY[sort](a)), [whole, pool, term, sort])
 
-  // the radar's sample: the server's for the filtered board in rank order, or the shown rows while the list has only
-  // loaded rows (a name search, another sort)
+  // use the server sample for ranked results and visible rows for local searches and sorts
   const sampled = useQuery(lbq.boardSample({ resonatorId: rid, team: filter.team ?? undefined, weapon: filter.weapon ?? undefined,
     region: filter.region ?? undefined, sequence: filter.sequence ?? undefined })).data
   const shown = useMemo(() => whole ? null : sampleOfRows(picked), [whole, picked])
@@ -182,11 +177,10 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
   const marks = (N >= 12 ? [[Math.ceil(N * .01), 'Top 1%'], [Math.ceil(N * .25), 'Top 25%']] as Array<[number, string]> : [])
     .concat(N >= 3 ? [[Math.round(N / 2), 'Median'], [N - 1, 'Lowest']] : [])
 
-  // write the scrollbar and rank range straight to the DOM on every scroll; the range is written only when its text
-  // changes
+  // update the DOM on scroll and skip unchanged rank text
   const shownText = useRef('')
   const paint = useCallback(() => {
-    // first and last list positions in view; tied builds share a rank, so the readout uses the rows' ranks
+    // read ranks from the visible rows because tied builds share a rank
     const [a, b] = range.current
     const ra = rowAt(a - 1)?.rank ?? a, rb = rowAt(b - 1)?.rank ?? b
     const shareText = n ? shareSpan(ra, rb, n) : ''
@@ -229,7 +223,7 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
     if (on) scroller()?.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' })
   }, [dial])
 
-  // the dial's inputs besides the pointer, stored for the pointer's own updates (placeDial)
+  // cache the inputs for pointer updates in placeDial
   const fed = useRef({ ticks, flip, filtered, feed: null as Omit<Parameters<BallDial['feed']>[0], 'hov' | 'spoke'> | null })
   useLayoutEffect(() => {
     const d = ring.current
@@ -242,7 +236,7 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
     const p = dial.get()
     if (fed.current.feed) ball.current?.feed({ ...fed.current.feed, hov: p.hov, spoke: flip ? p.spoke : -1 })
     paint()
-    // memoize the dial's inputs, so other renders (a page loading elsewhere, the pulse) do not update it
+    // reuse dial inputs across unrelated renders
   }, [ticks, flip, filtered, scene, rid, by, axes, viewing, dial, paint, hasScene])
   // place the drawn tip and highlight the line when the pointer moves over the dial
   const placeDial = useCallback(() => {
@@ -258,7 +252,6 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
   // clear the hovered item when the dial turns or the list changes
   useEffect(() => { dial.set(NOWHERE) }, [dial, flip, key])
 
-  // the head scrolls with the page; once the Builds bar sticks, it shows the board's name and the scrollbar
   useScrollFrame(() => {
     const s = scroller(), el = stkRef.current
     if (!s || !el) return
@@ -291,8 +284,7 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
   useEffect(() => { if (whole && later.current) { const j = later.current; later.current = null; requestAnimationFrame(() => jumpTo(j.rank, { open: j.open })) } }, [whole, jumpTo])
   useEffect(() => { if (flash == null) return; const t = window.setTimeout(() => setFlash(null), 1700); return () => window.clearTimeout(t) }, [flash])
 
-  // a ?build= link on arrival: find its row among the first pages and scroll it into the list, where useOpen places it
-  // under the bars
+  // locate a linked build in the first pages and scroll to its row
   const arrival = useRef(open)
   const arrived = useRef(rid)
   useEffect(() => {
@@ -303,12 +295,10 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
     if (at) { arrival.current = null; jumpTo(at.rank, { instant: true }); return }
     const next = Math.ceil(loaded.length / PAGE)
     if (next < 10 && next * PAGE < n) need(next * PAGE, next * PAGE); else arrival.current = null
-    // opening a build by hand is not an arrival, so read the open build only when the board changes
+    // read the linked build on board changes only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rid, loaded, n, need, jumpTo])
 
-  // keys: 1-5 select a team, Q W E R T a weapon, G the top, shift G the bottom, Y the viewer's build, J and K the row
-  // below and above, A the picture
   useKeys((event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     if (scene && event.key.toLowerCase() === 'a') { view(!viewing); return }
@@ -325,7 +315,6 @@ export function BoardView({ resonatorId: rid }: { resonatorId: string }) {
     else if (event.key.toLowerCase() === 's' && axes) setStatView((v) => !v)
   })
 
-  // the dial: hover shows a build, and a click scrolls to it and opens it; a top three tag highlights its line
   const point = (event: MouseEvent<HTMLDivElement>): [number, number] => {
     const r = event.currentTarget.getBoundingClientRect()
     return [event.clientX - r.left, event.clientY - r.top]

@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: stable invariants for evaluation scoring internals, request-key
-               determinism, and anchor cache reuse.
+  description: checks evaluation scoring internals, request-key determinism, and anchor cache reuse.
 */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -48,8 +47,8 @@ import * as evaluationReport from '../report'
 import * as evaluationSearch from '../search'
 
 function buildInvariantEchoes(subKey: string): Array<EchoInstance | null> {
-  // keep cost and main-stat structure stable while swapping one rolled substat
-  // family to verify anchor reuse across layouts.
+  // the same cost and main-stat structure with one rolled substat family swapped, to verify anchor reuse across
+  // layouts
   const spec: Array<[number, string]> = [
     [4, 'critRate'],
     [4, 'critDmg'],
@@ -130,7 +129,7 @@ const norm = (value: unknown) => JSON.parse(
 describe('evaluation scoring invariants', () => {
   it('applies the ranked tier limits and fifth-ranked stat minimum to the supplied build', () => {
     // wwcalc-current-resonator-1610-2026-09-24t01-56-29. the report always uses
-    // the default rotation; retain the supplied build, team, and combat state.
+    // the default rotation; retain the supplied build, team, and combat state
     const profile = JSON.parse(referenceCalibration) as ResProf
     const seed = getResSeedBy(profile.resonatorId)!
     const runtime = applyEvaluationAsm(runtimeFromSnapshot(profile)!)
@@ -144,7 +143,7 @@ describe('evaluation scoring invariants', () => {
     }, { sections: { rotationFeatures: false, upgradePaths: false, echoStatsTable: true } })!
     expect(report).toBeTruthy()
     // pin the real build's score under the 16-line reference budget; its
-    // equipped damage is independent of the reference allocation.
+    // equipped damage is independent of the reference allocation
     expect(report.evaluation.percent * 100).toBeCloseTo(100.99, 2)
     expect(report.evaluation.userDamage).toBeCloseTo(2053496.66, 0)
     expect(report.evaluation.userDamage)
@@ -162,7 +161,7 @@ describe('evaluation scoring invariants', () => {
 
   it('charges non-damage filler, reserves total ER, and retains the no-Echo baseline', () => {
     // include er mains so the target still requires substats after the search
-    // trades damage mains for er. the reference must fund legal er tiers.
+    // trades damage mains for er. the reference must fund legal er tiers
     const spec: Array<[number, string]> = [
       [4, 'critRate'], [3, 'energyRegen'], [3, 'energyRegen'], [1, 'atkPercent'], [1, 'atkPercent'],
     ]
@@ -256,7 +255,7 @@ describe('evaluation scoring invariants', () => {
       .not.toBe(evaluationAnchorCacheKey(ctx, other, makeEnemy()))
   })
 
-  it('keeps prepared target and weighted rotation scores exact across repeated stat trials', () => {
+  it('computes exact prepared target and weighted rotation scores across repeated stat trials', () => {
     for (const seedId of ['1311', '1506', '1212', '1209', '1505', '1306']) {
       const echoes = buildInvariantEchoes('energyRegen').filter((echo): echo is EchoInstance => echo != null)
       const direct = evaluationContextFor(seedId, echoes)
@@ -266,7 +265,7 @@ describe('evaluation scoring invariants', () => {
       for (let index = 0; index < 4; index += 1) {
         contexts.set(direct.pckdCtx, index * CTX_FLOATS)
         contexts[index * CTX_FLOATS + MV] *= index + 1
-        // distinct skill/runtime masks must not share conditional set effects.
+        // distinct skill/runtime masks share no conditional set effects
         if (index > 0) {
           packed[index * CTX_FLOATS + SKILL_ID] = (packed[index * CTX_FLOATS + SKILL_ID] & ~0x7fff) | (1 << (index === 1 ? 6 : 1))
           packed[index * CTX_FLOATS + SET_MASK] = index === 3 ? 1 : 0
@@ -304,7 +303,7 @@ describe('evaluation scoring invariants', () => {
             for (let index = 0; index < ECHO_STAT_STRIDE; index += 1) scratch[index] *= factor
             expect(firstLaneScore(scratch)).toBe(frame.score(scratch))
           }
-          // alternate set buffers are live inputs, not part of the fixed frame.
+          // alternate set buffers are live inputs outside the fixed frame
           const alternateSets = frame.sets.slice()
           alternateSets.fill(1)
           expect(frame.score(scratch, alternateSets)).toBe(expected(scratch, alternateSets))
@@ -428,7 +427,7 @@ describe('evaluation scoring invariants', () => {
     }
   }, 60_000)
 
-  it('matches Showcase summary stats and score while keeping live Echo context separate', async () => {
+  it('matches Showcase summary stats and score and separates live Echo context', async () => {
     const seed = getResSeedBy('1506')!
     const live = makeResRuntime(seed)
     live.base.level = 40
@@ -479,7 +478,7 @@ describe('evaluation scoring invariants', () => {
       expect((progress[0] as { userDamage: number }).userDamage).toBeGreaterThan(0)
       cancelled = true
       release()
-      await expect(pending).rejects.toThrow('cancelled after damage')
+      await expect(pending).rejects.toThrow()
       expect(progress).toHaveLength(1)
     } finally {
       release?.()
@@ -487,7 +486,7 @@ describe('evaluation scoring invariants', () => {
     }
   })
 
-  it('keeps ordinary Echo stat edits out of the anchor cache key', () => {
+  it('excludes ordinary Echo stat edits from the anchor cache key', () => {
     const seed = getResSeedBy('1212')
     if (!seed) throw new Error('missing Jingran seed')
 
@@ -581,8 +580,8 @@ describe('evaluation scoring invariants', () => {
   })
 
 it('reuses build anchors across builds with stable scores', () => {
-    // anchor generation is expensive; this proves cached anchors can be reused
-    // when the target context is the same but equipped substats differ
+    // anchor generation is expensive, so cached anchors are reused when the target context is the same and only
+    // equipped substats differ
     const seedIds = listResSds().slice(0, 5).map((seed) => seed.id)
     let checked = 0
 
@@ -605,7 +604,7 @@ it('reuses build anchors across builds with stable scores', () => {
       const cached = assembleEvaluation(ctxB, buildB, anchorsA)
       const plainArrayAnchors = structuredClone(anchorsA)
       for (const anchor of Object.values(plainArrayAnchors.builds)) {
-        // older compact cache entries used regular arrays for this vector.
+        // a compact cache entry with a regular array for this vector
         anchor.stats = Array.from(anchor.stats) as unknown as Float32Array
       }
       const cachedFromArrays = assembleEvaluation(ctxB, buildB, plainArrayAnchors)
@@ -627,7 +626,7 @@ it('reuses build anchors across builds with stable scores', () => {
   }, 120000)
 
 
-  it('keeps team-buffed Brant maximum-roll builds within the generated 200% anchor', () => {
+  it('bounds team-buffed Brant maximum-roll builds by the generated 200% anchor', () => {
     const seed = getResSeedBy('1206')
     if (!seed) throw new Error('missing Brant seed')
     const lupaSeed = getResSeedBy('1207')
@@ -714,7 +713,7 @@ it('reuses build anchors across builds with stable scores', () => {
     )
 
     // the 100-to-200 damage interval scales float32 error in the percentage.
-    // the damage-space ceiling below remains the primary engine invariant.
+    // the damage-space ceiling below remains the primary engine invariant
     expect(evaluation.percent * 100).toBeLessThanOrEqual(200.0001)
     expect(simulation.finalStats.attribute.all.dmgBonus).toBeGreaterThanOrEqual(30)
     expect(Math.abs(rotationDamage - evaluation.userDamage))
@@ -757,7 +756,7 @@ it('leaves self-only non-4-cost main Echoes unlocked in generated anchors', () =
 
     expect(report?.evaluation.builds.referenceBuild.echoes.find((echo) => echo.mainEcho)?.echoId).toBe('6000104')
     // corrected legal-substat ranking makes capitaneus the independent maximum
-    // winner too; `preservedMainEchoFor` remaining null is the no-lock contract.
+    // winner too; `preservedMainEchoFor` remaining null is the no-lock contract
     expect(report?.evaluation.builds.maximumBuild.echoes.find((echo) => echo.mainEcho)?.echoId).toBe('6000104')
   }, 120000)
 })

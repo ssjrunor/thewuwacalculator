@@ -692,8 +692,6 @@ struct PreMain {
 
     scaledBase: f32,
     baseMul:    f32,
-    resDefAmp:  f32,
-    dmgReductionTotal: f32,
 
     finalERBase: f32,
 
@@ -764,8 +762,6 @@ fn buildPreMain(p: Params, s: SetApplied, skillMask: u32, elementId: u32) -> Pre
 
     let resDefAmp = p.resMult * p.defMult * p.dmgAmplify;
 
-    pre.resDefAmp = resDefAmp;
-    pre.dmgReductionTotal = p.dmgReductionTotal;
     pre.baseMul = resDefAmp * p.aux0 * p.dmgReductionTotal;
 
     pre.finalERBase = p.baseER + s.er + s.erSetBonus;
@@ -907,7 +903,6 @@ fn evalMainPos(
     var critRateForDmg = pre.critRateTotal + mainCR * INV_100;
     var critDmgForDmg = pre.critDmgTotal + mainCD * INV_100;
     let archetype = select(u32(pre.archetype), ARCHETYPE, ARCHETYPE != 0xffffu);
-    var baseMul = pre.baseMul;
     if (isChar(pre.charId, 1513.0) && archetype == ARCHETYPE_DAMAGE) {
         let excess = clamp(finalER - 100.0, 0.0, 160.0);
         let liberation = toggleValue(pre.toggles, 0u);
@@ -918,8 +913,7 @@ fn evalMainPos(
         finalAtk += pre.baseAtk * excess * heartforge * 0.125 * INV_100;
         critRateForDmg += excess * (liberation + waveChaser) * 0.5 * INV_100;
         critDmgForDmg += excess * (ambush * 0.25 + liberation * select(0.0, 3.125, sequence >= 6.0)) * INV_100;
-        let skillFinalDmg = excess * (liberation * 0.75 + waveChaser * 0.25) * INV_100;
-        baseMul = pre.resDefAmp * (pre.aux0 + skillFinalDmg) * pre.dmgReductionTotal;
+        dmgBonus += excess * (liberation * 0.75 + waveChaser * 0.25) * INV_100;
     }
 
     // 1505 team crit from shorekeeper's own er
@@ -1006,7 +1000,7 @@ fn evalMainPos(
             pre.finalHpBase,
             pre.toggles,
         );
-        let base = (scaled * multiplier + pre.flatDmg) * baseMul * dmgBonus;
+        let base = (scaled * multiplier + pre.flatDmg) * pre.baseMul * dmgBonus;
         avg = optimizerAverageDamage(base, critRateForDmg, critDmgForDmg);
     }
 

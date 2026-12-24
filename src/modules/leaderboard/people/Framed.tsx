@@ -1,11 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: an uploaded profile image covering a frame of any shape, positioned and zoomed around the profile's
-               chosen point. a frame class can set its own default point (--fx, --fy) for an image without framing.
+  description: displays an uploaded profile image at its saved position and zoom.
 */
 
 import type { CSSProperties, ReactNode } from 'react'
-import type { ImageFrame } from '@/domain/leaderboard/documents'
+import type { ImageFrame } from '@/domain/app/profile'
 
 const frameVars = (frame: ImageFrame | null | undefined): CSSProperties | undefined =>
   frame ? { '--fx': `${frame.x}%`, '--fy': `${frame.y}%`, '--fz': frame.zoom } as CSSProperties : undefined

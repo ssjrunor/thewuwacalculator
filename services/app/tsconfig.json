@@ -1,0 +1,42 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "lib": [
+      "ES2022",
+      "WebWorker"
+    ],
+    "types": [
+      "@cloudflare/workers-types"
+    ],
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "@app/property": ["../../src/app/property.ts"],
+      "@app/contract/*": ["../../src/domain/app/*"],
+      "@lb/contract/*": ["../../src/domain/leaderboard/*"],
+      "@lb/scoring": ["../../src/engine/leaderboard/index.ts"],
+      "@lb/parser-version": ["../../src/engine/echoParser/version.ts"],
+      "@/*": ["../../src/*"]
+    }
+  },
+  "include": [
+    "src",
+    "../../src/app/property.ts",
+    "../../src/domain/app",
+    "../../src/domain/leaderboard",
+    "../../src/engine/leaderboard"
+  ],
+  "exclude": [
+    "../../src/**/__tests__/**"
+  ]
+}

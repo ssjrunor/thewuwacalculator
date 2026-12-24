@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: authored changelog entry data rendered by the changelog page and
-               update toast surfaces.
+  description: the changelog entries shown on the changelog page and in the update toast.
 */
 
 export interface ChngEnt {
@@ -1353,6 +1352,19 @@ export const curChngEnts: ChngRcrd[] = [
       }
     ],
     shortDesc: `4.0.0 beta update (,; ⩌ ;,)`,
+  },
+  {
+    id: '2026-12-22-6-00',
+    date: '22/12/2026',
+    entries: [
+      {
+        type: 'paragraph',
+        content: `
+          <strong>4.0 release data</strong> update.
+        `,
+      }
+    ],
+    shortDesc: `4.0 release update`,
   },
 ]
 

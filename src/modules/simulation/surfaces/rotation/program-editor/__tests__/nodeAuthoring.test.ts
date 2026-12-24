@@ -227,13 +227,13 @@ describe('rotation editor palette node construction', () => {
     const retained = findNode(sameState.sections, editor.id)
     expect(retained?.type === 'condition' && retained.sourceNode?.type === 'condition'
       ? retained.sourceNode.label
-      : undefined).toBe('My marker')
+      : undefined).toBe(editor.label)
 
     const newState = applyConditionChanges(sections, editor.id, [
       { type: 'set', path: nextChoice.state.path, value: true },
     ], options)
     const replaced = findNode(newState.sections, editor.id)
-    expect(replaced?.type === 'condition' ? replaced.label : undefined).toBe('Other state')
+    expect(replaced?.type === 'condition' ? replaced.label : undefined).toBe(nextChoice.label)
     expect(replaced?.sourceNode).not.toHaveProperty('label')
   })
 

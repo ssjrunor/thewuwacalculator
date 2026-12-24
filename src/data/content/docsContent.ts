@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: defines structured reference content for simulation math and build evaluation.
+  description: defines the reference text, formulas and examples for simulation and build evaluation.
 */
 
 export interface DocProseBlock {
@@ -21,17 +21,14 @@ export interface DocTableBlock {
   rows: string[][]
 }
 
-/** renders the live grade ladder from the evaluation module. */
+// renders the live grade ladder from the evaluation module
 export interface DocLadderBlock {
   type: 'ladder'
   caption: string
   title: string
 }
 
-/**
- * renders the live tune break level table from the engine. shows the key
- * breakpoints by default and expands to every level from 1 to 90.
- */
+// display selected Tune levels or the full table from level 1 through 90
 export interface DocLevelTableBlock {
   type: 'levelTable'
   caption: string
@@ -51,12 +48,12 @@ export interface DocSection {
   blocks: DocBlock[]
 }
 
-/** selects the topic's interactive calculation example. */
+// selects the topic's interactive calculation example
 export type DocInstrument = 'anchorScale' | 'stackRamp' | 'searchSpace' | 'none'
 
 export interface DocTopic {
   id: string
-  /** stable short topic code, e.g. "SCORE". */
+  // stable topic code such as SCORE
   code: string
   eyebrow: string
   title: string
@@ -64,7 +61,7 @@ export interface DocTopic {
   summary?: string
   drives: string
   instrument: DocInstrument
-  /** calculation caveats for the selected instrument. */
+  // calculation limits for the selected example
   instrumentNote?: string[]
   aliases?: string[]
   sections: DocSection[]
@@ -1487,10 +1484,10 @@ const negativeEffectsTopic: DocTopic = {
           caption: 'FLOW.1',
           title: 'Damage branch selection',
           lines: [
-            'if archetype == tuneRupture:',
+            'if archetype in {tuneRupture, hack, tuneConcord}:',
             '    use Tune Break branch',
             '',
-            'if archetype in {',
+            'else if archetype in {',
             '    spectroFrazzle, aeroErosion, fusionBurst, glacioChafe, electroFlare',
             '}:',
             '    use negative-effect branch',
@@ -1508,18 +1505,19 @@ const negativeEffectsTopic: DocTopic = {
         {
           type: 'prose',
           text: [
-            'Tune Break damage starts from an authored level table, not from ATK, HP, DEF, or a stack counter. The level is clamped to 1 through 90, rounded, and used as an exact table lookup. The skill hit pattern comes from the Tune Break hit list; when a manual tune hit list is absent, the fallback total scale is 16.',
-            'The Tune Break branch also applies enemy max Off-Tune: the enemy class multiplier times 2.8. Common enemies use 2.8, Elite enemies use 8.4, and Calamity and Overlord targets use 39.2. Tune Break Boost multiplies this branch directly. Crit fields come from the skill itself through Tune Break crit rate and Tune Break crit damage.',
+            'Tune Rupture, Hack and Tune Concord use the same level table. The calculator rounds the resonator’s level and limits it to 1 through 90. Tune Rupture and Hack use the skill’s hit multipliers or its fallback scale, which defaults to 16.',
+            'The maximum Off-Tune multiplier is 2.8 for Common enemies, 8.4 for Elite enemies and 39.2 for Overlord and Calamity enemies. Lucielle’s extra Quick Draw - Perfect hit at S1 ignores this multiplier. It still uses the target’s DEF, Spectro RES and Tune Rupture vulnerability.',
+            'Tune Concord uses the skill multiplier, level scale, maximum Off-Tune multiplier, vulnerability, Tune Break Boost and Final DMG. It ignores DEF and RES. Only Tune Rupture uses skill-specific crit values in this branch.',
           ],
         },
         {
           type: 'formula',
           caption: 'EQ.1',
-          title: 'Tune Break damage',
+          title: 'Tune Rupture damage',
           lines: [
             'levelScale = levelTable[clamp(round(level), 1, 90)]',
             'classMult = 1 for class 1, 3 for class 2, 14 for class 3/4',
-            'enemyMaxOffTune = classMult * 2.8',
+            'enemyMaxOffTune = 1 if skill.ignoresOffTune else classMult * 2.8',
             '',
             'bonusMult = (1 + tuneRupture damage bonus)',
             '          * (1 + Tune Break Boost)',
@@ -1642,13 +1640,17 @@ const negativeEffectsTopic: DocTopic = {
           caption: 'EQ.4',
           title: 'Defense multiplier',
           lines: [
+            'baseDEF = (8 * enemyLevel + 792) * enemyDEFScale',
+            'enemyDEFScale = 1 for custom targets and standard enemies',
+            '              = 0 for zero DEF or 2 for double DEF in the catalog',
+            '',
             'Tune Rupture and Hack:',
-            '    enemyDefense = (8 * enemyLevel + 792)',
+            '    enemyDefense = baseDEF',
             '                 * (1 - defShred / 100)',
             '                 * (1 - totalMatchingDefIgnore / 100)',
             '',
             'Negative effects:',
-            '    enemyDefense = (8 * enemyLevel + 792)',
+            '    enemyDefense = baseDEF',
             '                 * (1 - defShred / 100)',
             '                 * (1 - targetedDefIgnore / 100)',
             '',

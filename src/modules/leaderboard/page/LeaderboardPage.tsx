@@ -1,27 +1,16 @@
 /*
   Author: Runor Ewhro
-  description: the leaderboard page: navigation, shared state and the routed view.
+  description: loads the selected leaderboard view and provides shared navigation and account state.
 */
 
-// /leaderboard: latest activity
-// /leaderboard/boards: the top build on every board
-// /leaderboard/profiles: every uid with a profile
-// /leaderboard/:resonatorId: one board
-// /leaderboard/me: the viewer's profile
-// /leaderboard/staff: the staff queues
-// /leaderboard/p/:slug: an account's profile by its name
-// /leaderboard/player/:uid: a player
-// /leaderboard/player/build/:buildId: a player with a hidden uid
-// /leaderboard/build/:buildId: a build's share address, redirected to the page that opens it
-// ?build=<id> opens that build's row
+// open the requested row when a leaderboard URL includes ?build=<id>
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-// the page's styles load with its code; the header tools' styles are in the app's (pages/leaderboard/chrome.css)
 import '@/styles/pages/leaderboard/index.css'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { can } from '@/domain/leaderboard/permissions'
-import { ownsPlayer, sessionOf, setOnBoards, useSession, watchMe } from '../viewer/session'
+import { can } from '@/domain/app/permissions'
+import { ownsPlayer, sessionOf, setViewerOften, useSession, watchMe } from '@/application/account/session'
 import { useStuckBars } from '../chrome/stuck'
 import { ACTIVITY_ROWS, activityFrom, lbq } from '../core/api/queries'
 import { usePulse } from '../core/api/pulse'
@@ -61,37 +50,34 @@ export function LeaderboardPage() {
   const view = viewOf(location.pathname)
   const { go, leaving } = useGo()
   useStuckBars()
-  // the list entrance runs only when the leaderboard opens, and later pages change without it
   const [landed] = useState(view)
   const [still, setStill] = useState(false)
   if (!still && !sameView(landed, view)) setStill(true)
-  // the opened-build code loads after the page has painted, before any row opens
+  // preload build details after the first paint
   useEffect(() => {
     markPage('leaderboard page mounted')
     preloadDetail()
   }, [])
 
-  // the viewer comes from the chrome's /me observer, started by the header on every page. each region below reads its
-  // own key and renders when it loads: a settled card refetches its reads (viewer/submit noteSettled), a viewer
-  // change every key (viewer/session changed), and the pulse the reads with a changed source (core/api/pulse.ts)
+  // reuse the header's session query and load each section independently
   useEffect(() => {
     watchMe()
     // the header polls the signed-in viewer more often while the leaderboard is open
-    setOnBoards(true)
-    return () => setOnBoards(false)
+    setViewerOften(true)
+    return () => setViewerOften(false)
   }, [])
   // the order of the previous and next buttons is stored until the viewer leaves the boards
   const onBoard = view.page === 'board'
   useEffect(() => onBoard ? endRun : undefined, [onBoard])
   const me = useSession((s) => s.me)
   const session = useSession(sessionOf)
-  // one poll for changed versions, which refetches only those reads (core/api/pulse.ts)
+  // poll once for changed sources and invalidate the affected queries
   usePulse(view.page === 'board' ? view.resonatorId : null)
   const boards = useQuery(lbq.boards()).data ?? null
   const live = useQuery(lbq.live()).data ?? null
-  // secondary reads (a count, the viewer's standings) start once the viewer is loaded, after the rest
+  // load viewer-specific counts and standings after session resolution
   const known = session !== 'unknown'
-  // the activity page's own read includes the strip; other pages get it from a one-row read
+  // reuse the activity response or request one row for the date range on other pages
   const onActivity = view.page === 'activity'
   const todayHere = useQuery({ ...lbq.activity(ACTIVITY_ROWS, activityFrom()), select: todayOf, enabled: false })
   const todayRead = useQuery({ ...lbq.activity(1), select: todayOf, enabled: known && !onActivity })
@@ -99,8 +85,7 @@ export function LeaderboardPage() {
   const today = (onActivity || todayHere.dataUpdatedAt > todayRead.dataUpdatedAt ? todayHere.data : todayRead.data) ?? null
   // the viewer's standings: every build of every uid they have, read privately
   const mine = useMyProfile(Boolean(me?.uids.length))
-  // a /me address with an open build is the owner's own page; for anyone else (a copied address bar) redirect to the
-  // build's share address
+  // redirect nonowners who open a shared /me link to the public build URL
   const navigate = useNavigate()
   const meBuild = view.page === 'me' ? new URLSearchParams(location.search).get('build') : null
   useEffect(() => {
@@ -116,7 +101,7 @@ export function LeaderboardPage() {
 
   const tab: Tab = view.page === 'activity' ? 'activity' : view.page === 'boards' || view.page === 'board' ? 'boards' : view.page === 'profiles' ? 'profiles' : view.page === 'me' ? 'me'
     : view.page === 'staff' ? 'staff' : null
-  const staff = can(me?.account?.roles ?? [], 'reports.review')
+  const staff = can(me?.account?.roles ?? [], 'lb.reports.review')
 
   return (
     <ScopeCtx.Provider value={ctx}>

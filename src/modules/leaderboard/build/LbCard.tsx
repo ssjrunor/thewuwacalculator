@@ -1,11 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the showcase card of a board build, in the owner's look for its resonator.
+  description: renders a build's showcase card with the player's saved settings.
 */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { DEF_SHOWCASE_CARD_STYLE, DEF_SHOWCASE_HIDE, type ShowcaseCardHidden, type ShowcaseCardStyle } from '@/domain/entities/preferences'
-import { mediaRefId, type CardDoc } from '@/domain/leaderboard/documents'
+import { type CardDoc } from '@/domain/leaderboard/documents'
+import { mediaRefId } from '@/domain/app/profile'
 import { BuildRail } from '@/modules/simulation/api/buildPresentation'
 import type { CssVars } from '@/modules/simulation/api/buildPresentation'
 import { DEFAULT_PORTRAIT_SURFACE, inkForSurface, readPortraitSurface } from '@/modules/simulation/api/cardPresentation'
@@ -13,15 +14,15 @@ import { buildTextSlotVars, collectCardFontFamilies } from '@/modules/simulation
 import { ensureGoogleFamily, ensureShowcaseFonts } from '@/application/theme/typography'
 import { getEvaluationSpinePlacement } from '@/shared/spine/placement'
 import { getBuildEvaluationGrade, getBuildEvaluationTone } from '@/domain/evaluation/buildPresentation'
-import { lbApi } from '../core/api/client'
 import type { CardBuild } from './cardBuild'
+import { appApi } from '@/application/server/api'
 
 const DEFAULT_HIDDEN: ShowcaseCardHidden = { ...DEF_SHOWCASE_HIDE, portraitCredit: true, backdropCredit: true }
 
-// a stored image: an upload's url, or null for the resonator's own art
+// uploaded image URL or null for resonator art
 export const lookImage = (value: string | null | undefined): string | null => {
   const id = mediaRefId(value ?? null)
-  return id ? lbApi.mediaUrl(id) : null
+  return id ? appApi.mediaUrl(id) : null
 }
 
 // a look's style over the defaults, because stored looks omit unset fields
@@ -79,8 +80,7 @@ export function LbCard({ build, score, damage, holder, look, onSurface, cardRef:
     ...buildTextSlotVars(style.textSlots ?? {}),
   }), [bg, build.rail.accent, opacity, style])
 
-  // the showcase sets its card's look as inherited variables on the card, so a look changed in place removes the
-  // variables it does not set
+  // remove unset CSS variables when applying a different card theme in place
   const applied = useRef<string[]>([])
   useLayoutEffect(() => {
     const card = cardRef.current
@@ -107,7 +107,7 @@ export function LbCard({ build, score, damage, holder, look, onSurface, cardRef:
     backgroundPosition: `${style.backdropX ?? (style.backdropY == null ? 20 : 50)}% ${style.backdropY ?? (style.backdropX == null ? 50 : 28)}%`,
   }), [backdrop, style.backdropBlur, style.backdropOpacity, style.backdropScale, style.backdropX, style.backdropY])
 
-  // 50 is the resonator's own spine placement on the sliders
+  // slider value 50 preserves the resonator's default Spine position
   const placement = useMemo(() => {
     const base = getEvaluationSpinePlacement(resId)
     return {

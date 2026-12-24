@@ -1,13 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the own profile without builds to show: signed out, or signed in without a uid, with the uid claim and
-               the account.
+  description: displays sign-in, account linking or submission options for an empty profile.
 */
 
 import { Suspense } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { LogIn } from 'lucide-react'
-import type { MeResponse } from '@/domain/leaderboard/api'
+import type { MeResponse } from '@/domain/app/api'
 import { Ib } from '../core/ui/IconButtons'
 import { Rule, TabButton } from '../core/ui/PageHead'
 import { usePins } from '../viewer/pins'
@@ -19,8 +18,6 @@ import { AccountTab, GuestAccount, tabLoading } from './lazyTabs'
 import { SavedView } from './SavedView'
 import { accountAt, useProfileTab } from './tabs'
 
-// the signed-out profile, with a sign-in prompt on the parts that require an account; saves are stored in this
-// browser
 export function Guest() {
   const [tab, setTab] = useProfileTab(true)
   const location = useLocation()

@@ -1,11 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: saved board views: a board's filters (team, weapon, server, sequence) saved under a name on the
-               account.
+  description: saves and restores named combinations of board filters.
 */
 
 import { useEffect, useRef, useState } from 'react'
-import { createStore, useStore } from '../core/store'
+import { createStore, useStore } from '@/shared/lib/externalStore'
 import { Plus, X } from 'lucide-react'
 import type { BoardView, ViewsDoc } from '@/domain/leaderboard/documents'
 import { lbApi } from '../core/api/client'

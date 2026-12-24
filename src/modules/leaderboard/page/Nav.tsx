@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: renders the leaderboard's page links with counts, the finder and the pinned list's button.
+  description: renders leaderboard navigation, search and pinned items.
 */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -18,6 +18,7 @@ import { useScope } from '../core/scope'
 import { LB } from '../core/routes'
 import { Finder } from './Finder'
 import { playerUploads, uploadsByPin, PinnedList } from './PinnedList'
+import { appq } from '@/application/server/queries'
 
 export type Tab = 'activity' | 'boards' | 'profiles' | 'me' | 'staff' | null
 
@@ -27,11 +28,10 @@ export function Nav({ tab, staff, today }: { tab: Tab; staff: boolean; today: nu
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const account = ctx.me?.account?.id ?? null
-  // the feed counts pinned uploads since the viewer last read it: it requires an account, is keyed by it, waits for the
-  // page's own reads, and refetches each minute in view
+  // refresh unread pinned uploads by account each minute while visible
   const feed = useQuery({ ...lbq.feed(account ?? ''), enabled: Boolean(account) }).data ?? null
   // a running mute, suspension or ban shows a warning on the You channel
-  const sanctions = useQuery({ ...lbq.sanctions(), enabled: Boolean(account), staleTime: 5 * 60_000 }).data?.sanctions
+  const sanctions = useQuery({ ...appq.sanctions(), enabled: Boolean(account), staleTime: 5 * 60_000 }).data?.sanctions
   const trouble = troubleOf(ctx.me, sanctions)
   const setFeed = (next: FeedResponse) => { if (account) queryClient.setQueryData(lbKeys.feed(account), next) }
 

@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: defines home, read, simulation, and the redirects for retired routes.
+  description: maps URLs to pages, simulation surfaces and redirects.
 */
 
 import { Suspense } from 'react'
@@ -37,7 +37,7 @@ import {
   whatsNewHref,
 } from '@/shared/lib/appRoutes'
 import type { SimulationSurfaceHandle } from '@/modules/simulation/api/route'
-import { prefetchLb } from '@/modules/leaderboard/api/prefetch'
+import { prefetchLb } from '@/modules/leaderboard/entry/prefetch'
 import { useMobileUi } from '@/shared/responsive/mobileUi'
 
 const SimulationPage = simulationChunk.Mount
@@ -79,13 +79,12 @@ function WhatsNewRedirect() {
   return <Navigate to={whatsNewHref(entryId || null)} replace />
 }
 
-// one pathless layout renders every simulation surface; moving between its children leaves SimulationPage mounted,
-// and the page selects its pane from the matched child's handle
+// leave SimulationPage mounted between child routes and select the active pane from the matched handle
 const simulationRoute: RouteObject = {
   element: lazyRoute(<SimulationPage />),
   children: SIMULATION_SURFACE_IDS.map((surface) => ({
     path: SIMULATION_SURFACES[surface].path,
-    // the persistent parent renders the surface from this route's handle, and the leaf route renders an inert element
+    // render the pane in the parent route
     element: <></>,
     handle: { surface } satisfies SimulationSurfaceHandle,
   })),

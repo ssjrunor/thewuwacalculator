@@ -283,7 +283,7 @@ export function tgtMainDamage(
   if (ctx.toggle0) bonus += calcReflectingShadows(ctx.charId, finalER)
 
   const hp = terms.hp
-  const dmgBonus = ctx.dmgBonus + (bonus / 100)
+  let dmgBonus = ctx.dmgBonus + (bonus / 100)
     + (calcConvert(ctx.charId, finalER) * ((skillMask >>> 6) & 1))
     + (ctx.elementIdx === 2 ? calcJingranFusion(ctx.charId, hp, ctx.jingranFortune) : 0)
 
@@ -321,13 +321,12 @@ export function tgtMainDamage(
     }
   }
 
-  let finalDmgMultiplier = ctx.aux0
   if (ctx.charId === 1513 && ctx.archetype === ARCH_DAMAGE) {
     const er = lucielleErBonuses(finalER, ctx.togglesBits, ctx.sequence)
     atk += ctx.baseAtk * er.atkPct / 100
     critRateBns += er.critRate / 100
     critDmgBns += er.critDmg / 100
-    finalDmgMultiplier += er.finalDmg / 100
+    dmgBonus += er.dmgBonus / 100
   }
 
   let shownCritRate = terms.critRate + critRateBns
@@ -356,7 +355,7 @@ export function tgtMainDamage(
     case ARCH_DAMAGE:
     default: {
       const scaled = (hp * ctx.scalingHp) + (terms.def * ctx.scalingDef) + (atk * ctx.scalingAtk) + (finalER * ctx.scalingER)
-      const baseMul = ctx.resMult * ctx.defMult * ctx.dmgReduction * ctx.dmgAmplify * finalDmgMultiplier
+      const baseMul = ctx.resMult * ctx.defMult * ctx.dmgReduction * ctx.dmgAmplify * ctx.aux0
       const multiplier = ctx.multiplier
         + calcJingranFireOfLifeMultiplier(ctx.charId, ctx.sequence, ctx.skillId, hp, ctx.togglesBits)
       const baseDamage = (scaled * multiplier + ctx.flatDmg) * baseMul * shownBonus

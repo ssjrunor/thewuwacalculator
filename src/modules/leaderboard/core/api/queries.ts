@@ -1,39 +1,42 @@
 /*
   Author: Runor Ewhro
-  description: the leaderboard's query keys (lbKeys) and fetch options (lbq). every key starts with ['lb'], so a
-               viewer change invalidates all of them at once.
+  description: defines cache keys and fetch options for leaderboard queries.
 */
 
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query'
-import type { ActivityRowsQuery, BoardQuery, MeResponse, ProfilesQuery, PulseResponse } from '@/domain/leaderboard/api'
+import type { ActivityRowsQuery, BoardQuery, ProfilesQuery, PulseResponse } from '@/domain/leaderboard/api'
 import { queryClient } from '@/shared/lib/queryClient'
-import { boardQuery, NONE, PAGE } from '../boardFilter'
+import { boardQuery, erQuery, NONE, PAGE, type Filter } from '../boardFilter'
 import { boardOfPath, type Who } from '../routes'
-import { LbError, lbApi, markFresh, setReadVersions } from './client'
+import { lbApi, LB_API } from './client'
+import { appApi } from '@/application/server/api'
+import { appKeys, appq, invalidate } from '@/application/server/queries'
+import { addFeatureReads, addViewerReads } from '@/application/server/reads'
+import { markFresh, setReadVersions } from '@/application/server/client'
 import { restoreLb } from './persist'
 import { boardPart } from './boardView'
 
-// a board's own unfiltered first page, one of its opening reads (core/api/boardView.ts)
+// first unfiltered page from the initial board response
 const opening = (q: BoardQuery) => !q.offset && !q.team && !q.weapon && !q.region && q.sequence == null && q.erMin == null && q.erMax == null
   && (q.limit ?? PAGE) === PAGE
 
-// the kinds of read, as the second part of every key: `lbKeys.every(kind)` names all reads of one kind
-type Kind = 'me' | 'boards' | 'live' | 'activity' | 'board' | 'board-stats' | 'board-sample' | 'board-counts' | 'board-pins' | 'build' | 'cell'
-  | 'cell-benchmarks' | 'player' | 'my-profile' | 'profiles' | 'player-social' | 'bookmarks' | 'build-social' | 'feed' | 'notifications'
-  | 'sanctions' | 'blocks' | 'media' | 'presets' | 'staff' | 'pulse' | 'computed'
+// group queries by the second key segment for lbKeys.every
+type Kind = 'boards' | 'live' | 'activity' | 'board' | 'board-stats' | 'board-sample' | 'board-counts' | 'board-pins' | 'build' | 'cell'
+  | 'cell-benchmarks' | 'player' | 'my-profile' | 'profiles' | 'player-social' | 'bookmarks' | 'build-social' | 'feed'
+  | 'presets' | 'staff' | 'pulse' | 'computed'
 
 export const lbKeys = {
   all: ['lb'] as const,
   every: (kind: Kind) => ['lb', kind] as const,
-  me: () => ['lb', 'me'] as const,
   boards: () => ['lb', 'boards'] as const,
   live: () => ['lb', 'live'] as const,
   activity: (limit: number, from?: number) => ['lb', 'activity', limit, from ?? null] as const,
-  // under 'activity', so a refresh of the activity page includes its filtered pages; `who` keys the viewer's own list.
-  // the filter's cursor is the first page's start
+  // group filtered pages under activity and separate viewers by the who key
   activityRows: (filter: ActivityRowsQuery, who: string) => ['lb', 'activity', 'rows', filter, who] as const,
   board: (query: BoardQuery) => ['lb', 'board', query.resonatorId, query] as const,
   boardOf: (resonatorId: string) => ['lb', 'board', resonatorId] as const,
+  // under the board's key, so a board's invalidation covers its Energy Regen lists
+  boardEr: (query: BoardQuery) => ['lb', 'board', query.resonatorId, 'er', query] as const,
   boardStats: (resonatorId: string) => ['lb', 'board-stats', resonatorId] as const,
   boardSample: (query: BoardQuery) => ['lb', 'board-sample', query.resonatorId, query] as const,
   boardCounts: (resonatorId: string) => ['lb', 'board-counts', resonatorId] as const,
@@ -48,16 +51,12 @@ export const lbKeys = {
   bookmarks: () => ['lb', 'bookmarks'] as const,
   buildSocial: (buildId: string) => ['lb', 'build-social', buildId] as const,
   feed: (account: string) => ['lb', 'feed', account] as const,
-  notifications: () => ['lb', 'notifications'] as const,
-  sanctions: () => ['lb', 'sanctions'] as const,
-  blocks: () => ['lb', 'blocks'] as const,
-  media: () => ['lb', 'media'] as const,
   presets: () => ['lb', 'presets'] as const,
   staff: () => ['lb', 'staff'] as const,
   staffList: (queue: 'reports' | 'unverified' | 'appeals' | 'documents' | 'media') => ['lb', 'staff', queue] as const,
   staffReport: (id: string) => ['lb', 'staff', 'report', id] as const,
-  staffBuildCard: (buildId: string) => ['lb', 'staff', 'build-card', buildId] as const,
-  staffCard: (cardId: string) => ['lb', 'staff', 'card', cardId] as const,
+  staffBuildSubmission: (buildId: string) => ['lb', 'staff', 'build-card', buildId] as const,
+  staffSubmission: (submissionId: string) => ['lb', 'staff', 'card', submissionId] as const,
   pulse: () => ['lb', 'pulse'] as const,
   // computed in the page from reads (an opened build's card); the key starts with its build's id
   computed: (key: string) => ['lb', 'computed', key] as const,
@@ -74,23 +73,22 @@ export function activityFrom(now = new Date()): number {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() - (ACTIVITY_DAYS - 1)).getTime()
 }
 
-// the interval of the page's version poll (lbq.pulse, paused while the tab is hidden), which refetches the reads with
-// changed sources (core/api/pulse.ts)
+// poll source versions while the page is visible
 const LIVE_MS = 60_000
 
-// how long an unused read stays cached: briefly for a board's later pages, whose rows are in the board's list, and
-// longer for a hover card's reads (a player, a teammate's cell)
+// discard loaded board pages sooner than player and teammate previews
 const PASSING_MS = 30_000
 const HOVER_KEEP_MS = 5 * 60_000
 
-// leaderboard reads refetch when the pulse reports a changed source; the pulse and the viewer (/me) also refetch on
-// focus
+// refetch changed queries on each poll and poll again on focus
 queryClient.setQueryDefaults(lbKeys.all, { refetchOnWindowFocus: false })
 
-// the version of a read's inputs from the last pulse (none before the first), sent with the read (client.ts
-// setReadVersions): the boards' for the boards index and the ruleset; the board's own, once polled, and names and
-// looks for a board's reads; and all of them for every other read (uploads, profiles, builds)
-setReadVersions((path) => {
+// refresh viewer-specific data after account or UID changes
+addFeatureReads(lbKeys.all)
+addViewerReads(lbKeys.myProfile(), lbKeys.every('feed'))
+
+// attach the last known source versions to each read, including player details for board rows
+setReadVersions(LB_API, (path) => {
   const pulse = queryClient.getQueryData<PulseResponse & { asked: string | null }>(lbKeys.pulse())
   if (!pulse || path.startsWith('/pulse')) return undefined
   if (path === '/boards' || path.startsWith('/boards?') || path.startsWith('/rulesets/')) return `${pulse.live}.${pulse.boards}`
@@ -102,21 +100,7 @@ setReadVersions((path) => {
 })
 
 export const lbq = {
-  // the signed-in viewer: null only after a 401, which means signed out; other failures retry
-  me: () => queryOptions({
-    queryKey: lbKeys.me(),
-    queryFn: (): Promise<MeResponse | null> => lbApi.me().catch((error: unknown) => {
-      if (error instanceof LbError && error.status === 401) return null
-      throw error
-    }),
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    // without a first response, retry every few seconds, because the chrome has nothing to render
-    retry: (count, error) => !(error instanceof LbError && error.status < 500) && (count < 2 || queryClient.getQueryData(lbKeys.me()) === undefined),
-    retryDelay: 3_000,
-  }),
-  // the versions, polled each minute in view and on focus for the board in view (core/api/pulse.ts); a step to another
-  // board does not poll, because the board's own reads just loaded
+  // poll the active board each minute while visible and on focus
   pulse: (board: () => string | null) => queryOptions({ queryKey: lbKeys.pulse(), queryFn: async () => {
       // the response with its board id
       const asked = board()
@@ -129,11 +113,14 @@ export const lbq = {
   activityRows: (filter: ActivityRowsQuery, who: string) => infiniteQueryOptions({ queryKey: lbKeys.activityRows(filter, who),
     queryFn: ({ pageParam }) => lbApi.activityRows({ ...filter, cursor: pageParam }), initialPageParam: filter.cursor,
     getNextPageParam: (last) => last.next ?? undefined }),
-  // a page past the first (or of a filtered list) is read once into the board's list (BoardView), which stores its
-  // rows, so the cache drops it soon after
+  // release cached pages after BoardView copies their rows
   board: (query: BoardQuery) => queryOptions({ queryKey: lbKeys.board(query),
     queryFn: () => opening(query) ? boardPart(query.resonatorId, 'page', PAGE, () => lbApi.board(query)) : lbApi.board(query),
     gcTime: opening(query) ? undefined : PASSING_MS }),
+  // a board's builds in an Energy Regen range, a page at a time from each page's cursor
+  boardEr: (resonatorId: string, filter: Filter) => infiniteQueryOptions({ queryKey: lbKeys.boardEr(erQuery(resonatorId, filter)),
+    queryFn: ({ pageParam }) => lbApi.board(erQuery(resonatorId, filter, pageParam)), initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next ?? undefined, gcTime: PASSING_MS }),
   boardStats: (resonatorId: string) => queryOptions({ queryKey: lbKeys.boardStats(resonatorId),
     queryFn: () => boardPart(resonatorId, 'stats', PAGE, () => lbApi.boardStats(resonatorId)) }),
   // show the last filter's sample while the next one loads, so the radar stays drawn
@@ -145,7 +132,7 @@ export const lbq = {
   // show the last pins' places on the same board while a pin or unpin refetches
   boardPins: (resonatorId: string, pins: { uids: string[]; builds: string[] }) => queryOptions({ queryKey: lbKeys.boardPins(resonatorId, pins),
     queryFn: () => lbApi.boardPins(resonatorId, pins), placeholderData: (last, lastQuery) => lastQuery?.queryKey[2] === resonatorId ? last : undefined }),
-  // a build's detail; scores change only when it is scored again, which invalidates every key
+  // invalidate build details after scoring
   build: (buildId: string) => queryOptions({ queryKey: lbKeys.build(buildId), queryFn: () => lbApi.build(buildId), staleTime: 5 * 60_000 }),
   cell: (buildId: string, scenarioId: string) => queryOptions({ queryKey: lbKeys.cell(buildId, scenarioId),
     queryFn: () => lbApi.cell(buildId, scenarioId), staleTime: 5 * 60_000, gcTime: HOVER_KEEP_MS }),
@@ -164,44 +151,35 @@ export const lbq = {
   buildSocial: (buildId: string) => queryOptions({ queryKey: lbKeys.buildSocial(buildId), queryFn: () => lbApi.buildSocial(buildId) }),
   // the pinned feed, keyed per account
   feed: (account: string) => queryOptions({ queryKey: lbKeys.feed(account), queryFn: () => lbApi.feed() }),
-  notifications: () => queryOptions({ queryKey: lbKeys.notifications(), queryFn: () => lbApi.notifications(), staleTime: 0 }),
-  sanctions: () => queryOptions({ queryKey: lbKeys.sanctions(), queryFn: () => lbApi.sanctions() }),
-  blocks: () => queryOptions({ queryKey: lbKeys.blocks(), queryFn: () => lbApi.blocks() }),
-  // poll an image under review each minute until staff decide it
-  media: () => queryOptions({ queryKey: lbKeys.media(), queryFn: () => lbApi.myMedia(),
-    refetchInterval: (query) => query.state.data?.media.some((m) => m.status === 'pending') ? LIVE_MS : false }),
   presets: () => queryOptions({ queryKey: lbKeys.presets(), queryFn: () => lbApi.presets() }),
   // poll staff queues each minute while shown, because other players and staff change them
   staffReports: () => queryOptions({ queryKey: lbKeys.staffList('reports'), queryFn: () => lbApi.staff.reports(), refetchInterval: LIVE_MS }),
   staffUnverified: () => queryOptions({ queryKey: lbKeys.staffList('unverified'), queryFn: () => lbApi.staff.unverified(), refetchInterval: LIVE_MS }),
-  staffAppeals: () => queryOptions({ queryKey: lbKeys.staffList('appeals'), queryFn: () => lbApi.staff.appeals(), refetchInterval: LIVE_MS }),
-  staffDocuments: () => queryOptions({ queryKey: lbKeys.staffList('documents'), queryFn: () => lbApi.staff.documents(), refetchInterval: LIVE_MS }),
-  staffMedia: () => queryOptions({ queryKey: lbKeys.staffList('media'), queryFn: () => lbApi.staff.media(), refetchInterval: LIVE_MS }),
+  staffAppeals: () => queryOptions({ queryKey: lbKeys.staffList('appeals'), queryFn: () => appApi.staff.appeals(), refetchInterval: LIVE_MS }),
+  staffDocuments: () => queryOptions({ queryKey: lbKeys.staffList('documents'), queryFn: () => appApi.staff.documents(), refetchInterval: LIVE_MS }),
+  staffMedia: () => queryOptions({ queryKey: lbKeys.staffList('media'), queryFn: () => appApi.staff.media(), refetchInterval: LIVE_MS }),
   staffReport: (id: string) => queryOptions({ queryKey: lbKeys.staffReport(id), queryFn: () => lbApi.staff.report(id), refetchInterval: LIVE_MS }),
-  staffBuildCard: (buildId: string) => queryOptions({ queryKey: lbKeys.staffBuildCard(buildId), queryFn: () => lbApi.staff.buildCard(buildId) }),
+  staffBuildSubmission: (buildId: string) => queryOptions({ queryKey: lbKeys.staffBuildSubmission(buildId), queryFn: () => lbApi.staff.buildSubmission(buildId) }),
 }
 
-// mark only these keys stale after a write; visible regions that read them refetch
-export const invalidate = (...keys: ReadonlyArray<readonly unknown[]>) =>
-  Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+// invalidate the affected keys after a write
+export { invalidate }
 
 // one scored cell's input and splits from the cache, read by an opened build and the kit hovers
 export const loadCellDetail = (buildId: string, scenarioId: string) => queryClient.fetchQuery(lbq.cell(buildId, scenarioId))
 
-// the route loader: starts the page shell's reads in parallel with its code, without awaiting them, so navigation is
-// not delayed. it runs on every navigation inside the leaderboard (a board step, an opened row's ?build=) and
-// requests only what the cache lacks
+// request missing page data in parallel with route loading without blocking navigation
 export function prefetchLb({ params }: { params: Record<string, string | undefined> }): null {
-  // render this browser's last data at once while every query below refetches
+  // restore cached data while refreshing queries
   restoreLb()
   const ask = (options: { queryKey: readonly unknown[] }) => {
     if (queryClient.getQueryState(options.queryKey)?.data === undefined) void queryClient.prefetchQuery(options as Parameters<typeof queryClient.prefetchQuery>[0])
   }
   // the viewer first, because the header and every viewer-dependent region wait for it
-  ask(lbq.me())
+  ask(appq.me())
   ask(lbq.boards())
   ask(lbq.live())
-  // prefetch the main page's list before the page code loads
+  // prefetch the list during route loading
   if (!params['*']) ask(lbq.activity(ACTIVITY_ROWS, activityFrom()))
   // a board's unfiltered opening reads (BoardView), requested together to share one /view
   const board = params['*'] ? boardOfPath(params['*'].split('/')[0]) : null
@@ -217,16 +195,15 @@ export function prefetchLb({ params }: { params: Record<string, string | undefin
 // marks every leaderboard read stale: visible regions refetch at once, the rest when next shown
 export const invalidateLb = () => queryClient.invalidateQueries({ queryKey: lbKeys.all })
 
-// every read made from one board (its pages, stats, counts, sample and pinned places), or from every board
+// match pages, statistics, counts, samples and pinned ranks for one board or all boards
 const BOARD_KINDS = ['board', 'board-stats', 'board-counts', 'board-sample', 'board-pins'] as const satisfies readonly Kind[]
 export const boardKeys = (rid?: string): Array<readonly unknown[]> => BOARD_KINDS.map((kind) => rid ? [...lbKeys.every(kind), rid] : lbKeys.every(kind))
 
-// the reads changed by a settled card: the viewer, their profile and standings, the uploads, the boards index and,
-// with a build, that build's board and pages
+// refresh the viewer, standings, activity and any board affected by the submission
 export function invalidateSettled(buildId: string | null | undefined) {
   markFresh()
   const board = buildId ? buildId.slice(0, buildId.lastIndexOf('-')) : ''
-  return invalidate(lbKeys.me(), lbKeys.myProfile(), lbKeys.every('activity'), lbKeys.boards(), lbKeys.every('feed'), lbKeys.every('player'), lbKeys.every('profiles'),
+  return invalidate(appKeys.me(), lbKeys.myProfile(), lbKeys.every('activity'), lbKeys.boards(), lbKeys.every('feed'), lbKeys.every('player'), lbKeys.every('profiles'),
     ...(board ? [...boardKeys(board), lbKeys.build(buildId!)] : [])).then(() => buildId ? queryClient.invalidateQueries({
     predicate: (q) => q.queryKey[1] === 'computed' && String(q.queryKey[2]).startsWith(buildId) }) : undefined)
 }

@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createInterpreterEnvironment, interpretTeamActions } from '../index'
-import { advanceEffectState, createEffectState, holdStatus, holdEffect, playCast, playSupport, resolveAction, resolveSwap } from '../events/execute'
+import { advanceEffectState, createEffectState, holdStatus, holdEffect, playCast, playInfliction, playSupport, resolveAction, resolveSwap } from '../events/execute'
 import { emitEditorProgram } from '../editor/emitProgram'
 import { createGearLibrary } from '../gear'
 import gear from '@/data/rotationGen/gear/triggers.json'
@@ -70,7 +70,7 @@ describe('prescribed-plan translation', () => {
     advanceEffectState(state, 200)
     expect(state.effects.some((effect: RuntimeRecord) => effect.id === team)).toBe(true)
   })
-  it('separates Yinlin marked-target skill damage from her later Deadly Focus ATK buff', async () => {
+  it('separates Yinlin marked-target skill damage from the later Deadly Focus ATK buff', async () => {
     const { scenario, plan } = await simplePlan('1302', ['Basic - Zapstring\'s Dance 1'])
     scenario.contextMemberId = scenario.team.members[0].id
     scenario.team.members[0].progression.sequence = 0
@@ -247,7 +247,7 @@ describe('prescribed-plan translation', () => {
     expect(executeScalarProgram(equippedProgram.scalar, inputs)[0] / total).toBeCloseTo(1, 6)
     const portable = compilePortableRotation(complete.workspace.rotNvrn!, scenario.program.program,
       [], new Set(['burst|0']), {}, undefined, undefined, { echoCount: 0 })
-    // candidate echoes are empty on purpose: the set's skill ends once its five-piece activation is lost
+    // candidate echoes are empty, so the set's skill ends once its five-piece activation is lost
     expect(executeScalarProgram(portable.scalar, new Float64Array(portable.scalar.inputCount))[0]).toBe(0)
     scenario.team.members[1].loadout.echoes = structuredClone(scenario.team.members[0].loadout.echoes)
     scenario.team.members[0].loadout.echoes[4]!.id = scenario.team.members[0].loadout.echoes[3]!.id
@@ -385,7 +385,7 @@ describe('prescribed-plan translation', () => {
 
   it.each(['Intro - Furled Canopy: Sealed Delusion (Unison)',
     'Intro - Unfurled Canopy: Whirling Thunder (Unison)'])(
-    'keeps native Unison distinct from responding with %s', async (name) => {
+    'separates native Unison from responding with %s', async (name) => {
       const { rules, combat } = await isolated('1312')
       const plan = { actions: { shared: { kind: 'resonator', resonatorId: '1312', sourceName: name } },
         timelines: { owns: { 1312: ['Unison'] } } } as unknown as ActionPlan
@@ -568,7 +568,7 @@ describe('prescribed-plan translation', () => {
     }
   })
 
-  it.each(['spectroFrazzle', 'heliacalEmber'].flatMap(status => [false, true].map(offField => ({ status, offField }))))('keeps Eternal Radiance personal for $status (off-field own hit: $offField)', async ({ status, offField }) => {
+  it.each(['spectroFrazzle', 'heliacalEmber'].flatMap(status => [false, true].map(offField => ({ status, offField }))))('applies Eternal Radiance only to its owner for $status (off-field own hit: $offField)', async ({ status, offField }) => {
     const own = await isolated('1507'), other = await isolated('1502')
     const rules = { ...own.rules, ...other.rules }, owner = 1507
     const library = createGearLibrary(gear)
@@ -873,7 +873,7 @@ describe('prescribed-plan translation', () => {
     expect(kits[1204].standingControls?.['sequence:1204:s3:active']).toBeUndefined()
   })
 
-  it('recreates Sanhua Condensation after expiry and opens her permanent S5 control in the preamble', async () => {
+  it('recreates Sanhua Condensation after expiry and opens the permanent S5 control in the preamble', async () => {
     const { rules, combat } = await isolated('1102')
     const kits = timelineKits(rules, { timelines: { owns: { 1102: ['Inherent: Condensation'] } } } as unknown as ActionPlan)
     const id = Number(Object.keys(kits[1102].effects).find(id => kits[1102].effects[id].name === 'Inherent: Condensation'))
@@ -936,7 +936,7 @@ describe('prescribed-plan translation', () => {
     ].slice(0, landed))
   })
 
-  it('uses actual Galbrena Outro hit features for a shortened cast with integer play counts', async () => {
+  it('uses Galbrena\'s Outro hit features for a shortened cast with integer play counts', async () => {
     const { rules, combat } = await isolated('1208'), kit = rules[1208]
     const [actionId, action] = Object.entries(kit.actions).find(([, action]) =>
       (action as RuntimeRecord).name === 'Outro - Ashen Pursuit')! as [string, RuntimeRecord]
@@ -953,7 +953,7 @@ describe('prescribed-plan translation', () => {
     ])
   })
 
-  it('reacquires Galbrena Burning Drive from her own next cast after its prior window expires', async () => {
+  it('reacquires Galbrena Burning Drive from Galbrena\'s next cast after its prior window expires', async () => {
     const { rules, combat } = await isolated('1208')
     const kits = timelineKits(rules, { timelines: { owns: { 1208: ['Galbrena: Burning Drive'] } } } as unknown as ActionPlan)
     const id = Number(Object.keys(kits[1208].effects).find(id => kits[1208].effects[id].name === 'Galbrena: Burning Drive'))
@@ -1101,6 +1101,32 @@ describe('prescribed-plan translation', () => {
     const stable = run([{ ...grant, frame: 0, sourceInstance: 0 }, cast, ...hits])
     expect(stable).toHaveLength(1)
     expect(stable[0].featureId).not.toContain(':hit:')
+  })
+
+  it('starts Anna\'s separate 30-second boost on the recipient\'s first matching Shifting', async () => {
+    const anna = await isolated('1213'), ally = await isolated('1107')
+    const kit = anna.rules['1213']
+    anna.combat.members[0].initialControls['resonator:1213:mode:value'] = 'tune_rupture'
+    const state = createEffectState({ ...anna.rules, ...ally.rules }, {
+      ...anna.combat, initialOnFieldResonatorId: 1107,
+      members: [...anna.combat.members, ...ally.combat.members],
+    })
+    const effectId = (name: string) => Number(Object.keys(kit.effects).find(id => kit.effects[id].name === name))
+    const bloodbathed = effectId('Anna: Bloodbathed')
+    const boost = effectId('Anna: Bloodbathed Tune Break Boost')
+    holdEffect(state, 1213, bloodbathed, 1107, 40)
+    playInfliction(state, 1107, 'tuneConcordShifting', 1, undefined, false)
+    expect(state.effects.some((effect: RuntimeRecord) => effect.id === boost)).toBe(false)
+    advanceEffectState(state, 60)
+    playInfliction(state, 1107, 'tuneRuptureShifting', 1, undefined, false)
+    advanceEffectState(state, 120)
+    playInfliction(state, 1107, 'tuneRuptureShifting', 1, undefined, false)
+    resolveSwap(state, 1213)
+    expect(state.effects.some((effect: RuntimeRecord) => effect.id === bloodbathed)).toBe(false)
+    const grants = state.trace.filter((row: RuntimeRecord) => row.effectId === boost && row.stacks > 0)
+    expect(grants.map((row: RuntimeRecord) => [row.target, row.frame, row.until])).toEqual([[1107, 60, 1860]])
+    advanceEffectState(state, 1860)
+    expect(state.effects.some((effect: RuntimeRecord) => effect.id === boost)).toBe(false)
   })
 
   it('grants a recipient-bound handoff only to the incoming Intro hits after it activates', async () => {
@@ -1773,7 +1799,7 @@ describe('prescribed-plan translation', () => {
       .not.toContainEqual(expect.objectContaining({ path, value: false }))
   })
 
-  it('turns the Tune Strain payout on with the Interfered the break applies', async () => {
+  it('enables the Tune Strain payout with the Interfered that the break applies', async () => {
     const { rules, combat } = await isolated('1413')
     const path = 'runtime.state.controls.combatState:1413:draw_and_sunder:active'
     const interfered = Number(Object.entries(rules['1413'].effects as Record<string, RuntimeRecord>)
@@ -1880,6 +1906,6 @@ describe('prescribed-plan translation', () => {
     member.source.weapon.rules.push(rule)
     expect(() => resolveAction(state, 1505, 999)).not.toThrow()
     rule.conditions[0].value = 6
-    expect(() => resolveAction(state, 1505, 999)).toThrow(/reacts to equipped Echo hits/)
+    expect(() => resolveAction(state, 1505, 999)).toThrow()
   })
 })

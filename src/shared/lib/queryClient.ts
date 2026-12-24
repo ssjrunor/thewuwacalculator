@@ -1,16 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the app's single query cache (TanStack Query). every service read
-               goes through it, keyed by its request: in-flight reads are shared,
-               responses are cached while fresh and shown while a newer one loads,
-               writes invalidate the keys they touch, and pages draw each region
-               from its own key without one combined load.
+  description: configures the shared TanStack Query cache and retry policy.
 */
 
 import { QueryClient } from '@tanstack/react-query'
 import { shareKeepingTiming, watchQueryTiming } from './requestTiming'
 
-/** the status of a service error response; 4xx errors are the caller's and are not retried. */
+// the status of a service error response; 4xx errors are the caller's and are not retried
 const statusOf = (error: unknown): number | null =>
   typeof error === 'object' && error != null && typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : null
 
@@ -20,8 +16,9 @@ export const queryClient = new QueryClient({
       // fresh time of a response; a remounted view (tab switch, back press) shows it without a refetch
       staleTime: 30_000,
       gcTime: 10 * 60_000,
-      // a refused read is not asked again; a slow or failing service is, twice, a little later each time.
+      // wait for maintenance to end and retry transient failures up to twice with increasing delays
       retry: (count, error) => {
+        if ((error as { code?: unknown } | null)?.code === 'maintenance') return false
         const status = statusOf(error)
         return (status == null || status >= 500) && count < 2
       },
@@ -32,5 +29,5 @@ export const queryClient = new QueryClient({
   },
 })
 
-// dev (or localStorage lb.timing = 1): one console line per read, from asking to drawing.
+// dev (or localStorage lb.timing = 1): one console line per read, from request to render
 watchQueryTiming(queryClient.getQueryCache())

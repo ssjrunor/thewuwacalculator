@@ -1,17 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: prepares a picked image for upload: uncropped, at most `fit` on its longest side, upright, and saved as
-               webp, which removes its metadata (including a photo's location). an animated gif or webp for a profile
-               is re-encoded with its frames (animatedWebp.ts), or as a still of its first frame in a browser without
-               frame decoding.
+  description: prepares uploaded images at the requested size and orientation.
 */
 
-import type { MediaPurpose } from '@/domain/leaderboard/api'
-import { MEDIA_LIMITS, megabytes } from '@/domain/leaderboard/media'
+import type { MediaPurpose } from '@/domain/app/api'
+import { MEDIA_LIMITS, megabytes } from '@/domain/app/media'
 import { animatedGif, gifSize } from './gif'
 import { animatedWebp } from './animatedWebp'
 
-// size limit of a picked file, which is shrunk before upload
+// file size limit before compression
 const PICK_MAX_BYTES = 40 << 20
 // file picker types: any format the browser can draw, since all but animated gifs are re-encoded
 export const PICK_TYPES = 'image/png,image/jpeg,image/webp,image/gif,image/avif'
@@ -26,8 +23,7 @@ export class PrepareError extends Error {
 const encode = (canvas: HTMLCanvasElement, type: string, quality: number) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality))
 
-// an animated gif or webp as an animated webp within the purpose's limits; null for a still picture, or in a browser
-// without frame decoding, which then uses the first frame
+// encode animated GIF and WebP uploads as WebP and fall back to the first frame without a frame decoder
 async function prepareAnimated(file: File, purpose: MediaPurpose): Promise<Blob | null> {
   if (file.type !== 'image/gif' && file.type !== 'image/webp') return null
   // detect a still gif from its blocks, without starting the converter

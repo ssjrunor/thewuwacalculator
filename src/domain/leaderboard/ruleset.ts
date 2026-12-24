@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: the ruleset documents in LB_DATA under rulesets/<id>/, immutable once published.
+  description: defines the immutable scoring files published under rulesets/<id>/ in LB_DATA.
 */
 
 export type WeaponRole = 'signature' | 'primary' | 'alternative' | 'standard'
@@ -13,8 +13,7 @@ export interface ScenarioMember {
   // key into teammates.json (`<team>:<seat>`); null for the scored resonator
   teamSlot: string | null
   isContext: boolean
-  // crit rate (points) of a teammate's echo substats converted to twice as much crit damage in this scenario; see
-  // ScenariosFile
+  // convert each point of a teammate's Echo Crit Rate to two points of Crit DMG for this scenario
   critExcess?: number
 }
 
@@ -28,7 +27,7 @@ export interface ScenarioDef {
   // sorted member ids joined by '-'
   teamKey: string
   teamRank: number
-  // the sequence every card scores at when set, replacing its own
+  // fixed sequence for scoring all cards
   contextSequence?: number
   members: ScenarioMember[]
   weapon: {
@@ -38,8 +37,7 @@ export interface ScenarioDef {
   }
 }
 
-// a scenario id without its ruleset ('<resonator>:<team>:<weapon>'), used across rulesets by units, anchors, detail
-// objects and boards
+// scenario ID shared across rulesets in the form <resonator>:<team>:<weapon>
 export const scenarioKey = (scenarioId: string) => scenarioId.slice(scenarioId.indexOf(':') + 1)
 
 // a scenario key's parts
@@ -74,7 +72,7 @@ export interface RulesetManifest {
     teammates: string
     // folder of offline anchors, in every scoring ruleset
     anchors?: string | null
-    // the package's unit hashes (services/leaderboard/tools/lib/units.mjs), written with the anchors
+    // the package's unit hashes (services/app/tools/lib/units.mjs), written with the anchors
     units?: string | null
     // snapshot of the game data the ruleset was built against
     gameData: string
@@ -86,7 +84,7 @@ export interface RulesetManifest {
   scenarios: ScenarioDef[]
 }
 
-// one energy regen state of a scenario and sequence: the three anchors its builds are scored against
+// three scoring anchors for a scenario, sequence and Energy Regen state
 export interface AnchorState {
   // the reference builds' final energy regen; null when energy regen is not a requirement
   er: number | null
@@ -97,18 +95,15 @@ export interface AnchorState {
   exact: boolean
 }
 
-// one echo of a benchmark card: id, set, whether it is the main echo, the primary and secondary main stats and the
-// substat lines
+// benchmark Echo ID, set, main slot flag, main stats and substats
 export type BenchmarkEcho = [id: string, set: number, mainEcho: 0 | 1, primaryKey: string, primaryValue: number,
   secondaryKey: string, secondaryValue: number, substats: Record<string, number>]
 
-// one anchor state's benchmark cards: its final energy regen (null outside need), its bench and perfect damage as in
-// the anchors file, and their cards (indices into `cards`), null where a build could not be rebuilt
+// damage and card indices for both benchmarks by Energy Regen state, with null for unavailable cards
 export type BenchmarkState = [er: number | null, bench: number, perfect: number, benchCard: number | null, perfectCard: number | null]
 
-// benchmarks/<ruleset>/<resonator>/<team>-<weapon>.json in LB_DATA, written by scripts/anchorgen (benchmarks.ts) and
-// uploaded by `lb benchmarks`: the 100% (bench) and 200% (perfect) builds of a scenario's offline anchors, as cards.
-// the file is display data outside the manifest, so it can be added to a published ruleset
+// store 100% and 200% benchmark cards outside the manifest under
+// benchmarks/<ruleset>/<resonator>/<team>-<weapon>.json in LB_DATA
 export interface ScenarioBenchmarksFile {
   schema: 1
   // the scenario id without its ruleset: <resonator>:<team>:<weapon>
@@ -130,11 +125,9 @@ export interface ScenarioAnchorsFile {
   mode: 'need' | 'search' | 'none'
   sequences: Record<string, {
     states: AnchorState[]
-    // search: the minimum final energy regen of the reference builds (anchorgen `--needs`); absent in rulesets without
-    // it, and for need (its lowest state) and none
+    // minimum final Energy Regen for search reference builds from the --needs option
     floor?: number | null
-    // the in-fight energy regen from the reference build's runtime buffs, added to its character screen value (the floor,
-    // or a need case's lowest state) for the in-fight requirement; absent when the case has none
+    // add runtime buffs to the reference build's Energy Regen to calculate its combat requirement
     buff?: number
   }>
 }

@@ -1,15 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: builds saved in this browser while signed out. they show in the viewer's Saved tab, and merge into the
-               account at the next sign-in.
+  description: stores saved builds in the browser for signed-out viewers.
 */
 
 import type { BookmarksResponse } from '@/domain/leaderboard/api'
 import { queryClient } from '@/shared/lib/queryClient'
 import { lbApi } from '../core/api/client'
 import { lbKeys } from '../core/api/queries'
-import { readLocal, writeLocal } from '../core/local'
-import { createStore, useStore } from '../core/store'
+import { readLocal, writeLocal } from '@/shared/lib/localJson'
+import { createStore, useStore } from '@/shared/lib/externalStore'
 
 export type SavedBuild = BookmarksResponse['builds'][number]
 
@@ -25,7 +24,7 @@ function write(next: SavedBuild[]) {
   saves.set(() => next)
 }
 
-// this browser's saved builds, newest first
+// local saves in reverse chronological order
 export const useLocalSaves = (): SavedBuild[] => useStore(saves, undefined, () => EMPTY)
 
 // the current saves, for code that reads them once (a menu opening)
@@ -33,7 +32,7 @@ export const getLocalSaves = (): SavedBuild[] => saves.get()
 
 export const savedHere = (list: SavedBuild[], buildId: string) => list.some((b) => b.buildId === buildId)
 
-// saves or unsaves a build in this browser; returns whether it is saved, or null when the list is full
+// return the updated saved state or null when the local list is full
 export function toggleLocalSave(build: Omit<SavedBuild, 'at'>): boolean | null {
   if (savedHere(saves.get(), build.buildId)) { write(saves.get().filter((b) => b.buildId !== build.buildId)); return false }
   if (saves.get().length >= SAVE_CAP) return null
@@ -44,8 +43,7 @@ export function toggleLocalSave(build: Omit<SavedBuild, 'at'>): boolean | null {
 export const dropLocalSave = (buildId: string) => write(saves.get().filter((b) => b.buildId !== buildId))
 
 let merging: string | null = null
-// on a signed-in session, merge this browser's saves into the account, and delete the local copy once the service
-// accepts it
+// delete local saves after the account accepts the merge
 export async function syncSaves(accountId: string | null): Promise<void> {
   if (!accountId || !saves.get().length || merging === accountId) return
   merging = accountId

@@ -1,13 +1,11 @@
 /*
   Author: Runor Ewhro
-  description: serves leaderboard addresses at the edge: links to a build or player get its title, description, colour
-               and composed picture (og/route.ts), and every other page is served as built
-               (tools/seo/writeStaticRoutes.mjs).
+  description: selects leaderboard pages and adds build or player metadata to shared links.
 */
 
 // relative imports, because the worker bundle does not resolve the app's @ alias for subpaths
 import type { BuildDetailResponse, PlayerProfileResponse } from '../domain/leaderboard/api'
-import { slugOfSegment } from '../domain/leaderboard/people'
+import { slugOfSegment } from '../domain/app/people'
 import { type PageIdentity, withIdentity } from './head'
 import {
   type PlayerAddress, attributeColor, boardOfResonator, boardOfSlug, buildImageUrl, lbApi, playerApi, playerImageUrl, playerName,
@@ -19,7 +17,7 @@ interface Fetcher {
 
 export interface LeaderboardPagesEnv {
   ASSETS: Fetcher
-  LEADERBOARD?: Fetcher
+  SERVER?: Fetcher
 }
 
 const LB = '/leaderboard'
@@ -30,7 +28,7 @@ const truncTo = (value: number, digits: number) => Math.trunc(value * 10 ** digi
 const whole = (value: number) => truncTo(value, 0).toLocaleString('en-US')
 const plural = (n: number, word: string) => `${whole(n)} ${word}${n === 1 ? '' : 's'}`
 
-// a build's share address (/leaderboard/build/<id>), used by every copied build link; the app redirects it
+// public build URL for copied links
 const buildPath = (origin: string, buildId: string) => `${origin}${LB}/build/${encodeURIComponent(buildId)}`
 
 async function buildPage(env: LeaderboardPagesEnv, url: URL, buildId: string): Promise<PageIdentity | null> {
@@ -93,21 +91,19 @@ export async function onLeaderboardPage(request: Request, env: LeaderboardPagesE
   if (!url.pathname.startsWith(`${LB}/`)) return null
   const parts = url.pathname.split('/').filter(Boolean)
 
-  // a share address always describes its own build, whichever build is open on it
+  // use the build ID in the share URL for the preview
   const buildId = parts[1] === 'build' && parts[2] ? decoded(parts[2]) : url.searchParams.get('build')
   const address: PlayerAddress | null = parts[1] === 'p' ? parts[2] ? { slug: slugOfSegment(decoded(parts[2])) } : null
     : parts[1] !== 'player' ? null
     : parts[2] === 'build' ? parts[3] ? { buildId: parts[3] } : null
     : parts[2] ? { uid: parts[2] } : null
-  // a board and the two indexes have built pages; every other leaderboard address (a player, me, activity) opens the
-  // leaderboard's shell
+  // serve static boards and indexes and use the leaderboard shell for dynamic pages
   const built = parts.length === 2 && (boardOfSlug(parts[1]) != null || ['boards', 'profiles'].includes(parts[1]))
   if (!buildId && !address) {
     return built || parts.length < 2 ? null : shell(env, request, LB)
   }
   const page = built ? env.ASSETS.fetch(request) : shell(env, request, LB)
-  // an open build sets the preview on any page (a board, a profile, me); when it cannot be read, a player's page uses
-  // the player
+  // prefer the open build for link previews and fall back to the player on profile pages
   const identity = (buildId ? await buildPage(env, url, buildId) : null)
     ?? (address ? await playerPage(env, url, address) : null)
   return withIdentity(await page, identity)

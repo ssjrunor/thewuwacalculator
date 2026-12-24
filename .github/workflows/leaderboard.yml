@@ -1,22 +1,39 @@
+# Author: Runor Ewhro
+# description: tests the leaderboard service and deploys both workers from main.
+
 name: leaderboard
 
 on:
   push:
     branches: [main]
     paths:
-      - services/leaderboard/**
+      - services/app/**
       - src/engine/**
       - src/domain/leaderboard/**
+      - src/domain/app/**
+      - src/app/property.ts
       - public/data/**
       - tools/data/**
+      - vite.config.ts
+      - vitest.setup.ts
+      - vitest.globalSetup.ts
+      - package.json
+      - package-lock.json
       - .github/workflows/leaderboard.yml
   pull_request:
     paths:
-      - services/leaderboard/**
+      - services/app/**
       - src/engine/**
       - src/domain/leaderboard/**
+      - src/domain/app/**
+      - src/app/property.ts
       - public/data/**
       - tools/data/**
+      - vite.config.ts
+      - vitest.setup.ts
+      - vitest.globalSetup.ts
+      - package.json
+      - package-lock.json
       - .github/workflows/leaderboard.yml
   workflow_dispatch:
     inputs:
@@ -40,17 +57,17 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            services/leaderboard/package-lock.json
+            services/app/package-lock.json
       - run: npm ci
       - run: npm ci
-        working-directory: services/leaderboard
+        working-directory: services/app
       - name: typecheck the service
         run: npx tsc --noEmit -p tsconfig.json
-        working-directory: services/leaderboard
+        working-directory: services/app
       - name: tests
-        run: npx vitest run services/leaderboard/tests src/engine/leaderboard src/domain/leaderboard
+        run: npx vitest run services/app/tests src/engine/leaderboard src/domain/leaderboard
       - name: bundles build
-        working-directory: services/leaderboard
+        working-directory: services/app
         run: |
           npx wrangler deploy --dry-run -c wrangler.jsonc --outdir /tmp/lb-api
           npx wrangler deploy --dry-run -c wrangler.scorer.jsonc --outdir /tmp/lb-scorer
@@ -71,16 +88,10 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            services/leaderboard/package-lock.json
+            services/app/package-lock.json
       - run: npm ci
       - run: npm ci
-        working-directory: services/leaderboard
-      - name: migrations
-        working-directory: services/leaderboard
-        run: npx wrangler d1 migrations apply LB --remote -c wrangler.jsonc
-      - name: api worker
-        working-directory: services/leaderboard
-        run: npx wrangler deploy -c wrangler.jsonc
-      - name: scorer worker
-        working-directory: services/leaderboard
-        run: npx wrangler deploy -c wrangler.scorer.jsonc
+        working-directory: services/app
+      # back up the database before migration and verify production after deployment
+      - name: release
+        run: node services/app/tools/release.mjs --skip-checks

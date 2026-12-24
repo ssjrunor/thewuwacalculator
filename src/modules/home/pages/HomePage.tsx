@@ -1,8 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: coordinates the home route's section model, catalog coverage,
-               remote arrivals, stable artwork selection, deep links, and
-               application-shell portal.
+  description: loads home content and synchronizes the selected section with scrolling and navigation.
 */
 
 import { DisplayImage } from '@/shared/ui/DisplayImage'
@@ -25,8 +23,9 @@ import { loadArrivals } from '@/modules/home/model/arrivals'
 import type { Arrivals } from '@/modules/home/model/arrivals'
 import { useCoverage } from '@/modules/home/model/useCoverage'
 import { ABOUT_ART, ARRIVAL_ART, RELEASE_ART, REPORT_ART, WORK_ART } from '@/modules/home/model/homeArt'
+import { APP_DISCORD, APP_KOFI } from '@/app/property'
 
-// debounce artwork selection so transient sections crossed during scrolling do not trigger swaps.
+// debounce artwork changes while scrolling across sections
 const ROOM_WAIT = 420
 
 type ActId = 'condition' | 'arrivals' | 'work' | 'whatsnew' | 'about'
@@ -38,13 +37,12 @@ interface Act {
   wide?: boolean
 }
 
-// reduced-motion preference overrides persisted animation state before document classes exist.
+// apply reduced motion before reading animation settings
 function osPrefersStill() {
   if (typeof window === 'undefined') return true
   return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 }
 
-// return a value only after it remains unchanged for the requested interval.
 function useRested<T>(value: T, ms: number): T {
   const [rested, setRested] = useState(value)
 
@@ -65,7 +63,7 @@ function Credit({ credit }: { credit: ArtCredit }) {
 }
 
 const HAS_RELEASES = getWhatsNewEntries().length > 0
-// a missing release entry selects the changelog fallback.
+// a missing release entry selects the changelog fallback
 const LATEST_RELEASE = getLatestWhatsNew()
 
 export function HomePage() {
@@ -75,12 +73,11 @@ export function HomePage() {
   const still = !entrances || osPrefersStill()
   const { hash } = useLocation()
   const wanted = decodeURIComponent(hash.replace(/^#/, ''))
-  // deep links encode a release id after the whatsnew section prefix.
+  // deep links encode a release id after the whatsnew section prefix
   const wantedRelease = wanted.startsWith(`${WHATS_NEW_ACT}-`) ? wanted.slice(WHATS_NEW_ACT.length + 1) : null
 
   const page = useRef<HTMLDivElement | null>(null)
-  /* resolve the portal host during render for route-transition capture of the
-     backdrop. the ref fallback handles a cold render before shell attachment. */
+  // resolve the portal host during render for route transitions and fall back to the ref on initial mount
   const [shell, setShell] = useState<HTMLElement | null>(() => mainPortal())
   const holdPage = useCallback((node: HTMLDivElement | null) => {
     page.current = node
@@ -88,18 +85,18 @@ export function HomePage() {
     setShell((known) => known ?? (node.closest('.app-shell') as HTMLElement | null))
   }, [])
 
-  // arm later artwork transitions one frame after initial mount.
+  // arm later artwork transitions one frame after initial mount
   const [roomLive, setRoomLive] = useState(false)
   useEffect(() => {
     if (roomLive) return
     const frame = requestAnimationFrame(() => setRoomLive(true))
     return () => cancelAnimationFrame(frame)
   }, [roomLive])
-  // undefined means pending; null means unavailable. neither changes section structure.
+  // preserve section structure while data is pending (undefined) or unavailable (null)
   const [arrivals, setArrivals] = useState<Arrivals | null | undefined>(undefined)
   const [reading, setReading] = useState(0)
   const [covOpen, setCovOpen] = useState(false)
-  // the active resonator coordinates the plate and associated signature entry.
+  // the active resonator selects the plate and its signature entry
   const [litArrival, setLitArrival] = useState<string | null>(null)
 
   useEffect(() => {
@@ -108,7 +105,7 @@ export function HomePage() {
     return () => { live = false }
   }, [])
 
-  // keep section offsets and deep-link targets independent of remote arrival resolution.
+  // preserve section offsets and deep links as arrival data loads
   const acts = useMemo<Act[]>(() => [
     { id: 'condition', label: 'From the dev', art: REPORT_ART },
     { id: 'arrivals', label: 'Just arrived', art: ARRIVAL_ART, wide: true },
@@ -118,12 +115,12 @@ export function HomePage() {
   ], [])
 
   const arts = useMemo(() => [...new Set(acts.map((act) => act.art))], [acts])
-  // section state updates immediately; artwork selection uses the debounced index.
+  // section state updates immediately; artwork selection uses the debounced index
   const resting = useRested(reading, ROOM_WAIT)
   const backdrop = acts[Math.min(resting, acts.length - 1)]?.art ?? REPORT_ART
   const credit = creditFor(backdrop)
 
-  // select the last section whose top has crossed the scroll viewport midpoint.
+  // select the last section whose top has crossed the scroll viewport midpoint
   const scan = useCallback(() => {
     const root = page.current
     const scrollContainer = root?.closest('.main-content') as HTMLElement | null
@@ -141,9 +138,7 @@ export function HomePage() {
     const scrollContainer = root?.closest('.main-content') as HTMLElement | null
     if (!root || !scrollContainer) return
 
-    /* section height follows the actual scroll container. debounce
-       resize updates during header animation, then correct once
-       active header animations settle. transition frames skip repeated reflow. */
+    // defer scroll container measurements during header transitions and measure again when the animation ends
     let live = true
     let settle = 0
     const fit = () => {
@@ -186,7 +181,7 @@ export function HomePage() {
     const section = root?.querySelectorAll<HTMLElement>('.hm-act')[index]
     if (!scrollContainer || !section) return
     scrollContainer.scrollTo({ top: section.offsetTop, behavior: still ? 'auto' : 'smooth' })
-    // synchronize section state because smooth-scroll reporting can lag behind the jump.
+    // synchronize section state because smooth-scroll reporting can lag behind the jump
     requestAnimationFrame(scan)
   }, [scan, still])
 
@@ -195,14 +190,14 @@ export function HomePage() {
     if (index >= 0) goTo(index)
   }, [acts, goTo])
 
-  // redirect the global status stamp to the inline section and restore it on unmount.
+  // redirect the global status stamp to the inline section and restore it on unmount
   const { setStamp } = useChromeIndex()
   useEffect(() => {
     setStamp(() => goToAct('condition'))
     return () => setStamp(null)
   }, [goToAct, setStamp])
 
-  // resolve section and release hashes after the stable section model exists.
+  // resolve section and release hashes after the stable section model exists
   useEffect(() => {
     const id = (wanted.startsWith(WHATS_NEW_ACT) ? WHATS_NEW_ACT : wanted) as ActId
     const index = acts.findIndex((act) => act.id === id)
@@ -457,7 +452,7 @@ export function HomePage() {
               <h4>Community</h4>
               <p>
                 Thanks to everyone in the{' '}
-                <a href="https://discord.gg/wNaauhE4uH" target="_blank" rel="noopener noreferrer">Discord</a>
+                <a href={APP_DISCORD.invite} target="_blank" rel="noopener noreferrer">Discord</a>
                 {' '}for ideas, bug finds and damage arguments. It keeps the numbers honest.
               </p>
             </div>
@@ -471,8 +466,8 @@ export function HomePage() {
           <AxLink to={APP_ROUTES.terms}>Terms of Service</AxLink>
           <AxLink to={APP_ROUTES.guides}>Guides</AxLink>
           <AxLink to={APP_ROUTES.docs}>Method notes</AxLink>
-          <a href="https://discord.gg/wNaauhE4uH" target="_blank" rel="noopener noreferrer">Discord</a>
-          <a href="https://ko-fi.com/ssjrunor" target="_blank" rel="noopener noreferrer">Ko-fi</a>
+          <a href={APP_DISCORD.invite} target="_blank" rel="noopener noreferrer">Discord</a>
+          <a href={APP_KOFI} target="_blank" rel="noopener noreferrer">Ko-fi</a>
           <span>Wuthering Waves and all game assets are the property of Kuro Games.</span>
         </p>
         <p className="hm-arts">

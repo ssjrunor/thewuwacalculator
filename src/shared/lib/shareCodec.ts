@@ -1,10 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: compact share-token codec for clipboard payloads and share links. tokens compress json behind a
-               recognizable prefix so large clips fit chat message limits; decoding also accepts plain json.
+  description: encodes and decodes compressed build and rotation data for sharing.
 */
 
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string'
+import { originOf } from '@/app/property'
 
 export const SHR_TOKEN_PREFIX = 'wwcalc:'
 export const SHR_LINK_FRAG = '#r='
@@ -22,12 +22,11 @@ export function encShareLink(payload: unknown, path = '/modulation'): string {
   return `${window.location.origin}${path}${SHR_LINK_FRAG}${token}`
 }
 
-// a stored remote share token: the server mints a dashless uuid, so a bare one
-// pasted on its own (no surrounding link) is recognizable by this shape
+// identify a bare remote share token by its UUID without hyphens
 const REMOTE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,96}$/
 
 function getUrlBase(): string {
-  return typeof window === 'undefined' ? 'https://thewuwacalculator.com' : window.location.origin
+  return typeof window === 'undefined' ? originOf('canonical') : window.location.origin
 }
 
 function getRemoteShareToken(raw: string): string | null {
@@ -72,8 +71,7 @@ export async function createRemoteShare(payload: unknown, path = '/modulation'):
 }
 
 
-// all import surfaces normalize to json text first; failed token decoding uses
-// the empty string sentinel so callers can show one "not recognized" path
+// return JSON text for recognized imports or an empty string if decoding fails
 export function decShareText(raw: string): string {
   const trimmed = raw.trim()
 
@@ -89,8 +87,7 @@ export function decShareText(raw: string): string {
   }
 
   if (trimmed && !trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-    // a bare token pasted without its prefix still decodes when the result
-    // looks like json
+    // accept an unprefixed token when it decodes to JSON
     const guessed = decompressFromEncodedURIComponent(trimmed)
     if (guessed && (guessed.startsWith('{') || guessed.startsWith('['))) {
       return guessed
@@ -110,7 +107,7 @@ export async function resolveShareText(raw: string): Promise<string> {
     const response = await fetch(`/api/shares/${encodeURIComponent(token)}`, {
       headers: { Accept: 'application/json' },
     })
-    // an spa fallback answers unknown routes with index.html and a 200
+    // an spa fallback responds to unknown routes with index.html and a 200
     const isHtml = response.headers?.get('content-type')?.includes('html') ?? false
     return response.ok && !isHtml ? response.text() : ''
   } catch {

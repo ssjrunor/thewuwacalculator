@@ -1,12 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: a player's hover card: banner, avatar, names, uid, bio, and their featured or best builds. the viewer's
-               own card reads their private profile or open draft.
+  description: displays a player summary and a featured or top-ranked build.
 */
 
 import type { CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { lbApi } from '../core/api/client'
 import { lbq } from '../core/api/queries'
 import { gradeInk, resName, resThumb } from '../core/game'
 import { formOf, playerRun, unrankedWord } from '../core/rows'
@@ -15,12 +13,13 @@ import { useScope } from '../core/scope'
 import { fmtUid, initialOf, pct1, playerName } from '../core/text'
 import { Region } from '../core/ui/marks'
 import { playerPinned, usePins } from '../viewer/pins'
-import { ownsPlayer } from '../viewer/session'
+import { ownsPlayer } from '@/application/account/session'
 import { useMyProfile } from '../viewer/useMyProfile'
 import { AngelLight, AngelMark, angelVars, ButtonFace } from './Angel'
 import { applyDraft, useDraft } from './draft'
 import { Framed } from './Framed'
 import { Avatar } from './PlayerFace'
+import { appApi } from '@/application/server/api'
 
 // a build's standing on its board as a bar length, 0 to 100
 const standingBar = (rank: number | null, total: number) => rank != null ? (1 - (rank - 1) / Math.max(1, total)) * 100 : 0
@@ -29,7 +28,7 @@ export function PlayerCard({ who, name }: { who: Who; name: string | null }) {
   const { me } = useScope()
   const pins = usePins()
   const own = ownsPlayer(me, who)
-  // read the viewer's own profile privately, with images pending approval, or the draft while they edit it
+  // prefer the open draft and include pending images for the viewer
   const ownRead = applyDraft(useMyProfile(own), useDraft())
   const otherRead = useQuery({ ...lbq.player(who), enabled: !own }).data ?? null
   const p = own ? ownRead : otherRead
@@ -45,14 +44,14 @@ export function PlayerCard({ who, name }: { who: Who; name: string | null }) {
 
   const doc = p.profile
   const accent = doc?.accent ?? null
-  const banner = doc?.banner ? lbApi.mediaUrl(doc.banner) : null
-  const avatar = doc?.avatar ? lbApi.mediaUrl(doc.avatar) : null
+  const banner = doc?.banner ? appApi.mediaUrl(doc.banner) : null
+  const avatar = doc?.avatar ? appApi.mediaUrl(doc.avatar) : null
   const shown = doc?.displayName ?? playerName({ name: p.name ?? name })
   const ign = doc?.displayName && p.name && doc.displayName !== p.name ? p.name : null
   const angel = Boolean(p.angel)
   const tuned = Boolean(accent || banner || angel)
   // the profile header's builds: featured first, then each other board's best
-  const { picked, run } = playerRun(p.builds, doc?.featured ?? [], (b) => b.drawnAt)
+  const { picked, run } = playerRun(p.builds, p.featured ?? [], (b) => b.drawnAt)
   const shownBuilds = run.slice(0, picked.length ? 4 : 3)
   const atTop = p.builds.filter((b) => b.rank === 1).length
   const pinnedBy = social?.followers ?? 0

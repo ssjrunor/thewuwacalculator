@@ -1,16 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: a build's share address, /leaderboard/build/<id>: redirects to the viewer's own profile for their
-               build, the player's profile for another's, or the board for an anonymous player. the site worker sets
-               its link preview (src/cloudflare/leaderboardPages.ts).
+  description: opens a shared build on the corresponding profile.
 */
 
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { lbq } from '../core/api/queries'
-import { ownsUid } from '../viewer/session'
-import { errorText } from '../core/errors'
+import { ownsUid } from '@/application/account/session'
+import { errorText } from '@/application/server/errors'
 import { boardPath, LB, playerPath } from '../core/routes'
 import { useScope } from '../core/scope'
 
@@ -19,7 +17,7 @@ export function BuildLink({ buildId }: { buildId: string }) {
   const navigate = useNavigate()
   const read = useQuery(lbq.build(buildId))
   const build = read.data
-  // wait for the viewer, because their own build opens on their own profile
+  // resolve the viewer before routing an owner to their own profile
   const known = session !== 'unknown'
   useEffect(() => {
     // ignore the cached data of a failed read, because the build may have been deleted

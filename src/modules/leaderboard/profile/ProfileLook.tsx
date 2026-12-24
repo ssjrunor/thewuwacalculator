@@ -1,12 +1,11 @@
 /*
   Author: Runor Ewhro
-  description: the profile editor's controls: picture framing, the name and signature fields, links and the accent
-               colour line.
+  description: edits profile images, display names, signatures and links.
 */
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { ExternalLink, Plus, X } from 'lucide-react'
-import type { ImageFrame } from '@/domain/leaderboard/documents'
+import type { ImageFrame } from '@/domain/app/profile'
 import { ATTR_COLORS } from '@/domain/gameData/attributeDisplay'
 import { MAX } from '../people/draft'
 
@@ -15,15 +14,14 @@ const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 *
 const ZOOM = { min: 1, max: 4 }
 const tidy = (f: ImageFrame): ImageFrame => ({ x: round(clamp(f.x, 0, 100), 1), y: round(clamp(f.y, 0, 100), 1), zoom: round(clamp(f.zoom, ZOOM.min, ZOOM.max), 2) })
 
-// pictures
 
-// the frame's default point (its --fx and --fy), the start of an unframed picture's first drag
+// default focal point from --fx and --fy for the initial drag
 function pointOf(el: HTMLElement): ImageFrame {
   const css = getComputedStyle(el), num = (name: string) => parseFloat(css.getPropertyValue(name))
   return { x: Number.isFinite(num('--fx')) ? num('--fx') : 50, y: Number.isFinite(num('--fy')) ? num('--fy') : 50, zoom: 1 }
 }
 
-// the whole picture's rectangle on screen for a frame: covering the box at the point, then scaled about it
+// calculate the cover rectangle and scale it around the focal point
 function lie(el: HTMLElement, img: HTMLImageElement, f: ImageFrame) {
   const r = el.getBoundingClientRect(), W = r.width, H = r.height
   const s0 = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * s0, h = img.naturalHeight * s0
@@ -31,7 +29,6 @@ function lie(el: HTMLElement, img: HTMLImageElement, f: ImageFrame) {
   return { r, left: r.left + ox + f.zoom * ((W - w) * fx - ox), top: r.top + oy + f.zoom * ((H - h) * fy - oy), width: w * f.zoom, height: h * f.zoom }
 }
 
-// a faint copy of the whole picture, shown while its frame moves
 let spillEl: HTMLImageElement | null = null
 let spillTimer = 0
 function spill(el: HTMLElement | null, f: ImageFrame | null, round: boolean, linger = 0) {
@@ -51,8 +48,7 @@ function spill(el: HTMLElement | null, f: ImageFrame | null, round: boolean, lin
   if (linger) spillTimer = window.setTimeout(() => spillEl?.classList.remove('on'), linger)
 }
 
-// drags a picture in its frame from a handle (the frame or a surface around it), zooms on the wheel, and resets on a
-// double click; elements matching `skip` inside the handle have their own pointer handling
+// exclude controls matching skip from frame drag events
 export function useFrameDrag({ on, frame, frameEl, onChange, round: isRound = false, skip, wheel = false }: {
   on: boolean
   frame: ImageFrame | null
@@ -64,7 +60,7 @@ export function useFrameDrag({ on, frame, frameEl, onChange, round: isRound = fa
 }) {
   const [handle, setHandle] = useState<HTMLElement | null>(null)
   const [moving, setMoving] = useState(false)
-  // the listeners are added once per handle and read the latest frame and setter from here
+  // register listeners once per handle and read the latest frame through a ref
   const live = useRef({ frame, frameEl, onChange, isRound, skip })
   useEffect(() => { live.current = { frame, frameEl, onChange, isRound, skip } })
 
@@ -78,8 +74,7 @@ export function useFrameDrag({ on, frame, frameEl, onChange, round: isRound = fa
       if (event.button !== 0 || skipped(event)) return
       const el = live.current.frameEl(), img = el?.querySelector('img'), f = at()
       if (!el || !img?.naturalWidth || !f) return
-      // the picture's overhang past the frame at its zoom: a drag of that length moves the point from one edge of the
-      // picture to the other
+      // map the image overflow at the current zoom to the full focal point range
       const { width: w, height: h } = el.getBoundingClientRect()
       const s = Math.max(w / img.naturalWidth, h / img.naturalHeight) * f.zoom
       event.preventDefault()
@@ -90,7 +85,7 @@ export function useFrameDrag({ on, frame, frameEl, onChange, round: isRound = fa
     }
     const move = (event: PointerEvent) => {
       if (!drag || event.pointerId !== drag.id) return
-      // dragging the picture right shows more of its left side, which is a smaller x
+      // decrease the focal x coordinate when dragging right
       const dx = drag.over.x > .5 ? (event.clientX - drag.x) / drag.over.x * 100 : 0
       const dy = drag.over.y > .5 ? (event.clientY - drag.y) / drag.over.y * 100 : 0
       set(tidy({ ...drag.f, x: drag.f.x - dx, y: drag.f.y - dy }))
@@ -129,7 +124,6 @@ export function useFrameDrag({ on, frame, frameEl, onChange, round: isRound = fa
   return { ref: setHandle, moving }
 }
 
-// keyboard controls for a picture: the arrow keys move it, + and - zoom it, and 0 resets it
 export function frameKeys(frame: ImageFrame | null, fallback: () => ImageFrame | null, onChange: (frame: ImageFrame | null) => void) {
   return (event: KeyboardEvent) => {
     const f = frame ?? fallback()
@@ -145,7 +139,6 @@ export function frameKeys(frame: ImageFrame | null, fallback: () => ImageFrame |
   }
 }
 
-// the zoom slider of the banner
 export function ZoomLine({ frame, label, fallback, onChange, disabled }: {
   frame: ImageFrame | null
   label: string
@@ -164,21 +157,18 @@ export function ZoomLine({ frame, label, fallback, onChange, disabled }: {
   )
 }
 
-// text
 
-// text edited in place: the real element renders the text, and a transparent field over it receives the typing; enter
-// ends a one-line field
+// commit single-line edits on Enter
 export function TypeOver({ value, onChange, label, max, multiline, render }: {
   value: string
   onChange: (value: string) => void
   label: string
   max?: number
   multiline?: boolean
-  // the element that renders the text
   render: (shown: string) => ReactNode
 }) {
   const field = useRef<HTMLTextAreaElement>(null)
-  // a trailing line break shows as a line in the field, so add one to the element
+  // mirror the input's trailing line break for height measurement
   const shown = multiline && value.endsWith('\n') ? `${value}\u200b` : value
   return (
     <span className={`pfe-type${multiline ? ' ml' : ''}`}>
@@ -190,7 +180,6 @@ export function TypeOver({ value, onChange, label, max, multiline, render }: {
   )
 }
 
-// a field sized to its text
 function Grow({ value, onChange, placeholder, label, max, autoFocus, className = '' }: {
   value: string
   onChange: (value: string) => void
@@ -208,7 +197,6 @@ function Grow({ value, onChange, placeholder, label, max, autoFocus, className =
   )
 }
 
-// the links, edited in place: each label is a field, with its address under it while focused
 export function LinksEdit({ links, onChange }: { links: Array<{ label: string; url: string }>; onChange: (links: Array<{ label: string; url: string }>) => void }) {
   const [fresh, setFresh] = useState(-1)
   const at = (i: number, patch: Partial<{ label: string; url: string }>) => onChange(links.map((l, j) => j === i ? { ...l, ...patch } : l))
@@ -230,7 +218,6 @@ export function LinksEdit({ links, onChange }: { links: Array<{ label: string; u
   )
 }
 
-// colour
 
 function hexToHsl(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16)
@@ -248,15 +235,15 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${[f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('')}`
 }
 
-// accent lightness range with readable contrast on both themes, where accents colour rings and text
+// limit accent lightness for contrast in both themes
 const LIGHT = { lo: 38, hi: 76 }
 const readable = (hex: string) => { const [h, s, l] = hexToHsl(hex); return hslToHex(h, s, clamp(l, LIGHT.lo, LIGHT.hi)) }
 const PRESETS = Object.entries(ATTR_COLORS).map(([name, c]) => [name, c.toLowerCase()] as const)
   .filter(([, c], i, all) => all.findIndex(([, d]) => d === c) === i)
 const SPECTRUM = Array.from({ length: 13 }, (_, i) => `hsl(${i * 30} 85% 60%) ${(i / 12 * 100).toFixed(2)}%`).join(', ')
-// a colour's position on the slider: its hue, or the far end for a grey
+// use the end of the hue range for gray values
 const placeOf = (hex: string) => { const [h, s] = hexToHsl(hex); return s < 8 ? 1 : h / 360 }
-// a css colour (the derived second accent is hsl) as hex, resolved once through a canvas
+// resolve CSS colors to hex through a shared canvas
 const asHex = (color: string) => {
   if (/^#[0-9a-f]{6}$/i.test(color)) return color.toLowerCase()
   const ctx = document.createElement('canvas').getContext('2d')
@@ -269,15 +256,11 @@ export interface AccentOption {
   key: string
   label: string
   value: string | null
-  // the colour shown while unset (the theme's accent, or one derived from the first)
+  // fall back to the theme accent or derive a second color from the first
   unset: string
-  // the title of the unset button
   none: string
 }
 
-// the accent colour line, a track of hues with a handle per accent: drag along for hue and across for lightness,
-// click the line to move the selected handle, click a marked attribute colour to use it, and double-click a handle to
-// unset it
 export function HueSlider({ accents, onChange }: { accents: AccentOption[]; onChange: (key: string, hex: string | null) => void }) {
   const [active, setActive] = useState(accents[0]?.key ?? '')
   const [dragging, setDragging] = useState(false)
@@ -286,7 +269,7 @@ export function HueSlider({ accents, onChange }: { accents: AccentOption[]; onCh
   const cur = accents.find((b) => b.key === active) ?? accents[0]
   const shownValue = cur?.value ?? null
   const [hexText, setHexText] = useState(shownValue ?? '')
-  // refill the field when the value changes outside it (a drag, a preset, unsetting) or another colour is selected
+  // refresh the field on external edits and accent selection
   const [seen, setSeen] = useState(`${active}:${shownValue}`)
   if (seen !== `${active}:${shownValue}`) { setSeen(`${active}:${shownValue}`); setHexText(shownValue ?? '') }
 

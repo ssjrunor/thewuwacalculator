@@ -1,57 +1,32 @@
 /*
   Author: Runor Ewhro
-  description: the leaderboard's toast messages, and the two functions that show a report or a failed request.
+  description: displays leaderboard notifications and request errors.
 */
 
-import { useTstStr } from '@/shared/util/toastStore'
-import { errorText } from './errors'
-
-// a short message in the app's toast corner
-export function notify(text: string, bad = false) {
-  useTstStr.getState().show({ content: text, variant: bad ? 'error' : 'success' })
-}
-
-// shows a failed request's message
-export const failed = (error: unknown) => notify(errorText(error), true)
+export { failed, notify } from '@/application/ui/notify'
 
 const shown = (on: boolean, what: string) => `${what} ${on ? 'shown' : 'hidden'}`
 
 export const messages = {
-  // sign-in and uids
-  signedIn: 'welcome back (^_^)/',
-  signInCancelled: 'sign-in cancelled',
-  signInFailed: "sign-in didn't go through (>_<)",
-  signInDuplicate: 'this account already has one of those',
-  suspended: 'this account is suspended',
-  signedOut: 'signed out, see ya o/',
+  // uids
   uidClaimed: 'UID claimed \\(^o^)/',
   uidUnlinked: 'UID unlinked',
   uidReleased: 'UID released',
-  loginRemoved: (provider: string) => `${provider} removed`,
-  accountDeleted: 'account deleted. take care',
 
-  // discord linked roles
+  // the discord roles the leaderboard's scores grant (chrome/register.tsx)
   discordSolon: "discord linked. SOLON?! role's yours \\(^o^)/",
   discordSon: "discord linked. SON?! role's yours (^_^)/",
   discordNone: 'discord linked. no SON?! build yet',
-  discordNoAccount: "discord linked, but it isn't on a leaderboard account",
-  discordCancelled: 'discord link cancelled',
-  discordFailed: "discord link didn't go through (>_<)",
 
   // privacy and people
   pinCount: (on: boolean) => shown(on, 'pin count'),
   uid: (on: boolean) => shown(on, 'UID'),
   profile: (on: boolean) => on ? 'profile visible again' : "you're anonymous now, sneaky",
-  blocked: 'blocked',
-  unblocked: 'unblocked',
-  appealSent: 'appeal sent, fingers crossed',
 
   // profile and looks
   profileSaved: 'profile saved',
   profileSavedInReview: 'saved! new images show once staff approve',
   lookSaved: 'look saved, looking good',
-  uploaded: 'uploaded, waiting on staff',
-  uploadDeleted: 'upload deleted',
   presetSaved: (name: string) => `saved "${name}"`,
 
   // builds and views
@@ -84,7 +59,4 @@ export const messages = {
   contentCleared: 'content cleared',
   reviewed: 'marked reviewed',
   image: (approved: boolean) => approved ? 'image approved' : 'image rejected',
-  actingOn: 'acting as them now',
-  actingOff: 'back to you',
-  actingFailed: "couldn't start acting",
 } as const

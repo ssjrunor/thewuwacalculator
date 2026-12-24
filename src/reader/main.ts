@@ -1,38 +1,30 @@
 /*
   Author: Runor Ewhro
-  description: card reader page for browser rendering. loads only the game
-               catalogs and the card parser, then exposes window.twcReader:
-               `ready` resolves once catalogs are loaded, and `read` turns one
-               card image (base64) into a leaderboard CardReadResult. reads run
-               one at a time, and the page stays warm between them (echo art,
-               sprite samples and ocr workers kept), so a dispatcher reuses it
-               for card after card. the page never fetches the card itself; the
-               caller passes the bytes it fetched from kuro.
+  description: loads the game catalogs and processes card images for the browser reader.
 */
 
-import type { CardReadResult } from '@/domain/leaderboard/read'
+import type { BuildReadResult } from '@/domain/leaderboard/read'
 import { DEF_GAME_DATA_MODE, type GameDataMode } from '@/domain/entities/gameDataMode'
 import { initCoreGameData } from '@/data/gameData/index'
 import { keepReaderWarm, prsBldFromMg } from '@/engine/echoParser/ocrParsing'
-import { CARD_PARSER_VER } from '@/engine/echoParser/version'
-import { failedCardRead, makeCardRead } from '@/engine/echoParser/cardRead'
+import { BUILD_PARSER_VER } from '@/engine/echoParser/version'
+import { failedBuildRead, makeBuildRead } from '@/engine/echoParser/buildRead'
 import { GAME_DATA_VER } from '@/shared/lib/appMetadata'
 
-export interface CardReaderInfo {
+export interface BuildReaderInfo {
   parserVer: string
   gameVer: string
   mode: GameDataMode
-  // the cores the page sees, which sizes any parallel reading
+  // the page's core count, which sets the number of parallel reads
   cores: number
 }
 
-export interface CardReader {
-  ready: Promise<CardReaderInfo>
-  read(imageBase64: string, contentType: string): Promise<CardReadResult>
-  // reads this page has run, for the dispatcher to recycle a long-lived page
+export interface BuildReader {
+  ready: Promise<BuildReaderInfo>
+  read(imageBase64: string, contentType: string): Promise<BuildReadResult>
+  // read count for page recycling
   reads: number
-  // leases the page to one dispatcher for `ms`, or returns false while another has the lease, so a batch never queues
-  // behind another's cards
+  // reserve the page for one dispatcher for ms milliseconds and reject overlapping leases
   lease(ms: number): boolean
   // returns the page for the next batch
   free(): void
@@ -40,7 +32,7 @@ export interface CardReader {
 
 declare global {
   interface Window {
-    twcReader: CardReader
+    twcReader: BuildReader
   }
 }
 
@@ -59,21 +51,20 @@ function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
 keepReaderWarm(true)
 const mode = readMode()
 const gameVer = `${GAME_DATA_VER}/${mode}`
-// load picker catalogs without resonator calculation bundles; each parse resolves names against this page's fixed
-// data mode
-const ready: Promise<CardReaderInfo> = initCoreGameData({ mode, resonatorIds: [] })
-  .then(() => ({ parserVer: CARD_PARSER_VER, gameVer, mode, cores: navigator.hardwareConcurrency || 1 }))
+// load picker catalogs once for the page's data mode
+const ready: Promise<BuildReaderInfo> = initCoreGameData({ mode, resonatorIds: [] })
+  .then(() => ({ parserVer: BUILD_PARSER_VER, gameVer, mode, cores: navigator.hardwareConcurrency || 1 }))
 
-async function readOnce(imageBase64: string, contentType: string): Promise<CardReadResult> {
+async function readOnce(imageBase64: string, contentType: string): Promise<BuildReadResult> {
   await ready
   const started = performance.now()
   const file = new File([decodeBase64(imageBase64)], 'card', { type: contentType })
   try {
     const parsed = await prsBldFromMg(file)
-    return makeCardRead(parsed, gameVer, Math.round(performance.now() - started))
+    return makeBuildRead(parsed, gameVer, Math.round(performance.now() - started))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return failedCardRead(message, Math.round(performance.now() - started))
+    return failedBuildRead(message, Math.round(performance.now() - started))
   }
 }
 
@@ -97,8 +88,7 @@ window.twcReader = {
   read(imageBase64, contentType) {
     window.twcReader.reads += 1
     const next = queue.then(() => readOnce(imageBase64, contentType))
-    // a failed parse does not reject the queue chain used by later reads; the caller still receives the original
-    // result promise
+    // return the original promise to the caller and continue processing queued reads after a failure
     queue = next.catch(() => undefined)
     return next
   },

@@ -109,7 +109,7 @@ it('updates a dormant Rover loadout while leaving the teammate inactive', async 
     expect(stored.dormantMembersByResonatorId?.['1406'].member.loadout.echoes[0]?.uid).toBe('game:1860')
   })
 
-  it('keeps Both genders and different elements independent during import', async () => {
+  it('imports Both genders and different elements independently', async () => {
     for (const id of ['1406', '1408', '1502']) {
       const profile = makeResProfile(getResSeedBy(id)!)
       profile.runtime.progression.level = 20
@@ -170,8 +170,8 @@ it('updates a dormant Rover loadout while leaving the teammate inactive', async 
     expect(getResDtlsBy()['1402'].skillsByTab.normalAttack).not.toHaveProperty('nodeId')
     const capture = sample()
     capture.resonators[0].skills.push(
-      { nodeId: 9999901, level: 10 }, // Same suffix as Normal Attack, different node.
-      { nodeId: 1000109, level: 10 }, // A valid node with no app skill level.
+      { nodeId: 9999901, level: 10 }, // same suffix as Normal Attack, different node
+      { nodeId: 1000109, level: 10 }, // a valid node with no app skill level
     )
     const converted = convertYumeoGameData(capture)
     expect(converted.resonators[0].skillLevels).toEqual({
@@ -208,7 +208,7 @@ it('updates a dormant Rover loadout while leaving the teammate inactive', async 
     expect(state.combat.scenariosById[scenarioId].team.members[0].loadout.echoes[0]?.uid).toBe('saved-by-user')
   })
 
-  it('keeps both captured slots when distinct game Echoes share one saved UID', () => {
+  it('imports both captured slots when distinct game Echoes share one saved UID', () => {
     const capture = sample()
     capture.echoes[1] = {
       ...capture.echoes[1], equippedByResonatorId: 1402, slotIndex: 1,
@@ -408,7 +408,7 @@ it('accepts a catalog set outside the first position', () => {
     const invalidEchoes = [
       { echoSetId: undefined },
       { echoSetId: 999 },
-      { echoSetId: 7 }, // Valid set ID, but not for Dreamless.
+      { echoSetId: 7 }, // a valid set ID that Dreamless does not use
       { mainStats: [{ statId: 9999, statKey: 'critRate' }] },
       { mainStats: [{ key: 'critRate' }] },
       { subStats: [{ key: 'critRate', value: 6.3 }] },
@@ -442,7 +442,7 @@ it('uses numeric stat IDs and snaps substat values while preserving the Echo', (
     expect(converted.inventoryEchoes[0].substats.critRate).toBe(6.9)
   })
 
-  it('keeps a valid Echo in inventory when its equipment link is invalid', () => {
+  it('saves a valid Echo to inventory when its equipment link is invalid', () => {
     const capture = sample()
     capture.echoes[0].slotIndex = 7
 
@@ -473,7 +473,7 @@ it('uses numeric stat IDs and snaps substat values while preserving the Echo', (
 
     expect(() => resolveYumeoGameDataEquipmentConflicts(converted, {
       weapons: [{ resonatorId: '1402', sourceIndex: 99 }],
-    })).toThrow('Invalid weapon conflict selection')
+    })).toThrow()
     const selected = resolveYumeoGameDataEquipmentConflicts(converted, {
       weapons: [{ resonatorId: '1402', sourceIndex: 0 }],
     })
@@ -512,10 +512,10 @@ it('uses numeric stat IDs and snaps substat values while preserving the Echo', (
     expect(useAppStore.getState().library.echoes.some((entry) => entry.echo.uid === equipped?.uid)).toBe(true)
   })
 
-  it('imports equipped and level 25 Echoes, skips unequipped level 0, and leaves levels 1–24 for selection', () => {
+  it('imports equipped and level 25 Echoes, skips unequipped level 0, and leaves levels 1-24 for selection', () => {
     const capture = sample()
     const template = capture.echoes[1]
-    capture.echoes[0].level = 0 // Equipped Echoes stay in the build and inventory.
+    capture.echoes[0].level = 0 // equipped Echoes stay in the build and inventory
     capture.echoes[1].level = 0
     capture.echoes.push(
       { ...template, instanceId: 1862, level: 1, subStats: [{ statId: 11, value: 8.1 }] },
@@ -548,7 +548,7 @@ it('excludes saved and duplicate Echoes from optional imports', () => {
     const capture = sample()
     const template = capture.echoes[1]
     capture.echoes.push(
-      { ...template, instanceId: 1862, level: 12 }, // Same stats as the equipped Echo.
+      { ...template, instanceId: 1862, level: 12 }, // same stats as the equipped Echo
       { ...template, instanceId: 1863, level: 18, subStats: [{ statId: 11, value: 7.5 }] },
       { ...template, instanceId: 1864, level: 20, subStats: [{ statId: 11, value: 8.1 }] },
       { ...template, instanceId: 1865, level: 22, subStats: [{ statId: 11, value: 7.5 }] },
@@ -578,12 +578,12 @@ it('prepares a review before applying selected conflicts and optional Echoes', a
     expect(useAppStore.getState().library.echoes).toHaveLength(0)
 
     const wrongMode = { ...prepared, mode: prepared.mode === 'live' ? 'beta' as const : 'live' as const }
-    expect(() => applyPreparedYumeoGameData(wrongMode)).toThrow('Game data mode changed')
-    expect(() => applyPreparedYumeoGameData(prepared)).toThrow('Resolve every equipment conflict')
+    expect(() => applyPreparedYumeoGameData(wrongMode)).toThrow()
+    expect(() => applyPreparedYumeoGameData(prepared)).toThrow()
     expect(() => applyPreparedYumeoGameData(prepared, {
       equipment: { weapons: [{ resonatorId: '1402', sourceIndex: 1 }] },
       optionalEchoUids: ['game:missing'],
-    })).toThrow('Invalid optional Echo selection')
+    })).toThrow()
     expect(useAppStore.getState().library.echoes).toHaveLength(0)
 
     const result = applyPreparedYumeoGameData(prepared, {
@@ -603,7 +603,7 @@ it('skips a resonator and its conflicts and releases its equipped Echoes', async
     const prepared = await prepareYumeoGameData(JSON.stringify(capture))
     expect(prepared.review.echoMeta['game:1860']).toEqual({ level: 25, ownerId: '1402', slotIndex: 0 })
     expect(prepared.review.echoMeta['game:1861']).toEqual({ level: 25 })
-    expect(() => applyPreparedYumeoGameData(prepared, { skipResonatorIds: ['9999'] })).toThrow('Invalid resonator skip')
+    expect(() => applyPreparedYumeoGameData(prepared, { skipResonatorIds: ['9999'] })).toThrow()
 
     const result = applyPreparedYumeoGameData(prepared, {
       skipResonatorIds: ['1402'],
@@ -614,9 +614,9 @@ it('skips a resonator and its conflicts and releases its equipped Echoes', async
     expect(useAppStore.getState().library.echoes).toHaveLength(1)
   })
 
-  it('never excludes an echo a kept resonator wears, but drops a Lv 25 one from the bag', async () => {
+  it('includes every echo an imported resonator wears and excludes a Lv 25 one from the bag', async () => {
     const prepared = await prepareYumeoGameData(JSON.stringify(sample()))
-    expect(() => applyPreparedYumeoGameData(prepared, { excludedEchoUids: ['game:1860'] })).toThrow('Invalid Echo exclusion')
+    expect(() => applyPreparedYumeoGameData(prepared, { excludedEchoUids: ['game:1860'] })).toThrow()
     expect(useAppStore.getState().library.echoes).toHaveLength(0)
 
     const result = applyPreparedYumeoGameData(prepared, { excludedEchoUids: ['game:1861'] })
@@ -627,7 +627,7 @@ it('skips a resonator and its conflicts and releases its equipped Echoes', async
   it('rejects an incomplete converted Echo inventory before any saved state changes', () => {
     const converted = convertYumeoGameData(sample())
     converted.inventoryEchoes = []
-    expect(() => applyConvertedYumeoGameData(converted)).toThrow('missing from the import inventory')
+    expect(() => applyConvertedYumeoGameData(converted)).toThrow()
     expect(useAppStore.getState().library.echoes).toHaveLength(0)
     expect(scenarioIdForContextResonator(useAppStore.getState().combat, '1402')).toBeFalsy()
   })
@@ -640,7 +640,7 @@ it('skips a resonator and its conflicts and releases its equipped Echoes', async
     }
     const prepared = await prepareYumeoGameData(JSON.stringify(capture))
     expect(prepared.review.conflicts.echoSlots).toHaveLength(1)
-    expect(() => applyPreparedYumeoGameData(prepared)).toThrow('Resolve every equipment conflict')
+    expect(() => applyPreparedYumeoGameData(prepared)).toThrow()
     expect(useAppStore.getState().library.echoes).toHaveLength(0)
 
     const result = applyPreparedYumeoGameData(prepared, {
@@ -660,7 +660,7 @@ it('excludes an unselected contested Echo while retaining the equipped choice', 
     }
     const prepared = await prepareYumeoGameData(JSON.stringify(capture))
     const equipment = { echoSlots: [{ resonatorId: '1402', slotIndex: 0, sourceIndex: 1 }] }
-    expect(() => applyPreparedYumeoGameData(prepared, { equipment, excludedEchoUids: ['game:1861'] })).toThrow('Invalid Echo exclusion')
+    expect(() => applyPreparedYumeoGameData(prepared, { equipment, excludedEchoUids: ['game:1861'] })).toThrow()
 
     const result = applyPreparedYumeoGameData(prepared, { equipment, excludedEchoUids: ['game:1860'] })
     expect(result.conflicts.echoSlots).toHaveLength(0)

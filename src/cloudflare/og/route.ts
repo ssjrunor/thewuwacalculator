@@ -1,13 +1,9 @@
 /*
   Author: Runor Ewhro
-  description: draws the composed link previews on request from live data and stores them in the edge cache.
+  description: renders and caches preview images for shared builds, profiles, boards and rotations.
 */
 
-// /og/player/<p|u|b>/<slug, uid or build id>.png?v=, /og/build/<build id>.png?v=, /og/board/<board slug>.png?d= (a
-//   board and its #1), /og/share/<token>.png (a shared rotation)
-// an address includes a version (a hash of the drawn data, or the day for a board), so a change has a new address; an
-//   address with another version redirects to the current one. leaderboardPages.ts and sharePages.ts build their
-//   addresses here
+// version preview URLs by content hash or by date for boards
 
 // relative imports, because the worker bundle does not resolve the app's @ alias for subpaths
 import layoutWasm from 'satori/yoga.wasm'
@@ -18,7 +14,7 @@ import type { SeoBoard, SeoExtras } from '../../shared/lib/seoGraph'
 import { ROVER_PAIRS } from '../../domain/entities/roverGender'
 import { ATTR_COLORS } from '../../domain/gameData/attributeDisplay'
 import type { BoardResponse, BuildDetailResponse, PlayerProfileResponse } from '../../domain/leaderboard/api'
-import type { ImageFrame } from '../../domain/leaderboard/documents'
+import type { ImageFrame } from '../../domain/app/profile'
 import { type ArtPoint, LIVE, isHex, ogArtPath, type OgNode } from './kit.ts'
 import { boardCard, buildCard, profileCard, rotationCard, type Person, type Scene } from './cards.ts'
 import { OG_FONT_FILES, type OgFont, dataUri, prepare, renderPng } from './render.ts'
@@ -29,7 +25,7 @@ interface Fetcher {
 
 export interface OgEnv {
   ASSETS: Fetcher
-  LEADERBOARD?: Fetcher
+  SERVER?: Fetcher
   SHARES?: { get(key: string): Promise<string | null> }
 }
 
@@ -45,12 +41,12 @@ const DAY_S = 60 * 60 * 24
 const HOUR_S = 60 * 60
 
 // the leaderboard api endpoints the page heads read
-export async function lbApi<T>(env: { LEADERBOARD?: Fetcher }, origin: string, path: string): Promise<T | null> {
-  if (!env.LEADERBOARD) return null
+export async function lbApi<T>(env: { SERVER?: Fetcher }, origin: string, path: string): Promise<T | null> {
+  if (!env.SERVER) return null
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), API_WAIT_MS)
   try {
-    const response = await env.LEADERBOARD.fetch(new Request(`${origin}/api/lb${path}`, { signal: controller.signal }))
+    const response = await env.SERVER.fetch(new Request(`${origin}/api/lb${path}`, { signal: controller.signal }))
     return response.ok ? await response.json() as T : null
   } catch {
     return null
@@ -136,7 +132,7 @@ export const shareImageUrl = (origin: string, token: string) => `${origin}/og/sh
 
 // the source pictures of a card
 
-// a built file, or null: the asset host responds to a missing file with the app's html page (single-page fallback)
+// return null for the HTML fallback on missing assets
 async function builtFile(env: OgEnv, origin: string, path: string): Promise<ArrayBuffer | null> {
   const response = await env.ASSETS.fetch(new Request(`${origin}${path}`))
   return response.ok && !response.headers.get('content-type')?.includes('text/html') ? response.arrayBuffer() : null
@@ -176,13 +172,13 @@ async function sceneOf(env: OgEnv, origin: string, resonatorId: string): Promise
 const attributeIcon = (env: OgEnv, origin: string, board: SeoBoard | null) =>
   board ? gameArt(env, origin, `/assets/game/attributes/icons/${board.attribute}.webp`) : Promise.resolve(null)
 
-// an upload cropped around its frame's point by cloudflare's image transformations, as a still jpeg, because satori
-// does not read the stored webp. without transformations (wrangler dev) the picture is left out
+// crop uploads at the frame's focal point and convert WebP to JPEG for Satori when Cloudflare transformations are
+// available
 async function upload(origin: string, id: string | null, size: { width: number; height: number }, frame: ImageFrame | null, fallback: { x: number; y: number }) {
   if (!id) return null
   const point = frame ?? fallback
   try {
-    const response = await fetch(`${origin}/api/lb/media/${encodeURIComponent(id.replace(/^media:/, ''))}`, {
+    const response = await fetch(`${origin}/api/media/${encodeURIComponent(id.replace(/^media:/, ''))}`, {
       cf: { image: { ...size, fit: 'cover', gravity: { x: point.x / 100, y: point.y / 100 }, format: 'baseline-jpeg', anim: false, quality: 85 } },
     } as RequestInit)
     const type = response.headers.get('content-type') ?? ''
@@ -331,7 +327,7 @@ async function boardDrawn(env: OgEnv, origin: string, slug: string): Promise<Dra
   }
 }
 
-// a shared rotation in the form used by sharePages.ts: its name, team and, when shared, each member's damage
+// rotation name, team and optional damage per member from sharePages.ts
 export interface SharedRotation {
   name: string
   team: string[]
@@ -368,7 +364,7 @@ async function shareDrawn(env: OgEnv, origin: string, token: string): Promise<Dr
   const rotation = readSharedRotation(await env.SHARES?.get(SHARE_KEY(token)) ?? null)
   if (!rotation || !rotation.team.length) return null
   return {
-    // a share is immutable, so its picture changes only with the cards' look
+    // version immutable shares by card design
     version: STYLE,
     maxAge: DAY_S * 30,
     draw: async () => {
@@ -422,8 +418,7 @@ export async function onOgRequest(request: Request, env: OgEnv, ctx: OgContext):
   }
   if (!drawn) return new Response('Not found', { status: 404, headers: { 'cache-control': 'public, max-age=300' } })
 
-  // redirect a stale version to the current picture. an address without one (a built board page's) is drawn directly
-  // and cached for an hour, because a chat app may not follow a redirect for a picture
+  // redirect outdated versions and serve unversioned board previews directly for clients that ignore redirects
   const key = drawn.version == null ? null : url.pathname.startsWith('/og/board/') ? 'd' : 'v'
   const asked = key ? url.searchParams.get(key) : null
   const maxAge = key && asked == null ? HOUR_S : drawn.maxAge

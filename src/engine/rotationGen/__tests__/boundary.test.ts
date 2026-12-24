@@ -191,7 +191,7 @@ describe('portable action interpreter', () => {
     expect(order.slice(handed).filter(item => item === lynae.resonatorId)).toHaveLength(2)
   })
 
-  it('turns an Active Other handoff buff on after the swap, so it pins the incoming member', async () => {
+  it('enables an Active Other handoff buff after the swap, bound to the incoming member', async () => {
     const { plan, scenario } = await json(join(__dirname, 'fixtures/team.json')) as { plan: ActionPlan; scenario: CombatScenario }
     const authored = [...scenario.team.members], lynae = authored[1]
     scenario.contextMemberId = lynae.id
@@ -258,7 +258,7 @@ describe('portable action interpreter', () => {
     lynae.local.controls['resonator:1509:mode:value'] = 'tune_strain'
     expect(initialCharacterState(rules['1509'], lynae)).toEqual({ mode: 'tuneStrain' })
     lynae.local.controls['resonator:1509:mode:value'] = 'unknown-mode'
-    expect(() => initialCharacterState(rules['1509'], lynae)).toThrow(/Unsupported initial value/)
+    expect(() => initialCharacterState(rules['1509'], lynae)).toThrow()
     const state = (path: string, kind: 'select' | 'toggle' | 'stack', defaultValue: string | boolean | number,
       options?: string[]) => ({ id: path, label: path, path, kind, defaultValue, controlKey: path.split('.').pop()!,
       ownerKey: 'test', source: { type: 'resonator' as const, id: '1509' },

@@ -4,11 +4,11 @@
                the range or other filters change, then one per Load more.
 */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import type { BoardResponse } from '@/domain/leaderboard/api'
-import { queryClient } from '@/shared/lib/queryClient'
 import { lbq } from '../core/api/queries'
-import { erQuery, type Filter } from '../core/boardFilter'
+import type { Filter } from '../core/boardFilter'
 import { fromBoard, type Listed } from '../core/rows'
 import { seeRows } from '../core/seen'
 
@@ -16,32 +16,33 @@ import { seeRows } from '../core/seen'
 // end), `searched` the board rank reached by the reads
 export interface ErList { key: string; rows: Listed[]; total: number | null; next: string | null | undefined; searched: number; loading: boolean
   error: unknown }
-const erStart = (key: string): ErList => ({ key, rows: [], total: null, next: undefined, searched: 0, loading: false, error: null })
+
+// the list built from the pages read so far; with no pages, the list before its first page
+export function erListOf(key: string, rid: string, pages: readonly BoardResponse[] | undefined, loading: boolean, error: unknown): ErList {
+  const last = pages?.at(-1)
+  return {
+    key, loading, error,
+    rows: (pages ?? []).flatMap((page) => page.rows.map((row) => fromBoard(rid, page.total, row))),
+    total: last ? last.total : null,
+    next: last ? last.next ?? null : undefined,
+    // a page without a reach uses the earlier page's
+    searched: (pages ?? []).reduce((reached, page) => page.searched ?? reached, 0),
+  }
+}
 
 // `erKey` names the range and the filters under it; null while no range is set
 export function useErList(rid: string, filter: Filter, erKey: string | null) {
-  // the Energy Regen range's list: its first page when the range or other filters change, then one page per request
-  const [erList, setErList] = useState<ErList | null>(null)
+  const query = useInfiniteQuery({ ...lbq.boardEr(rid, filter), enabled: erKey != null })
+  const { fetchNextPage, isFetchingNextPage } = query
+  const pages = erKey == null ? undefined : query.data?.pages
+  const erLoaded = useMemo(() => erKey == null ? null : erListOf(erKey, rid, pages, query.isFetching, query.error),
+    [erKey, rid, pages, query.isFetching, query.error])
+  // add the names of listed players to the finder (seeRows)
+  useEffect(() => { if (erLoaded?.rows.length) seeRows(erLoaded.rows) }, [erLoaded?.rows])
+  // the next page of the list shown; a request while another is in flight is dropped
   const erMore = useCallback((from: ErList) => {
-    if (from.loading || from.next === null) return
-    setErList({ ...from, loading: true, error: null })
-    // a response is added only to the list and cursor it was requested for
-    const same = (cur: ErList | null): cur is ErList => cur?.key === from.key && cur.next === from.next && cur.rows.length === from.rows.length
-    queryClient.fetchQuery(lbq.board(erQuery(rid, filter, from.next))).then((value: BoardResponse) => {
-      const rows = value.rows.map((row) => fromBoard(rid, value.total, row))
-      seeRows(rows)
-      setErList((cur) => !same(cur) ? cur : { ...cur, rows: [...cur.rows, ...rows], total: value.total, next: value.next ?? null,
-        searched: value.searched ?? cur.searched, loading: false })
-    }, (e: unknown) => setErList((cur) => !same(cur) ? cur : { ...cur, loading: false, error: e }))
-  }, [rid, filter])
-  const erMoreRef = useRef(erMore)
-  erMoreRef.current = erMore
-  useEffect(() => {
-    if (!erKey) { setErList(null); return }
-    const start = erStart(erKey)
-    setErList(start)
-    erMoreRef.current(start)
-  }, [erKey])
-  const erLoaded = erList?.key === erKey ? erList : null
+    if (from.loading || isFetchingNextPage || from.next == null) return
+    void fetchNextPage()
+  }, [fetchNextPage, isFetchingNextPage])
   return { erLoaded, erMore }
 }

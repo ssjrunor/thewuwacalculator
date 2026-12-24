@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: renders a profile's header: the player's name, banner, counts and builds across boards.
+  description: displays player details and build counts across boards.
 */
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -16,7 +16,7 @@ import { khCell, khMate, khWeapon } from '../core/ui/hoverMarks'
 import { Framed } from '../people/Framed'
 import { AngelLight, AngelMark, angelVars } from '../people/Angel'
 import { formatTruncCompact } from '@/shared/lib/number'
-import { DISPLAY_NAME_MAX, clipDisplayName, type ImageFrame } from '@/domain/leaderboard/documents'
+import { DISPLAY_NAME_MAX, clipDisplayName, type ImageFrame } from '@/domain/app/profile'
 import { MAX, type Pic } from '../people/draft'
 import { LinksEdit, TypeOver, ZoomLine, frameKeys, useFrameDrag } from './ProfileLook'
 import { Avatar } from '../people/PlayerFace'
@@ -40,15 +40,13 @@ interface HeaderEdit {
 
 const STATUS = { uploading: 'uploading', review: 'in review' }
 
-// one build in the header's list: a click opens its row below, its name links to the board, and its kit opens hover
-// cards. while editing, a click features or unfeatures it
 function HeaderBuild({ x, on, onOpen, pick }: { x: Row; on: boolean; onOpen: () => void; pick?: number | null }) {
   const weapon = wpnOf(x.scenario?.weaponId ?? x.weaponId ?? '')
   const mates = x.scenario ? teammates({ resonatorId: x.resonatorId, scenario: x.scenario }) : []
   const grade = x.score != null ? getBuildEvaluationGrade(x.score) : null
   const bar = x.rank != null ? (1 - (x.rank - 1) / Math.max(1, x.total)) * 100 : 0
   const title = [grade, x.rank != null ? `#${grp(x.rank)} of ${grp(x.total)}` : unrankedWord(x), wouldBe(x) && `would be ${wouldBe(x)}`].filter(Boolean).join(', ')
-  // kit hovers read the build and scenario from the cell; a build with no scenario shows its weapon without a hover
+  // skip scenario previews for builds without a score
   const cell = x.scenario ? khCell(x.buildId, x.scenario.id, x.resonatorId, x.scenario.members) : {}
   const hover = Boolean(x.scenario)
   return (
@@ -105,8 +103,7 @@ export function ProfileHeader({ angel, accent, avatar, banner, avatarFrame, bann
   // set while the owner edits in place
   edit?: HeaderEdit | null
 }) {
-  // the featured builds, then each other board's best (playerRun, shared with the hover card); while editing, every
-  // build, so any can be featured
+  // include every build during editing and use playerRun for the public list
   const { picked, run } = playerRun(rows, featured, (x) => x.at)
   const shown = edit ? [...run, ...rows.filter((x) => !run.includes(x)).sort((a, b) => (b.score ?? -1) - (a.score ?? -1))] : run
   const boards = new Set(shown.map((x) => x.resonatorId)).size
@@ -147,7 +144,7 @@ export function ProfileHeader({ angel, accent, avatar, banner, avatarFrame, bann
     if (left >= el.scrollLeft && right <= el.scrollLeft + el.clientWidth) return
     el.scrollTo({ left: left - el.clientWidth / 2 + rb.offsetWidth / 2, behavior: reduced() ? 'auto' : 'smooth' })
   }, [open])
-  // the banner drags from any part of the head except text, controls and the avatar; the avatar drags in its frame
+  // exclude text, controls and the avatar from banner drag events
   const head = useRef<HTMLElement | null>(null)
   const avBox = useRef<HTMLSpanElement | null>(null)
   const banEl = () => head.current?.querySelector<HTMLElement>('.pfb-ban') ?? null

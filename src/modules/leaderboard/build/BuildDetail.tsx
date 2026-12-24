@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: an opened build: rank, score and DPR per scenario, teams, weapons, the showcase card and the rotation
-               breakdown.
+  description: displays a build's score, team, equipment and damage for each scenario.
 */
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -12,10 +11,10 @@ import { lbq } from '../core/api/queries'
 import type { CardBuild } from './cardBuild'
 import { dayText, grp, pct1, shareSpan, playerName } from '../core/text'
 import { resFace, resName, scoreInk, wpnOf, resThumb } from '../core/game'
-import { can } from '@/domain/leaderboard/permissions'
+import { can } from '@/domain/app/permissions'
 import { openSubmit } from '../viewer/submit'
 import { useScope } from '../core/scope'
-import { CardCheck } from './CardCheck'
+import { ReadCheck } from './ReadCheck'
 import { LbCard } from './LbCard'
 import { CardActions } from './CardActions'
 import { ContextTrigger } from '@/application/context-menu/ContextTrigger'
@@ -29,14 +28,14 @@ import { loadCard, loadCell, loadDetail, useComputed } from './cardLoad'
 
 // the row fields an opened build reads: a scored board row, or an upload without a rank
 export type Opened = Pick<Listed, 'buildId' | 'resonatorId' | 'formId' | 'uid' | 'slug' | 'name' | 'anonymous' | 'region' | 'at' | 'total'> & {
-  // the team and weapon the row shows, selected when the build opens; null before any score
+  // initial team and weapon from the selected row, or null for an unscored build
   scenario: Listed['scenario'] | null
   rank: number | null
   wouldRank?: number
   dpr: number | null
-  // whether the owner hid the build (set on the owner's own rows)
+  // owner visibility setting
   hidden?: boolean
-  // false for a build read from an uploaded image without staff verification, visible only to its owner and staff
+  // restrict unverified images to the owner and staff
   verified?: boolean
 }
 
@@ -49,8 +48,7 @@ interface Team { key: string; rank: number; mates: string[]; cells: ScenarioCell
 const withWeapon = (team: Team, weaponId: string | null | undefined) =>
   team.cells.find((cell) => cell.scenario.weaponId === weaponId && scored(cell)) ?? null
 
-// team tabs: scored teams by their score with the row's weapon, then the rest in their listed order; the row's weapon
-// fixes the order, so selecting another weapon leaves the tabs in place
+// sort teams by the initial weapon's scores and retain that order when the selected weapon changes
 function teamsOf(d: BuildDetailResponse, weaponId: string | null | undefined): Team[] {
   const byKey = new Map<string, Team>()
   for (const cell of d.cells) {
@@ -73,8 +71,7 @@ function unscoredText(d: BuildDetailResponse, cells: ScenarioCell[]): string {
 
 const DIGITS = [...'0123456789'].map((digit) => <i key={digit}>{digit}</i>)
 
-// a score whose digits roll to a new value; a change of length (99.8% to 133.1%) restarts the roll. each column has
-// its digit's width, for the font's own spacing
+// restart the digit animation when the score length changes
 function Rolling({ text }: { text: string }) {
   let k = text.replace(/\D/g, '').length
   return (
@@ -97,7 +94,7 @@ function VsOpen({ cell, open }: { cell: ScenarioCell; open: ScenarioCell | null 
 
 type Peek = { team: string } | { weapon: string } | null
 
-// a pairing's full team DPR and its length in characters, used to shrink the score beside it to fit (--fit)
+// measure team DPR text to calculate --fit
 const teamLine = (teamDpr: number | null) => {
   const text = teamDpr != null ? grp(teamDpr) : '-'
   return { text, fit: text.length + 5 }
@@ -119,7 +116,7 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
   const cellOf = (id: string | null | undefined) => id ? d?.cells.find((cell) => cell.scenario.id === id && scored(cell)) ?? null : null
   // a filtered board lists a build by the filter's team and weapon, which can differ from its best
   const picked = cellOf(pick) ?? cellOf(x.scenario?.id) ?? best
-  // the selected scenario's card, or the submitted build alone before any score
+  // show the submitted build until a scenario has a score
   const card = useComputed<CardBuild>(d ? `${x.buildId}:${picked?.scenario.id ?? 'pending'}` : null, () => loadCard(d!, picked))
   // show the last card until the next one renders
   const [kept, setKept] = useState<{ buildId: string; cell: ScenarioCell | null; card: CardBuild } | null>(null)
@@ -136,7 +133,7 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
   const contribution = split.value?.contribution ?? null
   const dpr = picked ? picked.dpr : x.dpr
 
-  // recount: a hovered or focused team or weapon, with a short delay on leaving, which continues the roll along a row
+  // delay clearing the preview between adjacent items
   const [peek, setPeek] = useState<Peek>(null)
   const leave = useRef(0)
   useEffect(() => () => window.clearTimeout(leave.current), [])
@@ -144,10 +141,9 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
   const peekOff = () => { window.clearTimeout(leave.current); leave.current = window.setTimeout(() => setPeek(null), 160) }
   const peekTeam = peek && 'team' in peek ? teams.find((t) => t.key === peek.team) ?? null : null
   const peekWeapon = peek && 'weapon' in peek ? peek.weapon : null
-  // the pairing a team tab shows and opens: the team with the open weapon, or its best when that weapon has no score
-  // there
+  // fall back to the team's best score when the selected weapon has none
   const headOf = (t: Team) => withWeapon(t, picked?.scenario.weaponId) ?? t.top
-  // the build's response includes team DPR; a cell scored without its breakdown is fetched when shown
+  // request a missing damage breakdown when the cell becomes visible
   const showing = !peek || !d ? [] : [
     ...(peekWeapon ? teams.map((t) => withWeapon(t, peekWeapon)) : peekTeam ? [headOf(peekTeam)] : []),
     ...(peekTeam ? weaponOrder.map((w) => withWeapon(peekTeam, w)) : peekWeapon && team ? [withWeapon(team, peekWeapon)] : []),
@@ -159,7 +155,6 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
     const at = missing.findIndex((c) => c.scenario.id === cell.scenario.id)
     return at < 0 ? null : teamDprFrom(cell, fetched[at]?.data)
   }
-  // each recounted score's bar covers the build's own range of pairings, with a tick at the open one
   const scores = d ? d.cells.filter(scored).map((c) => c.score!) : []
   const lo = Math.min(...scores) - 2
   const hi = Math.max(...scores) + .5
@@ -290,7 +285,7 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
         </section>
       ) : null}
 
-      {d && can(me?.account?.roles ?? [], 'reports.review') ? <div className="xst"><CardCheck buildId={x.buildId} original /></div> : null}
+      {d && can(me?.account?.roles ?? [], 'lb.reports.review') ? <div className="xst"><ReadCheck buildId={x.buildId} original /></div> : null}
 
       {children}
     </div>

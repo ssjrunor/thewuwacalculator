@@ -1,17 +1,15 @@
 /*
   Author: Runor Ewhro
-  description: persists the leaderboard's last responses in localStorage for a day, so a reload renders them while
-               every query refetches. only small public reads and the viewer's own /me are stored.
+  description: saves recent leaderboard query results in local storage and restores valid entries.
 */
 
 import type { Query } from '@tanstack/react-query'
 import { queryClient } from '@/shared/lib/queryClient'
-import { readLocal, writeLocal } from '../local'
+import { readLocal, writeLocal } from '@/shared/lib/localJson'
+import { restoreMe } from '@/application/account/persistMe'
 
 const STORE_KEY = 'lb.answers.v1'
-// the viewer's /me alone, restored by the header on every page without the leaderboard's lists
-const ME_KEY = 'lb.me.v1'
-// maximum age of a stored response; older ones are dropped
+// maximum age of a cached response
 const KEEP_MS = 24 * 3600_000
 // the number of stored board pages, most recently opened first
 const KEEP_BOARDS = 8
@@ -20,15 +18,14 @@ const WRITE_AFTER_MS = 1_000
 
 interface Kept { key: readonly unknown[]; data: unknown; at: number }
 
-// the stored response kinds: the viewer, the page's lists, and a board's first page with its stats
-function keptKind(key: readonly unknown[]): 'me' | 'page' | 'board' | null {
+// the stored response kinds: the page's lists, and a board's first page with its stats
+function keptKind(key: readonly unknown[]): 'page' | 'board' | null {
   if (key[0] !== 'lb') return null
   const kind = key[1]
-  if (kind === 'me') return 'me'
   if (kind === 'boards' || kind === 'live' || kind === 'activity') return 'page'
   if (kind === 'board-stats' || kind === 'board-counts') return 'board'
   if (kind === 'board-sample') {
-    // store only the whole board's sample, since a filtered one is quick to fetch
+    // persist unfiltered board samples
     const query = key[3] as { team?: string; weapon?: string; region?: string; sequence?: number } | undefined
     return query && !query.team && !query.weapon && !query.region && query.sequence == null ? 'board' : null
   }
@@ -60,10 +57,7 @@ function write(): void {
     .filter((query: Query) => query.state.status === 'success' && query.state.data !== undefined && keptKind(query.queryKey) != null
       && now - query.state.dataUpdatedAt < KEEP_MS)
   const keep = (query: Query): Kept => ({ key: query.queryKey, data: query.state.data, at: query.state.dataUpdatedAt })
-  const mine = queries.filter((query) => keptKind(query.queryKey) === 'me')
-  // skip storing a curator's target as this browser's viewer, leaving the curator's own copy
-  if (!mine.some((query) => (query.state.data as { acting?: unknown } | null)?.acting)) put(ME_KEY, mine.map(keep))
-  // the lists persist only after the leaderboard has restored its own, so other pages do not overwrite them
+  // defer writes until the leaderboard restores its cache
   if (!restoredLists) return
   // a board's reads count as one board, ordered by its last response
   const boards = new Map<string, number>()
@@ -83,7 +77,6 @@ const schedule = () => {
 }
 
 let watching = false
-let restoredMe = false
 let restoredLists = false
 
 function restore(store: string) {
@@ -108,15 +101,7 @@ function watch() {
   window.addEventListener('pagehide', () => { if (timer != null) { clearTimeout(timer); timer = null; write() } })
 }
 
-// restores the stored /me (once, before the header first renders) and starts persisting it
-export function restoreMe(): void {
-  if (restoredMe || typeof window === 'undefined') return
-  restoredMe = true
-  restore(ME_KEY)
-  watch()
-}
-
-// restores the leaderboard's stored lists and boards (once, before it first renders) and starts persisting them
+// restore lists and boards before the first render and subscribe to cache changes
 export function restoreLb(): void {
   if (restoredLists || typeof window === 'undefined') return
   restoreMe()

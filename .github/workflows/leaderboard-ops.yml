@@ -1,11 +1,12 @@
-# leaderboard upkeep that runs outside the workers: a nightly database backup
-# to twc-lb-backups, and a health check that fails the run (so github mails the
-# repository owner) when cards are stuck, letters are dead or jobs are stale.
-# secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID for the backup; for the
-# health check also CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET (an access
-# service token) and the repository variable LB_API_ORIGIN. without them the
-# health step is skipped.
+# Author: Runor Ewhro
+# description: backs up the leaderboard database and checks for stalled jobs and failed deliveries.
+
+# scheduled runs start on the default branch and check out the service at LB_REF
+# health checks require CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET and LB_API_ORIGIN
 name: leaderboard-ops
+
+env:
+  LB_REF: ${{ vars.LB_REF || 'feat/lb' }}
 
 on:
   schedule:
@@ -21,15 +22,17 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.LB_REF }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: services/leaderboard/package-lock.json
-      # the backup needs only wrangler, which the service installs.
+          cache-dependency-path: services/app/package-lock.json
+      # install Wrangler from the service dependencies
       - run: npm ci
-        working-directory: services/leaderboard
-      - run: node services/leaderboard/tools/backup.mjs
+        working-directory: services/app
+      - run: node services/app/tools/backup.mjs
 
   health:
     runs-on: ubuntu-latest
@@ -41,10 +44,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         if: env.CF_ACCESS_CLIENT_ID != '' && env.LB_API_ORIGIN != ''
+        with:
+          ref: ${{ env.LB_REF }}
       - uses: actions/setup-node@v4
         if: env.CF_ACCESS_CLIENT_ID != '' && env.LB_API_ORIGIN != ''
         with:
           node-version: 24
-      # exits 3 when something needs looking at.
-      - run: node services/leaderboard/tools/admin.mjs health
+      # exit with code 3 when the health check reports an issue
+      - run: node services/app/tools/admin.mjs health
         if: env.CF_ACCESS_CLIENT_ID != '' && env.LB_API_ORIGIN != ''

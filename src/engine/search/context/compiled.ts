@@ -1,9 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: packs combat context data for optimizer scoring.
+  description: resolves the stats and combat modifiers for one optimizer target.
 */
 
 import { lucielleErToggles } from '@/engine/search/score/lucielle'
+import { enemyDefenseBase } from '@/engine/formulas/damageFactors.ts'
 import type { EnemyProfile } from '@/domain/entities/appState.ts'
 import { ATTR_ENEMY_RES, isNoEnemy } from '@/domain/entities/appState.ts'
 import type {
@@ -33,11 +34,7 @@ import { isSkillImmune } from '@/engine/formulas/immunity.ts'
 import { mergeSkillType, makeModBuff } from '@/engine/resolvers/buffPool.ts'
 import { getNegEffectDef } from '@/engine/gameData/negativeEffects.ts'
 
-// fully compiled scalar context for a single target skill evaluation
-// this dense numeric form replaces repeated high-level reads in the
-// search inner loops.
-// fields are grouped by final stats, scaling, skill bonuses, and combat
-// counters in the same order used by the packed float context.
+// numeric inputs for scoring one target skill across candidate builds
 export interface CompTargetSkill {
   archetype: number
   reflectingShadows?: boolean
@@ -97,26 +94,25 @@ export interface CompTargetSkill {
   combatElecRage: number
 }
 
-// convert enemy resistance percent into the actual damage multiplier
+// convert enemy resistance percent into the damage multiplier
 function resistMult(enemyResPct: number): number {
   if (enemyResPct < 0) return 1 - enemyResPct / 200
   if (enemyResPct < 75) return 1 - enemyResPct / 100
   return 1 / (1 + 5 * (enemyResPct / 100))
 }
 
-// compute the defense multiplier after def ignore and def shred are applied
+// apply DEF ignore and shred to the selected enemy's base DEF
 function defenseMult(
     charLvl: number,
-    enemyLevel: number,
+    enemy: EnemyProfile,
     defIgnore: number,
     defShred: number,
 ): number {
-  const enemyDefense = ((8 * enemyLevel) + 792) * (1 - defShred / 100) * (1 - defIgnore / 100)
+  const enemyDefense = enemyDefenseBase(enemy) * (1 - defShred / 100) * (1 - defIgnore / 100)
   return (800 + 8 * charLvl) / (800 + 8 * charLvl + Math.max(0, enemyDefense))
 }
 
-// resolve a usable hit scale/count pair for optimizer math
-// this falls back to a single-hit representation when the skill has no hit list
+// combine hit counts and multipliers, using one hit when the list is empty
 function getSkillHits(
     skill: SkillDef,
     fallbackMult: number,
@@ -245,7 +241,7 @@ function makeLevelScale(options: {
 
   const defMult = ignoresEnemy
       ? 1
-      : defenseMult(level, enemy.level, defIgnore, defShred)
+      : defenseMult(level, enemy, defIgnore, defShred)
 
   return {
     resMult,
@@ -316,7 +312,7 @@ function makeNegBase(options: {
 
   const defMult = ignoresEnemy
       ? 1
-      : defenseMult(level, enemy.level, defIgnore, defShred)
+      : defenseMult(level, enemy, defIgnore, defShred)
 
   const effectAmplify = finalStats.skillType[archetype].amplify + skillBuffs.amplify
 
@@ -353,7 +349,7 @@ export function makeOptContext(options: {
   }
 }): CompTargetSkill {
   const { resonatorId, runtime, skill, finalStats, enemy, combatState } = options
-  // Suisui's ER conversion applies only when all source controls are enabled and this member is the resolved recipient.
+  // apply Suisui's ER conversion to the selected recipient when all three controls are active
   const reflectingTarget = getScopedTargetSelection(options.selectedTargets, runtime.id, 'team:1110:reflecting_shadows')?.value
   const reflectingShadows = resonatorId === '1110'
     && (reflectingTarget ?? options.activeResonatorId ?? runtime.id) === runtime.id
@@ -370,7 +366,7 @@ export function makeOptContext(options: {
 
   const enemyBaseRes = getEnemyRes(enemy, skill.element)
 
-  // different archetypes need different hit-scale fallback logic
+  // select the fallback multiplier for each damage type
   const hitInfo = skill.archetype === 'tuneRupture' || skill.archetype === 'hack'
       ? getSkillHits(skill, skill.tuneRuptureScale ?? 16)
       : skill.archetype === 'spectroFrazzle'
@@ -398,8 +394,8 @@ export function makeOptContext(options: {
 
   // override the shared defaults for archetypes with custom damage rules
   switch (skill.archetype) {
+    // retain RES, vulnerability and Tune Break Boost while bypassing DEF, crit and ordinary bonuses
     case 'tuneConcord': {
-      resMult = 1
       defMult = 1
       sttcCritRate = 0
       sttcCritDmg = 100
@@ -483,8 +479,7 @@ export function makeOptContext(options: {
       break
   }
 
-  // immunity zeroes the result via resMult, mirroring the elemental res=100 shortcut.
-  // healing/shield ignore enemy multipliers, so leave them untouched.
+  // set resMult to zero for immune targets, excluding healing and shields
   if (
       skill.archetype !== 'healing'
       && skill.archetype !== 'shield'

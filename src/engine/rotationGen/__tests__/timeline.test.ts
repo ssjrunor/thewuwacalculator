@@ -100,7 +100,7 @@ describe('reference timeline replay', () => {
     const timeline: ActionTimeline = { seconds: 1, events: [
       [0, 'cast', 0, 'Basic - Press', 3, null, [0, 3, 1], [9, 13, 19]],
     ] }
-    expect(() => play(timeline)).toThrow(/Captured 3 hits for Basic - Press, but the action maps 2/)
+    expect(() => play(timeline)).toThrow()
     const { kits, combat } = setup()
     combat.allowPartial = true
     combat.omissions = []

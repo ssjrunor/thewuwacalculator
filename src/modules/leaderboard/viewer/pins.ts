@@ -1,14 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the viewer's pinned boards and players. signed in, pins are the account's follows, with a local copy
-               for the first render; signed out, they are stored in this browser and merged into the account at the
-               next sign-in.
+  description: synchronizes pinned players and boards with the viewer's account.
 */
 
 import type { FollowsResponse } from '@/domain/leaderboard/api'
 import { lbApi } from '../core/api/client'
-import { readLocal, writeLocal } from '../core/local'
-import { createStore, useStore } from '../core/store'
+import { readLocal, writeLocal } from '@/shared/lib/localJson'
+import { createStore, useStore } from '@/shared/lib/externalStore'
 import { playerName } from '../core/text'
 import { invalidate, lbKeys } from '../core/api/queries'
 
@@ -31,7 +29,7 @@ export interface Pins {
 const KEY = 'lb-pins-v1'
 // set when a pin changes with no account; those pins merge into the next signed-in account
 const LOCAL_EDITS = 'lb-pins-local-edits'
-// accounts with this browser's pins merged, which limits merging to once per account
+// accounts that have imported local pins
 const MERGED = 'lb-pins-merged'
 const EMPTY: Pins = { boards: [], players: [] }
 const stored = readLocal<Pins | null>(KEY, null)
@@ -60,8 +58,7 @@ export const getPins = (): Pins => pins.get()
 // whether pins are stored on an account, where they count toward "pinned by"
 export const pinsOnAccount = () => account != null
 
-// handles a new session account: reads its pins and merges this browser's once. while a curator acts as the account
-// (`acting`), nothing is merged
+// merge local pins once per account and skip imports during impersonation
 export async function syncPins(accountId: string | null, { acting = false }: { acting?: boolean } = {}): Promise<void> {
   if (accountId === account) return
   account = accountId
@@ -87,8 +84,7 @@ export async function syncPins(accountId: string | null, { acting = false }: { a
   } catch { /* the local copy is used until the service responds */ }
 }
 
-// change a pin locally at once, then on the account; the account's response replaces the local pins, and a refusal
-// reverts the change
+// apply pin changes immediately and replace them with the server response or roll back on failure
 function change(next: Pins, send: () => Promise<FollowsResponse>) {
   const before = pins.get()
   write(next)

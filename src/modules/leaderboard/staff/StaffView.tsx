@@ -1,26 +1,28 @@
 /*
   Author: Runor Ewhro
-  description: staff queues for reports, unverified builds, appeals, profile text and uploaded images.
+  description: displays moderation queues for builds, reports, appeals and profile content.
 */
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { BuildDetailResponse, MediaItem, ReportDetailResponse, SanctionKind, StaffAppeal, StaffDocument, StaffReport, StaffUnverifiedBuild } from '@/domain/leaderboard/api'
-import { can, ROLE_DEFS, topRole } from '@/domain/leaderboard/permissions'
-import { startActing } from '../viewer/session'
+import type { BuildDetailResponse, ReportDetailResponse, StaffReport, StaffUnverifiedBuild } from '@/domain/leaderboard/api'
+import type { MediaItem, SanctionKind, StaffAppeal, StaffDocument } from '@/domain/app/api'
+import { can, ROLE_DEFS, topRole } from '@/domain/app/permissions'
+import { actAsPlayer } from '../viewer/session'
 import { lbApi } from '../core/api/client'
 import { invalidate, invalidateLb, lbKeys, lbq } from '../core/api/queries'
-import { errorText } from '../core/errors'
+import { errorText } from '@/application/server/errors'
 import { agoText, dayText, pct1, fmtUid, playerName } from '../core/text'
 import { resFace, resName } from '../core/game'
 import { useScope } from '../core/scope'
 import { wouldBe } from '../core/rows'
-import { CardCheck } from '../build/CardCheck'
+import { ReadCheck } from '../build/ReadCheck'
 import { messages, notify, failed } from '../core/toasts'
+import { appApi } from '@/application/server/api'
 
 type Queue = 'reports' | 'builds' | 'appeals' | 'profiles' | 'media'
 const QUEUES: Array<[Queue, string]> = [['reports', 'Reports'], ['builds', 'Unverified'], ['appeals', 'Appeals'], ['profiles', 'Profiles'], ['media', 'Images']]
-const REASON: Record<StaffReport['reason'], string> = { misread: 'Misread', not_owner: 'Not their card', abuse: 'Abusive', other: 'Other' }
+const REASON: Record<StaffReport['reason'], string> = { misread: 'Misread', not_owner: 'Not their build', abuse: 'Abusive', other: 'Other' }
 const SANCTION: Record<SanctionKind, string> = { warn: 'Warn', mute: 'Mute', suspend: 'Suspend', ban: 'Ban' }
 
 interface Lists { reports: StaffReport[]; builds: StaffUnverifiedBuild[]; appeals: StaffAppeal[]; profiles: StaffDocument[]; media: MediaItem[] }
@@ -43,7 +45,7 @@ function Sanction({ subject, reportId, onDone }: { subject: Subject; reportId: s
     if (!reason.trim()) { setNote('add a reason, the player sees it'); return }
     if (kind === 'suspend' && days == null) { setNote('pick how long'); return }
     setNote(null)
-    lbApi.staff.sanction({ subjectKind: subject.kind, subjectId: subject.id, kind, reason: reason.trim(), reportId, ...(timed && days != null ? { days } : {}) })
+    appApi.staff.sanction({ subjectKind: subject.kind, subjectId: subject.id, kind, reason: reason.trim(), reportId, ...(timed && days != null ? { days } : {}) })
       .then(() => onDone(messages.sanctioned(SANCTION[kind])), (e: unknown) => setNote(errorText(e)))
   }
   return (
@@ -62,7 +64,7 @@ function Sanction({ subject, reportId, onDone }: { subject: Subject; reportId: s
 function ReportPane({ r, onDone }: { r: StaffReport; onDone: (message: string) => void }) {
   const detailRead = useQuery(lbq.staffReport(r.id))
   const detail: ReportDetailResponse | null = detailRead.data ?? null
-  // a card report has no build until staff enter the uid the reader missed
+  // a submission report has no build until staff enter the uid the reader missed
   const buildRead = useQuery({ ...lbq.build(r.buildId ?? ''), enabled: r.buildId != null })
   // undefined while loading; null when it could not be read
   const build: BuildDetailResponse | null | undefined = buildRead.isError ? null : buildRead.data
@@ -88,18 +90,18 @@ function ReportPane({ r, onDone }: { r: StaffReport; onDone: (message: string) =
 
   return (
     <div className="stf-d">
-      <header><h4>{r.buildId ? 'Build report' : 'Card report'}</h4><span className="stf-tag">{REASON[r.reason]}</span>
+      <header><h4>{r.buildId ? 'Build report' : 'Submission report'}</h4><span className="stf-tag">{REASON[r.reason]}</span>
         <button type="button" className="lk" onClick={() => void take()}>{r.assignedTo ? `Taken by ${r.assignedTo}. Release` : 'Assign to me'}</button></header>
       <div className="stf-ctx">
-        {!r.buildId ? <span className="quiet">card {r.cardId} was refused, no build until a UID is entered</span>
+        {!r.buildId ? <span className="quiet">submission {r.cardId} was refused, no build until a UID is entered</span>
           : build ? <><img src={resFace(build.snapshot.resonator.id)} alt="" /><span><b>{playerName({ name: build.name })}</b>
           <small>{resName(build.snapshot.resonator.id)}{build.uid ? `, UID ${fmtUid(build.uid)}` : ''}</small></span></>
           : build === null ? <span className="quiet">this build isn't available</span> : <span className="quiet">loading...</span>}
       </div>
-      {/* the card reader's reports start with "Automatic:" (services/leaderboard/src/features/read/ingest.ts) */}
-      {r.details ? <Field label={r.details.startsWith('Automatic:') ? 'Card reader says' : 'Reporter says'}><q>{r.details}</q></Field> : null}
+      {/* identify parser reports by the "Automatic:" prefix in ingest.ts */}
+      {r.details ? <Field label={r.details.startsWith('Automatic:') ? 'Reader says' : 'Reporter says'}><q>{r.details}</q></Field> : null}
       <Field label="Reported">{agoText(r.createdAt)}</Field>
-      <Field label="Card"><CardCheck buildId={r.buildId} cardId={r.cardId} fixes={r.reason === 'misread'} /></Field>
+      <Field label="Card"><ReadCheck buildId={r.buildId} submissionId={r.cardId} fixes={r.reason === 'misread'} /></Field>
       {detail?.notes.length ? <Field label="Notes">{detail.notes.map((n) => <p key={n.id} className="stf-note"><b>{n.author}</b> {n.body}</p>)}</Field> : null}
       <div className="stf-addnote">
         <input value={noteText} maxLength={2000} placeholder="add a note for staff" aria-label="Note" onChange={(event) => setNoteText(event.target.value)}
@@ -122,11 +124,11 @@ function UnverifiedPane({ b, onDone }: { b: StaffUnverifiedBuild; onDone: () => 
   return (
     <div className="stf-d">
       <header><h4>{resName(b.resonatorId)}</h4><span className="stf-tag">UID {fmtUid(b.uid)}</span></header>
-      <Field label="Player">{b.name ?? 'no verified card yet'}</Field>
+      <Field label="Player">{b.name ?? 'no verified build yet'}</Field>
       <Field label="Score">{b.score != null ? pct1(b.score) : 'Scoring'}</Field>
       {wouldBe(b) ? <Field label="Rank if verified">{wouldBe(b)}</Field> : null}
       <Field label="Uploaded">{agoText(b.at)}</Field>
-      <Field label="Card"><CardCheck buildId={b.buildId} fixes start onDone={onDone} /></Field>
+      <Field label="Card"><ReadCheck buildId={b.buildId} fixes start onDone={onDone} /></Field>
     </div>
   )
 }
@@ -137,7 +139,7 @@ function AppealPane({ a, onDone }: { a: StaffAppeal; onDone: (message: string) =
   const [note, setNote] = useState<string | null>(null)
   const send = () => {
     if (!response.trim()) { setNote('add a reply for the player'); return }
-    lbApi.staff.decide(a.id, { status, response: response.trim() }).then(() => onDone(messages.appealDecided(status === 'granted')),
+    appApi.staff.decide(a.id, { status, response: response.trim() }).then(() => onDone(messages.appealDecided(status === 'granted')),
       (e: unknown) => setNote(errorText(e)))
   }
   return (
@@ -167,20 +169,20 @@ function DocPane({ doc, onDone }: { doc: StaffDocument; onDone: (message: string
       {links.length ? <Field label="Links">{links.map((l) => <p key={l.url}>{l.label}: <code>{l.url}</code></p>)}</Field> : null}
       <Field label="Written">{agoText(doc.updatedAt)}</Field>
       <div className="stf-acts">
-        <button type="button" className="act" onClick={() => { void lbApi.staff.clear(doc.kind, doc.ownerId).then(() => onDone(messages.contentCleared), failed) }}>Clear content</button>
-        <button type="button" className="act go" onClick={() => { void lbApi.staff.reviewed(doc.kind, doc.ownerId, doc.updatedAt).then(() => onDone(messages.reviewed), failed) }}>Mark reviewed</button>
+        <button type="button" className="act" onClick={() => { void appApi.staff.clear(doc.kind, doc.ownerId).then(() => onDone(messages.contentCleared), failed) }}>Clear content</button>
+        <button type="button" className="act go" onClick={() => { void appApi.staff.reviewed(doc.kind, doc.ownerId, doc.updatedAt).then(() => onDone(messages.reviewed), failed) }}>Mark reviewed</button>
       </div>
     </div>
   )
 }
 
 function MediaPane({ m, onDone }: { m: MediaItem; onDone: (message: string) => void }) {
-  const review = (status: 'approved' | 'rejected') => lbApi.staff.reviewMedia(m.id, status)
+  const review = (status: 'approved' | 'rejected') => appApi.staff.reviewMedia(m.id, status)
     .then(() => onDone(messages.image(status === 'approved')), failed)
   return (
     <div className="stf-d">
       <header><h4>{m.purpose === 'avatar' ? 'Avatar' : m.purpose === 'banner' ? 'Banner' : 'Card image'}</h4><span className="stf-tag">{Math.round(m.byteSize / 1024)} KB</span></header>
-      <div className={`stf-img ${m.purpose}`}><img src={lbApi.mediaUrl(m.id)} alt="" /></div>
+      <div className={`stf-img ${m.purpose}`}><img src={appApi.mediaUrl(m.id)} alt="" /></div>
       <Field label="Uploaded">{agoText(m.createdAt)}</Field>
       <div className="stf-acts">
         <button type="button" className="act" onClick={() => void review('rejected')}>Reject</button>
@@ -208,7 +210,7 @@ function ActAs() {
     if (!target) { setNote('a UID or a profile link'); return }
     setBusy(true)
     setNote(null)
-    startActing(target).catch((e: unknown) => { setNote(errorText(e)); setBusy(false) })
+    actAsPlayer(target).catch((e: unknown) => { setNote(errorText(e)); setBusy(false) })
   }
   return (
     <form className="stf-actas" onSubmit={(event) => { event.preventDefault(); go() }}>
@@ -226,8 +228,8 @@ export function StaffView() {
   const [queue, setQueue] = useState<Queue>('reports')
   const [pick, setPick] = useState<string | null>(null)
 
-  const allowed = can(roles, 'reports.review')
-  // each queue loads by its own key
+  const allowed = can(roles, 'lb.reports.review')
+  // load each queue with a separate query key
   const reports = useQuery({ ...lbq.staffReports(), enabled: allowed }).data?.reports
   const unverified = useQuery({ ...lbq.staffUnverified(), enabled: allowed }).data
   const appeals = useQuery({ ...lbq.staffAppeals(), enabled: allowed }).data?.appeals
@@ -240,11 +242,11 @@ export function StaffView() {
   const done = (message: string) => { notify(message); setPick(null); void invalidate(lbKeys.staff()) }
   const keyOf = (x: { id?: string; kind?: string; ownerId?: string }) => x.id ?? `${x.kind}:${x.ownerId}`
   const list: Array<{ key: string; face: string | null; title: string; sub: string; at: number }> =
-    queue === 'reports' ? (lists.reports ?? []).map((r) => ({ key: r.id, face: null, title: r.buildId ? 'Build report' : 'Card report', sub: `${REASON[r.reason]}${r.details ? `: ${r.details}` : ''}`, at: r.createdAt }))
+    queue === 'reports' ? (lists.reports ?? []).map((r) => ({ key: r.id, face: null, title: r.buildId ? 'Build report' : 'Submission report', sub: `${REASON[r.reason]}${r.details ? `: ${r.details}` : ''}`, at: r.createdAt }))
     : queue === 'builds' ? (lists.builds ?? []).map((b) => ({ key: b.buildId, face: resFace(b.formId), title: resName(b.resonatorId), sub: `UID ${fmtUid(b.uid)}, ${b.score != null ? pct1(b.score) : 'scoring'}`, at: b.at }))
     : queue === 'appeals' ? (lists.appeals ?? []).map((a) => ({ key: a.id, face: null, title: `${SANCTION[a.sanction.kind]} appeal`, sub: a.body, at: a.createdAt }))
     : queue === 'profiles' ? (lists.profiles ?? []).map((d) => ({ key: keyOf(d), face: null, title: d.kind === 'profile' ? `Profile, UID ${fmtUid(d.ownerId)}` : 'Card look', sub: 'waiting for review', at: d.updatedAt }))
-    : (lists.media ?? []).map((m) => ({ key: m.id, face: lbApi.mediaUrl(m.id), title: m.purpose === 'avatar' ? 'Avatar' : m.purpose === 'banner' ? 'Banner' : 'Card image', sub: 'waiting for review', at: m.createdAt }))
+    : (lists.media ?? []).map((m) => ({ key: m.id, face: appApi.mediaUrl(m.id), title: m.purpose === 'avatar' ? 'Avatar' : m.purpose === 'banner' ? 'Banner' : 'Card image', sub: 'waiting for review', at: m.createdAt }))
   const picked = pick ?? list[0]?.key ?? null
   const count = (q: Queue) => q === 'builds' ? unverified?.total : (q === 'reports' ? lists.reports : q === 'appeals' ? lists.appeals : q === 'profiles' ? lists.profiles : lists.media)?.length
 

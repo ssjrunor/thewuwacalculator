@@ -56,7 +56,7 @@
 ::view-transition-new(lb-band):only-child { animation: ax-ink-in var(--nav-in) var(--nav-ease) var(--nav-out) both; }
 
 .lbd-comp, .lfq-btn, .ckb, .tst-stack { view-transition-class: ax-fixed; }
-.lbd-comp { view-transition-name: lb-dock; }
+:root:active-view-transition .lbd-comp { view-transition-name: lb-dock; }
 .lfq-btn { view-transition-name: lb-ask; }
 .ckb { view-transition-name: ax-cookies; }
 .tst-stack--top-left { view-transition-name: ax-toasts-tl; }

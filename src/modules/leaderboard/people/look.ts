@@ -1,11 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: a profile's look in the service's row form (RowLook), computed from the viewer's own profile or draft
-               for their rows.
+  description: resolves the profile settings used in leaderboard rows.
 */
 
-import type { RowLook } from '@/domain/leaderboard/api'
-import type { ImageFrame } from '@/domain/leaderboard/documents'
+import type { RowLook } from '@/domain/app/api'
+import type { ImageFrame } from '@/domain/app/profile'
 
 interface LookParts {
   displayName?: string | null
@@ -17,7 +16,7 @@ interface LookParts {
   bannerFrame?: ImageFrame | null
 }
 
-// null for a plain profile: no accent, banner or angel role
+// null for profiles without an accent, banner or Angel role
 export function lookOf(doc: LookParts | null | undefined, angel: boolean): RowLook | null {
   if (!doc || (!doc.accent && !doc.banner && !angel)) return null
   return { displayName: doc.displayName?.trim() || null, accent: doc.accent ?? null, avatar: doc.avatar ?? null, banner: doc.banner ?? null,

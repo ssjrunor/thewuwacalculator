@@ -1,14 +1,13 @@
 /*
   Author: Runor Ewhro
-  description: the page state shared by every leaderboard view: the viewer, the boards' sizes, and navigation.
+  description: shares viewer state, board counts and navigation between leaderboard pages.
 */
 
 import { createContext, useContext } from 'react'
-import type { BoardsResponse, LiveRulesetResponse, MeResponse, PlayerProfileResponse } from '@/domain/leaderboard/api'
+import type { BoardsResponse, LiveRulesetResponse, PlayerProfileResponse } from '@/domain/leaderboard/api'
+import type { MeResponse } from '@/domain/app/api'
+import type { Session } from '@/application/account/session'
 import type { View } from './routes'
-
-// the viewer's state: no response yet, signed out (a 401), or signed in
-export type Session = 'unknown' | 'out' | 'in'
 
 export interface GoHow {
   // replaces the current history entry
@@ -18,18 +17,17 @@ export interface GoHow {
 }
 
 export interface ScopeCtxValue {
-  // the viewer, from the chrome's /me reader; null while unknown and when signed out (session distinguishes them)
+  // session state distinguishes a pending viewer request from a signed-out session
   me: MeResponse | null
   session: Session
-  // the viewer's own standings; null when signed out
+  // viewer standings or null when signed out
   mine: PlayerProfileResponse | null
   boards: BoardsResponse | null
   live: LiveRulesetResponse | null
   // navigate inside the leaderboard once the page is loaded (scrolls to the top)
   go: (path: string, how?: GoHow) => void
-  // whether this board's text is animating out for the next board
   leaving: boolean
-  // a player's page path: by uid, or by one of their builds when the uid is hidden; /me for the viewer
+  // use /me for the viewer and a build link for players with hidden UIDs
   playerTo: (who: { uid: string | null; buildId: string; slug?: string }) => string
   // prefetch a page's first data (page/ready.ts) so it renders complete on navigation
   warm: (view: View) => void

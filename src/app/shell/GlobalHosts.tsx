@@ -12,13 +12,13 @@ import { BetaNoticeModal } from '@/app/shell/BetaNoticeModal'
 import { useCkBnnr } from '@/app/hooks/useCookieBanner.ts'
 import { useEchoImportRequested, useGameImportRequested } from '@/modules/simulation/api/chromeRequests'
 import { useLocation } from 'react-router-dom'
-import { useSubmit } from '@/modules/leaderboard/api/submit'
+import { useSubmit } from '@/modules/leaderboard/entry/submit'
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 
 const EchoImportHost = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).EchoImportHost }))
 const ImportStamp = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).ImportStamp }))
 const GameImportHost = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).Host }))
-const SubmitBar = lazy(async () => ({ default: (await import('@/modules/leaderboard/api/submitBar')).SubmitBar }))
+const SubmitBar = lazy(async () => ({ default: (await import('@/modules/leaderboard/entry/submitBar')).SubmitBar }))
 const EnemyConsoleHost = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).EnemyConsoleHost }))
 
 export function GlobalHosts({ simulating }: { simulating: boolean }) {

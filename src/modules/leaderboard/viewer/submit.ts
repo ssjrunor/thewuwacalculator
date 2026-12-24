@@ -1,15 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: opens the submit sheet (from the header, U, or a card link pasted anywhere) and the questions dialogue,
-               and tracks the cards sent from this tab until they are scored or refused.
+  description: opens the submission form and tracks the pending submission request.
 */
 
-import type { CardStatusResponse } from '@/domain/leaderboard/api'
+import type { SubmissionStatusResponse } from '@/domain/leaderboard/api'
 import { invalidateSettled } from '../core/api/queries'
-import { createStore, useStore } from '../core/store'
+import { createStore, useStore } from '@/shared/lib/externalStore'
 
-export interface SentCard {
-  status: CardStatusResponse
+export interface SentSubmission {
+  status: SubmissionStatusResponse
   duplicate: boolean
   sentAt: number
 }
@@ -20,9 +19,9 @@ interface SubmitState {
   prefill: string | null
   // whether the questions dialog is open, which replaces the submit bar
   faqOpen: boolean
-  // the first visit's questions: the dialogue stays open until every answer is read, and the submit sheet waits for it
+  // defer submission until the viewer finishes the first-visit questions
   faqRequired: boolean
-  sent: SentCard[]
+  sent: SentSubmission[]
 }
 
 const state = createStore<SubmitState>({ open: false, prefill: null, faqOpen: false, faqRequired: false, sent: [] })
@@ -36,16 +35,16 @@ export const closeFaq = () => { if (!state.get().faqRequired) state.set({ faqOpe
 export const requireFaq = () => state.set({ faqOpen: true, faqRequired: true, open: false, prefill: null })
 export const completeFaq = () => state.set({ faqRequired: false })
 export const faqIsRequired = () => state.get().faqRequired
-// leaving the leaderboard closes the dialogue; an unfinished first visit opens it again next time
+// reopen an incomplete introduction on the next visit
 export const leaveFaq = () => state.set({ faqOpen: false, faqRequired: false })
 
-// maximum submitted cards listed: the newest ten (one full submission), with three shown until expanded
+// maximum submissions listed: the newest ten (one full submit), with three shown until expanded
 const STACK = 10
-// the submission's cards in their sent order, above earlier ones in the stack
-export const addSent = (...cards: SentCard[]) => {
-  const ids = new Set(cards.map((c) => c.status.cardId))
-  state.set((s) => ({ ...s, sent: [...cards, ...s.sent.filter((c) => !ids.has(c.status.cardId))].slice(0, STACK) }))
+// one submit's builds in their sent order, above earlier ones in the stack
+export const addSent = (...submissions: SentSubmission[]) => {
+  const ids = new Set(submissions.map((c) => c.status.cardId))
+  state.set((s) => ({ ...s, sent: [...submissions, ...s.sent.filter((c) => !ids.has(c.status.cardId))].slice(0, STACK) }))
 }
-export const dropSent = (cardId: string) => state.set((s) => ({ ...s, sent: s.sent.filter((c) => c.status.cardId !== cardId) }))
-// refetch the visible reads a card can change once it is read or scored (core/api/queries.ts invalidateSettled)
+export const dropSent = (submissionId: string) => state.set((s) => ({ ...s, sent: s.sent.filter((c) => c.status.cardId !== submissionId) }))
+// refresh affected queries after parsing and scoring
 export const noteSettled = (buildId?: string) => { void invalidateSettled(buildId) }

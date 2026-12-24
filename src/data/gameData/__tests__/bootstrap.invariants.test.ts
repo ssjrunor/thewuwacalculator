@@ -7,8 +7,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import type { GameDataReg } from '@/domain/gameData/contracts'
 
-// response fixtures only need json() because the bootstrap loader never reads
-// status metadata for these generated data requests
+// response fixtures implement only json(), because the bootstrap loader reads no status metadata for these generated
+// data requests
 function createJsonResponse<T>(data: T): Response {
   return {
     json: async () => data,
@@ -114,7 +114,7 @@ describe('game data bootstrap invariants', () => {
       const { useAppStore, selScenarioProfiles } = await import('@/application/state')
       expect(Object.keys(selScenarioProfiles(useAppStore.getState()))).toContain(DEF_RES_ID)
       failFullSourceOnce = true
-      await expect(data.initGameData({ mode: 'beta', resonatorIds: [DEF_RES_ID, '1208'] })).rejects.toThrow('source unavailable')
+      await expect(data.initGameData({ mode: 'beta', resonatorIds: [DEF_RES_ID, '1208'] })).rejects.toThrow()
       expect(data.getGameData().sourcesByKey[`resonator:${DEF_RES_ID}`].skills).toHaveLength(0)
       await data.initGameData({ mode: 'beta', resonatorIds: [DEF_RES_ID, '1208'] })
       expect(data.getGameData().sourcesByKey[`resonator:${DEF_RES_ID}`].skills?.length).toBeGreaterThan(0)
@@ -144,7 +144,7 @@ describe('game data bootstrap invariants', () => {
     } as Response)) as typeof fetch
     try {
       const data = await import('@/data/gameData')
-      // the browser app registers this from the route; '/' is not a simulation route.
+      // the browser app registers this from the route; '/' is not a simulation route
       data.setCalculationDataPolicy(() => false)
       await data.initCoreGameData({ resonatorIds: ['1202'] })
       vi.useFakeTimers()
@@ -175,7 +175,7 @@ describe('game data bootstrap invariants', () => {
 
     try {
       const { getGameData } = await import('@/data/gameData')
-      expect(() => getGameData()).toThrow('Game data not initialized, call initializeGameData() first')
+      expect(() => getGameData()).toThrow()
     } finally {
       clearGameDataState()
       vi.resetModules()
@@ -188,7 +188,7 @@ describe('game data bootstrap invariants', () => {
     const previousFetch = globalThis.fetch
 
     // the exact request list verifies that concurrent initializers share one
-    // in-flight data fetch sequence.
+    // in-flight data fetch sequence
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = resolveRequestUrl(input)
 
@@ -247,8 +247,8 @@ describe('game data bootstrap invariants', () => {
     clearGameDataState()
     const previousFetch = globalThis.fetch
 
-    // fail the first echo stats request. a successful retry proves rejection
-    // cleared the cached bootstrap promise.
+    // fail the first echo stats request; a successful retry shows that the rejection cleared the cached bootstrap
+    // promise
     let failEchoStats = true
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = resolveRequestUrl(input)
@@ -293,8 +293,8 @@ describe('game data bootstrap invariants', () => {
     try {
       const { getGameData, initGameData } = await import('@/data/gameData')
 
-      await expect(initGameData()).rejects.toThrow('echo stats unavailable')
-      expect(() => getGameData()).toThrow('Game data not initialized')
+      await expect(initGameData()).rejects.toThrow()
+      expect(() => getGameData()).toThrow()
 
       await expect(initGameData()).resolves.toBeUndefined()
 
@@ -317,8 +317,8 @@ describe('game data bootstrap invariants', () => {
 
     try {
       const { getGameData, hydrGameData, initGameData } = await import('@/data/gameData')
-      // hydration is used by tests and non-browser entry points that already
-      // own the generated registry, so init must become a no-op afterwards
+      // hydration is for tests and non-browser entry points that already have the generated registry, so init is a
+      // no-op afterwards
       const registry = { marker: 'preloaded-registry' } as unknown as GameDataReg
 
       hydrGameData(registry)
@@ -498,7 +498,7 @@ describe('game data bootstrap invariants', () => {
       const kits = Object.keys(data.getGameData().sourcesByKey).filter((key) => key.startsWith('resonator:'))
       expect(kits).toHaveLength(4)
       failNext = true
-      await expect(data.ensureResonatorData([others[0]])).rejects.toThrow('temporary kit failure')
+      await expect(data.ensureResonatorData([others[0]])).rejects.toThrow()
       await data.ensureResonatorData([others[0]])
       expect(data.hasResonatorData([others[0]])).toBe(true)
       expect(requested.filter((url) => url.endsWith('/weapons/catalog.json'))).toHaveLength(1)

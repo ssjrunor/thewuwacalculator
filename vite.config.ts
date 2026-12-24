@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: vite config for the app: local google auth routes, the test setup, worker output and chunk boundaries.
+  description: configures Vite development routes, worker builds and the test environment.
 */
 
 import path from 'node:path'
@@ -13,30 +13,30 @@ import svgr from 'vite-plugin-svgr'
 import responsivePolicy from './src/shared/responsive/policy.json'
 import { changelogNoticePlugin } from './tools/content/buildChangelogNotice'
 import {
-  onExchangeCode,
-  onRefreshToken,
-  type GglAuthEnv,
-  type GoogleAuthResult,
-} from './src/infra/googleDrive/server/googleOAuthServer'
+  exchangeCode,
+  fieldsOf,
+  refreshToken,
+  type DriveClient,
+  type DriveReply,
+} from './services/app/src/platform/features/google/drive.ts'
 
 const crossOriginIsolationHeaders = {
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
-  // `credentialless` allows cross-origin images (e.g. imgbb uploads) without corp headers while the page stays
-  // cross-origin isolated (SharedArrayBuffer); `require-corp` blocks them
+  // allow cross-origin images without CORP headers while preserving isolation for SharedArrayBuffer
   'Cross-Origin-Embedder-Policy': 'credentialless',
 }
 
-function buildGoogleAuthEnv(mode: string): GglAuthEnv {
-  // dev and preview use the server route handler, which reads unprefixed server environment keys
+function buildGoogleClient(mode: string): DriveClient {
+  // dev and preview serve drive sync's token routes, with the unprefixed server environment keys
   const env = loadEnv(mode, process.cwd(), '')
   return {
-    GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
-    GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
-    GOOGLE_REDIRECT_URI: env.GOOGLE_REDIRECT_URI,
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
+    redirectUri: env.GOOGLE_REDIRECT_URI ?? '',
   }
 }
 
-function sendJson(res: ServerResponse, { body, status }: GoogleAuthResult): void {
+function sendJson(res: ServerResponse, { body, status }: DriveReply): void {
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json')
   res.end(JSON.stringify(body))
@@ -56,30 +56,26 @@ async function readRequestBody(req: IncomingMessage): Promise<string> {
   })
 }
 
-function createGoogleAuthMiddleware(env: GglAuthEnv) {
+const DRIVE_ROUTES: Record<string, typeof exchangeCode> = {
+  '/api/exchange-code': exchangeCode,
+  '/api/refresh-token': refreshToken,
+}
+
+function createGoogleAuthMiddleware(client: DriveClient) {
   return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-    const requestUrl = req.url ?? ''
-    const pathname = requestUrl.split('?')[0]
-    if (pathname !== '/api/exchange-code' && pathname !== '/api/refresh-token') {
+    // local /api auth matches the deployed routes (services/app google/routes.ts), and vite serves every other request
+    const answer = DRIVE_ROUTES[(req.url ?? '').split('?')[0]]
+    if (!answer) {
       next()
+      return
+    }
+    if (req.method !== 'POST') {
+      sendJson(res, { body: { error: 'Method not allowed' }, status: 405 })
       return
     }
 
     try {
-      // local /api auth matches the deployed handlers, and vite serves every other request
-      const body = await readRequestBody(req)
-      const handler = pathname === '/api/exchange-code'
-        ? onExchangeCode
-        : onRefreshToken
-
-      sendJson(
-        res,
-        await handler({
-          body,
-          env,
-          method: req.method,
-        }),
-      )
+      sendJson(res, await answer(client, fieldsOf(await readRequestBody(req))))
     } catch (error) {
       console.error('failed to handle local google auth request', error)
       sendJson(res, {
@@ -90,14 +86,14 @@ function createGoogleAuthMiddleware(env: GglAuthEnv) {
   }
 }
 
-function googleAuthDevPlugin(env: GglAuthEnv): VitePlugin {
+function googleAuthDevPlugin(client: DriveClient): VitePlugin {
   return {
     name: 'google-auth-dev-api',
     configureServer(server) {
-      server.middlewares.use(createGoogleAuthMiddleware(env))
+      server.middlewares.use(createGoogleAuthMiddleware(client))
     },
     configurePreviewServer(server) {
-      server.middlewares.use(createGoogleAuthMiddleware(env))
+      server.middlewares.use(createGoogleAuthMiddleware(client))
     },
   }
 }
@@ -141,8 +137,7 @@ function lucideMotionTreeShakingPlugin(): VitePlugin {
     name: 'lucide-motion-tree-shaking',
     transform(source, id) {
       if (!id.replaceAll('\\', '/').endsWith('/node_modules/lucide-react-motion/dist/index.js')) return null
-      // lucide-react-motion 0.5.1 retains unused signatures and components through their displayName writes; move those
-      // writes into pure constructors, which keeps used icons' names and animation definitions
+      // move lucide-react-motion 0.5.1 displayName writes into pure constructors to allow removal of unused icons
       const code = source
         .replaceAll('= compose(', '= /* @__PURE__ */ compose(')
         .replace(
@@ -155,13 +150,13 @@ function lucideMotionTreeShakingPlugin(): VitePlugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [changelogNoticePlugin(), lucideMotionTreeShakingPlugin(), react(), svgr(), googleAuthDevPlugin(buildGoogleAuthEnv(mode))],
+  plugins: [changelogNoticePlugin(), lucideMotionTreeShakingPlugin(), react(), svgr(), googleAuthDevPlugin(buildGoogleClient(mode))],
   css: {
     postcss: {
       plugins: [responsivePolicyPostcssPlugin()],
     },
   },
-  // exclude brotli-wasm from dep pre-bundling, because it resolves its .wasm asset through import.meta.url
+  // exclude brotli-wasm from prebundling because it resolves its WASM asset through import.meta.url
   optimizeDeps: {
     // exclude packages that resolve their .wasm through new URL(..., import.meta.url)
     exclude: ['brotli-wasm', 'wasm-webp'],
@@ -169,13 +164,12 @@ export default defineConfig(({ mode }) => ({
   test: {
     globalSetup: ['vitest.globalSetup.ts'],
     setupFiles: ['vitest.setup.ts'],
-    // the leaderboard service's Durable Objects run in-process under test
-    // (services/leaderboard/tests/durableObjects.ts)
-    alias: { 'cloudflare:workers': path.resolve(__dirname, 'services/leaderboard/tests/cloudflareWorkers.ts') },
-    // limit concurrent workers, because calculation suites hydrate large registries and the full suite otherwise exhausts
-    // memory next to lint and builds
+    // the server's Durable Objects run in-process under test
+    // (services/app/tests/durableObjects.ts)
+    alias: { 'cloudflare:workers': path.resolve(__dirname, 'services/app/tests/cloudflareWorkers.ts') },
+    // limit memory use across workers that load the calculation registries
     maxWorkers: 4,
-    // local-only archives are excluded from the test surface
+    // exclude local archives from test discovery
     exclude: [...configDefaults.exclude, 'legacy/**', 'scripts/**', '**/.wrangler/**'],
   },
   worker: {
@@ -183,7 +177,7 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     rollupOptions: {
-      // reader.html is the leaderboard's card reader page (services/leaderboard)
+      // reader.html is the leaderboard's card reader page (services/app)
       input: {
         main: path.resolve(__dirname, 'index.html'),
         reader: path.resolve(__dirname, 'reader.html'),
@@ -241,15 +235,13 @@ export default defineConfig(({ mode }) => ({
     host: '0.0.0.0',
     port: 5174,
     headers: crossOriginIsolationHeaders,
-    // the leaderboard service runs on its own worker, locally as `wrangler dev` in services/leaderboard (port 8787 unless
-    // LB_DEV_ORIGIN is set)
+    // proxy to the app worker on port 8787 unless LB_DEV_ORIGIN specifies another origin
     proxy: {
-      '/api/lb': { target: process.env.LB_DEV_ORIGIN ?? 'http://localhost:8787', changeOrigin: true },
-      '/api/shares': { target: process.env.LB_DEV_ORIGIN ?? 'http://localhost:8787', changeOrigin: true },
+      // route Drive sign-in through the site worker
+      '^/api/(?!exchange-code|refresh-token)': { target: process.env.LB_DEV_ORIGIN ?? 'http://localhost:8787', changeOrigin: true },
     },
     watch: {
-      // limit the watch set to files the app serves; services/ has 100k+ constantly changing cache and wrangler state
-      // files
+      // exclude service caches and Wrangler state from the file watcher
       ignored: [
         '**/.git/**', '**/node_modules/**', '**/dist/**', '**/.idea/**',
         '**/.wrangler/**', '**/.cache/**',
@@ -263,7 +255,9 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
-      // the leaderboard service's only imports of the app (services/leaderboard/tsconfig.json maps the same three)
+      // match the site imports allowed by services/app/tsconfig.json
+      '@app/property': path.resolve(__dirname, 'src/app/property.ts'),
+      '@app/contract': path.resolve(__dirname, 'src/domain/app'),
       '@lb/contract': path.resolve(__dirname, 'src/domain/leaderboard'),
       '@lb/scoring': path.resolve(__dirname, 'src/engine/leaderboard/index.ts'),
       '@lb/parser-version': path.resolve(__dirname, 'src/engine/echoParser/version.ts'),

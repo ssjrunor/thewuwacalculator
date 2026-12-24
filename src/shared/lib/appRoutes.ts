@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: defines the home, read, and simulation route hierarchy plus the
-               retired addresses that redirect into it.
+  description: defines public routes, redirects and simulation navigation settings.
 */
 
 import { matchPath } from 'react-router-dom'
@@ -30,15 +29,15 @@ export const APP_ROUTES = {
   ...READ_ROUTES,
 } as const
 
-// the retired calculator now opens modulation.
+// redirect calculator links to modulation
 export const LEGACY_CALCULATOR_ALIAS = '/calculator'
 
 export const LEGACY_HOME_ROUTE = '/home'
 
-// settings became calibration. the old address still works.
+// redirect settings links to calibration
 export const LEGACY_SETTINGS_ROUTE = '/settings'
 
-// preserve the legacy what's new route and its optional release hash on redirect.
+// preserve the optional release hash on redirect
 export const LEGACY_WHATS_NEW_ROUTE = '/changelog/whatsnew'
 export const WHATS_NEW_ACT = 'whatsnew'
 
@@ -73,10 +72,7 @@ export type SimulationRoute = keyof typeof SIMULATION_ROUTES
 
 const SIMULATION_ROUTE_KEYS = Object.keys(SIMULATION_ROUTES) as SimulationRoute[]
 
-// every surface the simulation page can stand. the router builds its routes
-// from this table and the chrome reads it back, so a surface is declared once.
-// `workspace` surfaces share one build lab body and move between each other
-// without a page transition; `roster` stands the chrome-mounted roster column.
+// define the simulation routes and navigation together, with a shared workspace and an optional roster
 export type SimulationPane = 'workspace' | 'rotation'
 
 interface SimulationSurfaceSpec {
@@ -105,8 +101,7 @@ export function isWorkspaceSurface(surface: SimulationSurface | null): surface i
   return surface !== null && SIMULATION_SURFACES[surface].pane === 'workspace'
 }
 
-// resolves a path the router has not rendered yet (a navigation target, a chunk
-// to warm) with the router's own matching, trailing slash included.
+// match navigation and preload targets with the router's trailing slash rules
 export function surfaceAt(pathname: string): SimulationSurface | null {
   return SIMULATION_SURFACE_IDS.find((surface) => (
     matchPath({ path: SIMULATION_SURFACES[surface].path, end: true }, pathname) !== null

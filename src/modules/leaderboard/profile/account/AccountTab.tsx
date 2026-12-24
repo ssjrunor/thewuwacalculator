@@ -1,28 +1,34 @@
 /*
   Author: Runor Ewhro
-  description: the Account tab of the viewer's profile: logins, uids, privacy, blocks, sanctions and account deletion.
+  description: manages linked logins, UIDs, privacy, blocked players and account access.
 */
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { LogOut, Shield } from 'lucide-react'
-import type { LoginProvider, MeResponse, OwnSanction, PlayerProfileResponse } from '@/domain/leaderboard/api'
-import type { ProfileDoc } from '@/domain/leaderboard/documents'
+import type { PlayerProfileResponse } from '@/domain/leaderboard/api'
+import type { LoginProvider, MeResponse, OwnSanction } from '@/domain/app/api'
+import type { ProfileDoc } from '@/domain/app/profile'
 import { queryClient } from '@/shared/lib/queryClient'
 import { mainPortal } from '@/shared/lib/portalTarget'
 import { ConfirmHost } from '@/shared/ui/ConfirmationModal'
 import { useConfirm } from '@/shared/hooks/useConfirmation'
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 import { lbApi } from '../../core/api/client'
-import { invalidate, lbKeys, lbq } from '../../core/api/queries'
-import { viewerChanged, changed } from '../../viewer/session'
-import { Claim, MARK, NAME, here } from './signIn'
+import { invalidate } from '../../core/api/queries'
+import { viewerChanged } from '@/application/account/session'
+import { changed } from '../../viewer/session'
+import { Claim } from './claim'
+import { MARK, NAME, here } from '@/application/account/signIn'
 import type { GuestSection, Section } from './sections'
-import { errorText } from '../../core/errors'
+import { errorText } from '@/application/server/errors'
 import { dayText, initialOf, fmtUid, playerName } from '../../core/text'
 import { KIND, TROUBLE_WORD, covers, running, troubleOf } from '../../viewer/sanctions'
 import { useScope } from '../../core/scope'
 import { messages, notify, failed } from '../../core/toasts'
+import { appApi } from '@/application/server/api'
+import { appKeys, appq } from '@/application/server/queries'
+import { accountMessages } from '@/application/account/messages'
 
 const MAX_APPEAL = 2000
 
@@ -54,7 +60,7 @@ function Appeal({ s, onSent }: { s: OwnSanction; onSent: () => void }) {
     if (!body.trim()) return
     setBusy(true)
     setNote(null)
-    lbApi.appeal(s.id, body.trim()).then(() => { setBody(''); setOpen(false); onSent() }, (e: unknown) => setNote(errorText(e))).finally(() => setBusy(false))
+    appApi.appeal(s.id, body.trim()).then(() => { setBody(''); setOpen(false); onSent() }, (e: unknown) => setNote(errorText(e))).finally(() => setBusy(false))
   }
   return (
     <form className="acr-apl open" onSubmit={(event) => { event.preventDefault(); send() }}>
@@ -86,20 +92,19 @@ function Sanction({ s, now, onSent }: { s: OwnSanction; now: number; onSent: () 
 
 export function AccountTab({ me, profile, initialSection }: {
   me: MeResponse
-  // the viewer's own profile, for the pin count switch
   profile: PlayerProfileResponse | null
   initialSection: Section | null
 }) {
   const { go } = useScope()
   const account = me.account
-  const sanctionsRead = useQuery({ ...lbq.sanctions(), enabled: Boolean(account) })
+  const sanctionsRead = useQuery({ ...appq.sanctions(), enabled: Boolean(account) })
   const sanctions = sanctionsRead.data?.sanctions ?? null
-  const blocksRead = useQuery({ ...lbq.blocks(), enabled: Boolean(account) })
+  const blocksRead = useQuery({ ...appq.blocks(), enabled: Boolean(account) })
   const blocks = blocksRead.data?.players ?? null
   const [offered, setOffered] = useState<LoginProvider[] | null | 'failed'>(null)
   useEffect(() => {
     if (offered) return
-    lbApi.providers().then((r) => setOffered(r.providers), () => setOffered('failed'))
+    appApi.providers().then((r) => setOffered(r.providers), () => setOffered('failed'))
   }, [offered])
   // read once per load, so "running" is stable while the page is open
   const [now] = useState(() => Date.now())
@@ -123,15 +128,15 @@ export function AccountTab({ me, profile, initialSection }: {
   const left = Array.isArray(offered) ? offered.filter((p) => !have.includes(p)) : []
   const followers = profile?.profile?.privacy.followers ?? true
   const setFollowers = (on: boolean) => {
-    const doc: ProfileDoc = { links: [], featured: [], ...(profile?.profile ?? {}), privacy: { followers: on } }
-    run(() => lbApi.putProfile(doc), messages.pinCount(on))
+    const doc: ProfileDoc = { links: [], ...(profile?.profile ?? {}), privacy: { followers: on } }
+    run(() => appApi.putProfile(doc), messages.pinCount(on))
   }
   const patch = (uid: string, change: { hideUid?: boolean; anonymous?: boolean }, done: string) => run(() => lbApi.patchUid(uid, change), done)
   const unlink = (uid: string, linked: boolean) => confirmation.confirm({
     title: linked ? 'Unlink this UID?' : 'Let go of this UID?',
     message: `we will unlink UID ${fmtUid(uid)} from ${linked ? 'your account' : 'this browser'}. its builds stay. you can claim the UID again if you wish.`,
     confirmLabel: linked ? 'Unlink' : 'Let go',
-    onConfirm: () => linked ? run(() => lbApi.unlinkUid(uid), messages.uidUnlinked) : run(() => lbApi.release(uid), messages.uidReleased),
+    onConfirm: () => linked ? run(() => appApi.unlinkUid(uid), messages.uidUnlinked) : run(() => lbApi.release(uid), messages.uidReleased),
   })
   const deleteAccount = () => confirmation.confirm({
     title: 'Delete your account?',
@@ -141,14 +146,14 @@ export function AccountTab({ me, profile, initialSection }: {
     variant: 'danger',
     onConfirm: () => {
       setBusy(true)
-      lbApi.deleteAccount().then(() => { notify(messages.accountDeleted); void viewerChanged(); go(APP_ROUTES.leaderboard) },
+      appApi.deleteAccount().then(() => { notify(accountMessages.accountDeleted); void viewerChanged(); go(APP_ROUTES.leaderboard) },
         failed).finally(() => setBusy(false))
     },
   })
-  const signOut = () => run(() => lbApi.logout(), messages.signedOut)
+  const signOut = () => run(() => appApi.logout(), accountMessages.signedOut)
   const unblock = (id: string) => {
     setBusy(true)
-    lbApi.unblock(id).then((r) => { queryClient.setQueryData(lbKeys.blocks(), r); notify(messages.unblocked) }, failed).finally(() => setBusy(false))
+    appApi.unblock(id).then((r) => { queryClient.setQueryData(appKeys.blocks(), r); notify(accountMessages.unblocked) }, failed).finally(() => setBusy(false))
   }
 
   const index: Array<{ key: Section; word: string; read: string; bad?: boolean }> = [
@@ -167,13 +172,13 @@ export function AccountTab({ me, profile, initialSection }: {
     signin: ['Sign-in', '', <>
       {account?.logins.map((l) => (
         <Row key={l.provider} mark={<span className={`acr-mk ${l.provider}`} aria-hidden="true">{MARK[l.provider]}</span>} label={NAME[l.provider]} sub={`last used ${dayText(l.lastUsedAt)}`}>
-          {account.logins.length > 1 ? <button type="button" className="act" disabled={busy} onClick={() => run(() => lbApi.removeLogin(l.provider), messages.loginRemoved(NAME[l.provider]))}>Remove</button>
+          {account.logins.length > 1 ? <button type="button" className="act" disabled={busy} onClick={() => run(() => appApi.removeLogin(l.provider), accountMessages.loginRemoved(NAME[l.provider]))}>Remove</button>
             : <span className="acr-ok">Linked</span>}
         </Row>
       ))}
       {left.map((p) => (
         <Row key={p} mark={<span className={`acr-mk ${p}`} aria-hidden="true">{MARK[p]}</span>} label={NAME[p]} sub="not linked">
-          <a className="act" href={lbApi.signInUrl(p, here())}>{account ? `Link ${NAME[p]}` : `Continue with ${NAME[p]}`}</a>
+          <a className="act" href={appApi.signInUrl(p, here())}>{account ? `Link ${NAME[p]}` : `Continue with ${NAME[p]}`}</a>
         </Row>
       ))}
       {offered === 'failed' ? <p className="acr-q" role="alert">sign-in options didn't load. <button type="button" className="lk" onClick={() => setOffered(null)}>Try again</button></p>
@@ -224,7 +229,7 @@ export function AccountTab({ me, profile, initialSection }: {
       {sanctionsRead.isError && !sanctions ? <p className="acr-q" role="alert">{errorText(sanctionsRead.error)}</p>
         : !sanctions ? <p className="acr-q">loading...</p>
         : !sanctions.length ? <p className="acr-q"><Shield className="lu" aria-hidden="true" />all clear (^_^)</p>
-        : sanctions.map((s) => <Sanction key={s.id} s={s} now={now} onSent={() => { notify(messages.appealSent); void invalidate(lbKeys.sanctions()) }} />)}
+        : sanctions.map((s) => <Sanction key={s.id} s={s} now={now} onSent={() => { notify(accountMessages.appealSent); void invalidate(appKeys.sanctions()) }} />)}
       {account?.actedOn ? <Row label="Staff access" sub={`a curator acted as this account, last ${dayText(account.actedOn.lastAt)}`}>
         <span className="acr-n">{account.actedOn.count}x</span>
       </Row> : null}
@@ -259,13 +264,11 @@ export function AccountTab({ me, profile, initialSection }: {
 }
 
 
-// the signed-out Account tab: sign-in methods, a UID claim, and the data this browser stores until an account claims
-// it
 export function GuestAccount({ pins, saves, initialSection }: { pins: number; saves: number; initialSection: GuestSection | null }) {
   const [offered, setOffered] = useState<LoginProvider[] | null | 'failed'>(null)
   useEffect(() => {
     if (offered) return
-    lbApi.providers().then((r) => setOffered(r.providers), () => setOffered('failed'))
+    appApi.providers().then((r) => setOffered(r.providers), () => setOffered('failed'))
   }, [offered])
   const [section, setSection] = useState<GuestSection>(initialSection ?? 'signin')
   // a link to another section (?s=) resets the selection
@@ -282,7 +285,7 @@ export function GuestAccount({ pins, saves, initialSection }: { pins: number; sa
     signin: ['Sign-in', '', <>
       {Array.isArray(offered) ? offered.map((p) => (
         <Row key={p} mark={<span className={`acr-mk ${p}`} aria-hidden="true">{MARK[p]}</span>} label={NAME[p]} sub="not linked">
-          <a className="act go" href={lbApi.signInUrl(p, here())}>Continue with {NAME[p]}</a>
+          <a className="act go" href={appApi.signInUrl(p, here())}>Continue with {NAME[p]}</a>
         </Row>
       )) : null}
       {offered === 'failed' ? <p className="acr-q" role="alert">sign-in options didn't load. <button type="button" className="lk" onClick={() => setOffered(null)}>Try again</button></p>

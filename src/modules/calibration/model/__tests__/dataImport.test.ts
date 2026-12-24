@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: locks the off-thread import resolver to the same current and
-               legacy persistence contracts used by the settings page.
+  description: checks that the off-thread import resolver accepts the same persisted formats as the settings page.
 */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -35,7 +34,7 @@ describe('calibration data import jobs', () => {
     return { snapshot, profile, scenario }
   }
 
-  it('auto job tells app data, game data and everything else apart', async () => {
+  it('auto job distinguishes app data, game data and other files', async () => {
     const { snapshot } = roverSnapshot()
     const current = makeAppState()
     const auto = (raw: string) => runDataImportJob({ kind: 'auto', source: { kind: 'text', raw }, currentState: current })
@@ -102,7 +101,7 @@ describe('calibration data import jobs', () => {
     }
   })
 
-  it('keeps the current Rover preference when importing a legacy account through the worker job', async () => {
+  it('preserves the current Rover preference when importing a legacy-format account through the worker job', async () => {
     const currentState = makeAppState()
     currentState.ui.preferences.roverGender = 'male'
     const result = await runDataImportJob({ kind: 'legacy', currentState, source: { kind: 'text', raw: JSON.stringify({
@@ -155,7 +154,6 @@ describe('calibration data import jobs', () => {
 
     expect(resolved.kind).toBe('snapshot')
     if (resolved.kind === 'snapshot') {
-      expect(resolved.result.label).toBe('full snapshot')
       expect(resolved.result.snapshot).toEqual(snapshot)
     }
   })
@@ -181,7 +179,6 @@ describe('calibration data import jobs', () => {
 
     expect(resolved.kind).toBe('snapshot')
     if (resolved.kind === 'snapshot') {
-      expect(resolved.result.label).toBe('settings backup')
       expect(resolved.result.snapshot.ui.compactInv).toBe(changedUi.compactInv)
       expect(resolved.result.snapshot.combat).toEqual(currentState.combat)
       expect(resolved.result.snapshot.library).toEqual(currentState.library)

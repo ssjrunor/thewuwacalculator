@@ -1,10 +1,11 @@
 /*
   Author: Runor Ewhro
-  description: defines the visible top-level home, simulation, and read navigation hierarchy.
+  description: lists navigation links for the app header and menus.
 */
 
 import { APP_NAVIGATION } from '@/shared/lib/appRoutes'
 import type { SimulationRoute } from '@/shared/lib/appRoutes'
+import { APP_LINKS } from '@/app/property'
 
 export type SimulationPageId = SimulationRoute
 
@@ -73,17 +74,14 @@ export interface AppLink {
   to: string
 }
 
-export const LINKS: AppLink[] = [
-  { name: 'Discord', to: 'https://discord.gg/wNaauhE4uH' },
-  { name: 'Ko-fi', to: 'https://ko-fi.com/ssjrunor' },
-]
+export const LINKS: AppLink[] = APP_LINKS.map((link) => ({ ...link }))
 
 export const REST_ART = '/assets/home/overview.webp'
 
 export interface ArtCredit {
   subject: string
   artist: string
-  // canonical source used for artwork attribution.
+  // the source credited for artwork
   source?: string
 }
 

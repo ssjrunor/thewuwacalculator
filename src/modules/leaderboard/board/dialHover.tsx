@@ -1,11 +1,10 @@
 /*
   Author: Runor Ewhro
-  description: the hovered line or spoke of the board's dial and the components that show it, outside the board's
-               state, so a pointer move renders only these.
+  description: shares the selected chart entry between the board and its hover details.
 */
 
 import { useLayoutEffect, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
-import { createStore } from '../core/store'
+import { createStore } from '@/shared/lib/externalStore'
 import { grp, pct1, playerName, share } from '../core/text'
 import { Region } from '../core/ui/marks'
 import { BALL, RING, type Tick } from './dial'

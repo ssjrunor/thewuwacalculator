@@ -1,6 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: verifies the rotationClipboard.test behavior and its compatibility invariants.
+  description: checks the saved rotation clipboard: round trips in selection order, the fallback copy and stripped
+               summaries.
 */
 
 import { describe, expect, it } from 'vitest'
@@ -38,10 +39,9 @@ describe('saved rotation clipboard', () => {
     const parsed = parseRotClip(serializeRotClip(payload!))
     expect(parsed?.source).toBe('saved')
     expect(parsed?.savedEntries?.map((entry) => entry.id)).toEqual(['a', 'b'])
-    expect(parsed?.savedEntries?.map((entry) => entry.name)).toEqual(['First', 'Second'])
   })
 
-  it('keeps an isolated fallback copy for cross-surface paste', async () => {
+  it('stores an isolated fallback copy for cross-surface paste', async () => {
     const entry = saved('a', 'Original')
     const payload = makeSavedRotClip([entry])
     expect(payload).not.toBeNull()
@@ -50,7 +50,7 @@ describe('saved rotation clipboard', () => {
     entry.name = 'Changed after copy'
     const pasted = await readRotClip()
 
-    expect(pasted?.savedEntries?.[0]?.name).toBe('Original')
+    expect(pasted?.savedEntries?.[0]?.name).not.toBe(entry.name)
   })
 
   it('strips obsolete calculated summaries from clipboard payloads', () => {

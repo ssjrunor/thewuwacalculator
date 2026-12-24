@@ -1,19 +1,16 @@
 /*
   Author: Runor Ewhro
-  description: the leaderboard's addresses: a board, player and build by path, and the page at an address. the route
-               loader imports this before the page's code, so it imports only the seo index, the app routes and
-               resonator identity.
+  description: builds and parses leaderboard URLs.
 */
 
 import { boardIdOf, sharedResonatorId } from '@/domain/leaderboard/identity'
-import { slugOfSegment } from '@/domain/leaderboard/people'
+import { slugOfSegment } from '@/domain/app/people'
 import { APP_ROUTES } from '@/shared/lib/appRoutes'
 import { SEO_EXTRAS } from '@/shared/lib/seoMetadata'
 
 export const LB = APP_ROUTES.leaderboard
 
-// a board's address is its resonator's slug (/leaderboard/jinhsi, /leaderboard/rover-aero) from the generated seo
-// index (tools/seo/buildSeoExtras.mjs), or its shared id while the index lacks it
+// prefer the generated SEO slug and fall back to the shared resonator ID
 const BOARDS = Object.values(SEO_EXTRAS.boards)
 const SLUG_BY_BOARD = new Map(BOARDS.map((board) => [board.id, board.slug]))
 const BOARD_BY_SLUG = new Map(BOARDS.map((board) => [board.slug, board.id]))
@@ -25,15 +22,13 @@ export const boardOfPath = (part: string): string | null => {
   return /^\d{4}$/.test(id) && !SLUG_BY_BOARD.has(id) ? id : null
 }
 
-// a player by their account's address slug, by uid, or by one of their builds when the uid is hidden; null for an
-// anonymous one
+// resolve a player by slug, UID or build ID and return null for anonymous profiles
 export interface Who { uid: string | null; buildId: string; slug?: string; anonymous?: boolean }
 
 export const playerPath = (who: Who) => who.slug ? `${LB}/p/${encodeURIComponent(who.slug)}`
   : who.uid ? `${LB}/player/${who.uid}` : `${LB}/player/build/${who.buildId}`
 
-// a build's share address (/leaderboard/build/<id>), with the build's own link preview; it opens on the player's
-// profile, or the board for an anonymous player (page/BuildLink.tsx)
+// share a build through its own preview URL and redirect to the profile or the board for anonymous players
 export const buildPath = (buildId: string) => `${LB}/build/${encodeURIComponent(buildId)}`
 
 export type View =

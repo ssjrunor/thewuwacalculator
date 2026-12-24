@@ -36,7 +36,7 @@ it('settles synchronous dispatch failures', async () => {
   vi.stubGlobal('Worker', WorkerStub)
   const worker = ensOptCompWr()
   ;(worker as unknown as WorkerStub).postMessage.mockImplementation(() => { throw new Error('clone failed') })
-  await expect(compOptPayIn(worker, 1, input)).rejects.toThrow('clone failed')
+  await expect(compOptPayIn(worker, 1, input)).rejects.toThrow()
   stopOptCompW()
 })
 

@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: caches route-module promises and resolved components, preloads page dependencies, and retries rejected
-               chunk requests.
+  description: caches route modules and preloads the code and data each page needs.
 */
 
 import { APP_ROUTES, resolveLegacyRoute, surfaceAt } from '@/shared/lib/appRoutes'
@@ -23,8 +22,8 @@ export const calibrationChunk = createRouteChunk(async () => (
   (await import('@/modules/calibration/pages/CalibrationPage')).CalibrationPage
 ))
 export const leaderboardChunk = createRouteChunk(async () => {
-  // load the page's code in parallel with the game data, which it reads only on render
-  const page = import('@/modules/leaderboard/api/page')
+  // load the page module and game data concurrently because the page reads data during render
+  const page = import('@/modules/leaderboard/entry/page')
   const { initGameData, getGameDataMode } = await import('@/data/gameData')
   await initGameData({ mode: getGameDataMode(), resonatorIds: [] })
   return (await page).LeaderboardPage
@@ -59,7 +58,7 @@ interface Warmable {
   isWarm: () => boolean
 }
 
-// every surface loads the simulation page, then its own pane
+// load the simulation page and the selected pane
 const PAGE_CHUNKS: Array<[string, Warmable[]]> = [
   [APP_ROUTES.calibration, [calibrationChunk]],
   [APP_ROUTES.leaderboard, [leaderboardChunk]],

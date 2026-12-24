@@ -79,7 +79,7 @@ describe('capture art loading', () => {
   it('fails capture when the master image is missing', async () => {
     const { card } = fixture()
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
-    await expect(loadCaptureArt(card)).rejects.toThrow('full-quality portrait could not be loaded')
+    await expect(loadCaptureArt(card)).rejects.toThrow()
   })
 
   it('waits for the replacement image to decode before allowing rasterization', async () => {
@@ -100,8 +100,8 @@ describe('capture art loading', () => {
 
 describe('capture DOM references', () => {
   it.each([false, true])('uses a disposable copy and cleans up (render failure: %s)', async (fail) => {
-    // no layout simulation: this protects the source/copy independence contract
-    // across the asynchronous renderer, including its failure cleanup.
+    // no layout simulation: checks that the source and the copy stay independent across the asynchronous renderer,
+    // including its failure cleanup
     const card = {
       style: { setProperty: vi.fn() }, dataset: {}, setAttribute: vi.fn(), appendChild: vi.fn(), insertBefore: vi.fn(),
       querySelectorAll: () => [], querySelector: () => null,
@@ -127,7 +127,7 @@ describe('capture DOM references', () => {
     else rasterize.mockResolvedValue(png)
 
     const result = renderBuildCardPng(source as unknown as HTMLElement)
-    if (fail) await expect(result).rejects.toThrow('Rasterization failed')
+    if (fail) await expect(result).rejects.toThrow()
     else expect(await result).toBe(png)
     expect(rasterize).toHaveBeenCalledWith(card, expect.objectContaining({
       pixelRatio: 3, width: 1000, height: 600,

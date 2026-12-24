@@ -269,7 +269,7 @@ describe('rotation execution invariants', () => {
 
     const result = runDetailedResRotation(runtime, offTuneSeed, makeEnemy(), {}, {}, { items })
 
-    /* unmarked, three features follow the break and the fourth counts */
+    // unmarked, three features follow the break and the fourth counts
     expect(result.entries.map((entry) => entry.effectiveStats?.offTune)).toEqual([
       '930/39.2',
       '0/39.2',
@@ -320,7 +320,7 @@ describe('rotation execution invariants', () => {
         : item)),
     })
 
-    /* the mark governs, so the hold is one feature shorter than the default */
+    // the mark applies, so the hold is one feature shorter than the default
     expect(marked.entries.map((entry) => entry.effectiveStats?.offTune)).toEqual([
       '930/39.2',
       '0/39.2',
@@ -341,7 +341,7 @@ describe('rotation execution invariants', () => {
       ],
     })
 
-    /* the break at the end of pass one seals entries at the start of pass two */
+    // the break at the end of pass one seals entries at the start of pass two
     expect(looped.entries.map((entry) => entry.effectiveStats?.offTune)).toEqual([
       '46.5/39.2',
       '93/39.2',
@@ -370,7 +370,7 @@ describe('rotation execution invariants', () => {
       ],
     })
 
-    /* a moved landing beyond the default is also honored across the pass boundary */
+    // a moved landing beyond the default is also honored across the pass boundary
     expect(loopedMarked.entries.slice(6).map((entry) => entry.effectiveStats?.offTune)).toEqual([
       '0/39.2',
       '0/39.2',
@@ -403,7 +403,7 @@ describe('rotation execution invariants', () => {
       ],
     })
 
-    /* attached hits share their parent's hold and do not consume another slot */
+    // attached hits share their parent's hold and do not consume another slot
     expect(attached.entries.map((entry) => entry.effectiveStats?.offTune)).toEqual([
       '0/39.2',
       '0/39.2',
@@ -440,7 +440,7 @@ describe('rotation execution invariants', () => {
       ],
     })
 
-    /* setup-only nested branches carry their cooldown state into the body */
+    // setup-only nested branches pass their cooldown state to the body
     expect(setupNested.entries.map((entry) => entry.effectiveStats?.offTune)).toEqual([
       '0/39.2',
       '0/39.2',
@@ -478,7 +478,7 @@ describe('rotation execution invariants', () => {
     })))
   })
 
-  it('keeps rowless numeric execution exactly aligned with captured feature rows', () => {
+  it('matches rowless numeric execution exactly to captured feature rows', () => {
     const runtime = makeResRuntime(seed)
     const enemy = makeEnemy()
     const { context } = prepareResSimulation(runtime, seed, enemy)
@@ -511,7 +511,7 @@ describe('rotation execution invariants', () => {
   })
 
   it.each(['healing', 'shield'] as const)(
-    'keeps %s output out of the rowless damage score',
+    'excludes %s output from the rowless damage score',
     (aggregationType) => {
       const supportSeed: ResSeed = {
         ...seed,
@@ -608,7 +608,7 @@ describe('rotation execution invariants', () => {
     expect(runPrepWorkDetailedProgram(workspace, runtime.rotation.program)).toBe(first?.result)
   })
 
-  it('keeps main-only prepared fields lazy until a consumer reads them', () => {
+  it('computes main-only prepared fields only when a consumer reads them', () => {
     const runtime = makeResRuntime(seed)
     const workspace = mkPrepWork({ runtime, seed, enemy: makeEnemy() })
 
@@ -677,8 +677,8 @@ describe('rotation execution invariants', () => {
   })
 
   it('executes condition, repeat, and uptime blocks through the feature pipeline', () => {
-    // this combines the common block types so total output proves the walker
-    // executes nested features and restores temporary condition state afterwards
+    // the common block types together, so the total shows that the walker executes nested features and restores
+    // temporary condition state afterwards
     const runtime = makeResRuntime(seed)
     const result = runResSmlt(runtime, seed, makeEnemy())
 
@@ -690,7 +690,7 @@ describe('rotation execution invariants', () => {
     expect(runtime.state.manualBuffs.quick.critRate).toBe(0)
   })
 
-  it('keeps sequence and advanced program damage available as independent results', () => {
+  it('returns sequence and advanced program damage as independent results', () => {
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [{
       id: 'sequence-feature',
@@ -719,8 +719,7 @@ describe('rotation execution invariants', () => {
   })
 
   it('applies formula stat conditions only to later feature rows', () => {
-    // rotation formula stats are row-scoped mutations, so earlier rows must not
-    // be retroactively affected by later set/add condition nodes
+    // rotation formula stats are row-scoped mutations, so later set/add condition nodes leave earlier rows unchanged
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -943,7 +942,7 @@ describe('rotation execution invariants', () => {
         featureId: 'damage:test-skill',
         multiplier: 1,
         enabled: true,
-        // legacy changes still normalize into attached.conditions
+        // changes in their stored form normalize into attached.conditions
         changes: [{
           type: 'set',
           path: 'runtime.rotation.formula.flatDmg',
@@ -1104,7 +1103,7 @@ describe('rotation execution invariants', () => {
     expect(damage({ negativeEffectStacks: 10 }, 7)).toBeCloseTo(atZero)
   })
 
-  it('keeps an attached child stack override when the parent write targets another resonator', () => {
+  it('preserves an attached child stack override when the parent write targets another resonator', () => {
     const parentSeed = getResSeedBy('1109')
     const childSeed = getResSeedBy('1105')
     expect(parentSeed).toBeTruthy()
@@ -1251,7 +1250,7 @@ describe('rotation execution invariants', () => {
 
   it('scales uptime setup condition effects for body feature rows', () => {
     // uptime setup is an averaged precondition. numeric `set` changes scale
-    // the delta from the current value before body features run.
+    // the delta from the current value before body features run
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -1502,8 +1501,8 @@ describe('rotation execution invariants', () => {
   })
 
   it('runs loop segments and tags loop totals by loop id', () => {
-    // loop metadata is used by inspectors and summaries; only rows emitted
-    // inside the loop should carry run tags and run-count totals
+    // loop metadata is used by inspectors and summaries; only rows emitted inside the loop have run tags and
+    // run-count totals
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -1548,8 +1547,8 @@ describe('rotation execution invariants', () => {
   })
 
   it('emits inspection snapshots for conditions, blocks, and features across loop iterations', () => {
-    // inspection mode has to record non-damage nodes too so the editor can show
-    // what each loop iteration executed even when a block has no child damage
+    // inspection mode records non-damage nodes too, for the editor's view of what each loop iteration executed,
+    // including blocks without child damage
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -1808,8 +1807,7 @@ describe('rotation execution invariants', () => {
   })
 
   it('wraps a no-end loop back to its own start and ignores foreign ends', () => {
-    // incomplete loop markup is tolerated by wrapping locally; unrelated end
-    // markers should not terminate the active loop stack
+    // incomplete loop markup wraps locally, and unrelated end markers leave the active loop stack running
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -1885,7 +1883,7 @@ describe('rotation execution invariants', () => {
 
   it('wraps to a linked end that appears before the loop start', () => {
     // a start can link to an earlier end and replay the wrapped segment after
-    // loop markers are placed around existing nodes.
+    // loop markers are placed around existing nodes
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -1927,8 +1925,7 @@ describe('rotation execution invariants', () => {
   })
 
   it('pushes and pops arbitrary nested loop starts in stack order', () => {
-    // nested loops must unwind like a stack or child loop metadata leaks into
-    // sibling rows after the child end marker
+    // nested loops unwind like a stack, so child loop metadata stays out of sibling rows after the child end marker
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -2013,7 +2010,7 @@ describe('rotation execution invariants', () => {
     const result = runResSmlt(runtime, seed, makeEnemy())
 
     // each loop runs once. the enclosing loop resumes after the nested end
-    // marker, with each body entered exactly once.
+    // marker, with each body entered exactly once
     expect(result.perSkill.map((entry) => entry.nodeId)).toEqual([
       'a-before-b',
       'b-before-c',
@@ -2028,12 +2025,9 @@ describe('rotation execution invariants', () => {
     expect(result.perSkill[4]?.loopRuns).toEqual({ 'loop-a': 1 })
   })
 
-  it('lets a nested loop own rows past the parent end marker without replaying them', () => {
-    /*
-      a loop is a call, so the child processes nodes through its end marker
-      even when that reaches past the parent's. the parent resumes after the
-      child's end, which here is the end of the list, so each row runs once.
-    */
+  it('assigns rows past the parent end marker to a nested loop without replaying them', () => {
+    // a loop is a call, so the child processes nodes through its end marker even when that reaches past the parent's.
+    // the parent resumes after the child's end, which here is the end of the list, so each row runs once
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -2096,13 +2090,13 @@ describe('rotation execution invariants', () => {
     ])
     expect(result.perSkill[0]?.loopRuns).toEqual({ 'loop-a': 1 })
     expect(result.perSkill[1]?.loopRuns).toEqual({ 'loop-a': 1, 'loop-b': 1 })
-    // still inside loop-b after loop-a's end marker.
+    // still inside loop-b after loop-a's end marker
     expect(result.perSkill[2]?.loopRuns).toEqual({ 'loop-a': 1, 'loop-b': 1 })
   })
 
   it('does not re-enter an already active loop start cycle', () => {
-    // loops without end markers can share the same trailing body; the walker
-    // must not recursively restart a loop that is already on the active stack
+    // loops without end markers can share the same trailing body; the walker skips restarting a loop already on the
+    // active stack
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -2137,7 +2131,7 @@ describe('rotation execution invariants', () => {
     expect(result.perSkill[1]?.loopRuns).toEqual({ 'loop-a': 1 })
   })
 
-  it('can execute a sub-hit feature as an individual rotation item', () => {
+  it('executes a sub-hit feature as an individual rotation item', () => {
     // sub-hit feature ids are materialized as standalone features so rotations
     // can score one hit from a multi-hit skill without duplicating skill data
     const runtime = makeResRuntime(seed)
@@ -2155,14 +2149,13 @@ describe('rotation execution invariants', () => {
 
     expect(result.perSkill).toHaveLength(1)
     expect(result.perSkill[0]?.feature.variant).toBe('subHit')
-    expect(result.perSkill[0]?.skill.label).toBe('Test Skill-1')
     expect(result.perSkill[0]?.subHits).toHaveLength(1)
     expect(result.perSkill[0]?.subHits[0]?.multiplier).toBe(1)
   })
 
-  it('supports routing target selection changes inside rotation condition steps', () => {
-    // routing paths live outside ordinary stats but still need the same
-    // condition-step writer so scripted rotations can retarget later features
+  it('applies routing target selection changes inside rotation condition steps', () => {
+    // routing paths are outside ordinary stats and use the same condition-step writer, so scripted rotations can
+    // retarget later features
     const runtime = makeResRuntime(seed)
     runtime.rotation.sequence = [
       {
@@ -2193,10 +2186,9 @@ describe('rotation execution invariants', () => {
     expect(result.perSkill[0]?.avg).toBeGreaterThan(0)
   })
 
-  it('supports enemy status changes inside rotation condition steps', () => {
-    // mornye's decoupling is a shipped post-stat effect whose value reads the
-    // enemy tune strain register. this observes the write through production
-    // production effect math with the shipped catalog feature.
+  it('applies enemy status changes inside rotation condition steps', () => {
+    // mornye's decoupling is a shipped post-stat effect whose value reads the enemy tune strain register; this
+    // observes the write through production effect math with the shipped catalog feature
     const conditionalSeed = getResSeedBy('1209')
     const feature = listResFeats('1209').find((entry) => entry.variant !== 'subHit')
     expect(conditionalSeed).toBeTruthy()

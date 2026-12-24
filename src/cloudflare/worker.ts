@@ -1,48 +1,31 @@
 /*
   Author: Runor Ewhro
-  description: the site worker: serves static assets, the google oauth endpoints for drive sync, leaderboard and
-               shared rotation previews (leaderboardPages.ts, sharePages.ts) and their pictures (og/route.ts), and
-               forwards /api/lb/* to the LEADERBOARD service binding.
+  description: routes site requests to the app's server (every /api request), preview handlers, share and leaderboard
+               pages, or static assets.
 */
 
-import {
-  onExchangeCode,
-  onRefreshToken,
-  type GglAuthEnv,
-} from '../infra/googleDrive/server/googleOAuthServer'
-import {
-  onShareRequest,
-  type ShareEnv,
-  type ShareServerResult,
-} from '../infra/shares/server/shareServer'
+import { reasonText } from '../domain/leaderboard/messages'
 import { onLeaderboardPage } from './leaderboardPages'
 import { onSharePage } from './sharePages'
 import { onOgRequest, type OgContext } from './og/route'
+import { APP_HOSTS } from '../app/property'
 
-interface CldfEnv extends GglAuthEnv, ShareEnv {
+interface CldfEnv {
   ASSETS: {
     fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
   }
-  // the leaderboard api worker (services/leaderboard), when bound
-  LEADERBOARD?: {
+  // the app's server worker (services/app), when bound
+  SERVER?: {
     fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>
   }
+  // the app's shares, read by the share pages (sharePages.ts); the server writes them
+  SHARES?: { get(key: string): Promise<string | null> }
 }
 
-const LEADERBOARD_PREFIX = '/api/lb/'
+// every app API request goes to the server
+const SERVER_PREFIX = '/api/'
 
-const CANONICAL_HOST = 'thewuwacalculator.com'
-
-function makeJsonResponse({ body, status, headers }: ShareServerResult): Response {
-  const contentType = headers?.['Content-Type'] ?? 'application/json'
-  return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
-    status,
-    headers: {
-      ...headers,
-      'Content-Type': contentType,
-    },
-  })
-}
+const CANONICAL_HOST = APP_HOSTS.canonical
 
 function getCanonicalRedirect(request: Request): Response | null {
   const url = new URL(request.url)
@@ -60,36 +43,6 @@ function getCanonicalRedirect(request: Request): Response | null {
   return changed ? Response.redirect(url.toString(), 301) : null
 }
 
-async function onApiRqst(request: Request, env: CldfEnv): Promise<Response | null> {
-  const url = new URL(request.url)
-  const body = await request.text()
-
-  // handle only the oauth endpoints; other requests are served by the asset handler
-  if (url.pathname === '/api/exchange-code') {
-    return makeJsonResponse(await onExchangeCode({ body, env, method: request.method }))
-  }
-
-  if (url.pathname === '/api/refresh-token') {
-    return makeJsonResponse(await onRefreshToken({ body, env, method: request.method }))
-  }
-
-  if (url.pathname === '/api/shares' || url.pathname.startsWith('/api/shares/')) {
-    const clientId = request.headers.get('CF-Connecting-IP')
-      ?? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-      ?? 'local'
-
-    return makeJsonResponse(await onShareRequest({
-      body,
-      clientId,
-      env,
-      method: request.method,
-      requestUrl: request.url,
-    }))
-  }
-
-  return null
-}
-
 export default {
   async fetch(request: Request, env: CldfEnv, ctx: OgContext): Promise<Response> {
     const canonicalRedirect = getCanonicalRedirect(request)
@@ -97,15 +50,21 @@ export default {
       return canonicalRedirect
     }
 
-    // forward before the body is read
-    if (new URL(request.url).pathname.startsWith(LEADERBOARD_PREFIX)) {
-      return env.LEADERBOARD
-        ? env.LEADERBOARD.fetch(request)
-        : Response.json({ error: { code: 'not_found', message: 'the leaderboard is not available here' } }, { status: 404 })
+    // forward the unread request body
+    const path = new URL(request.url).pathname
+    if (path.startsWith(SERVER_PREFIX)) {
+      if (!env.SERVER) return Response.json({ error: { code: 'not_found', message: 'the server is not available here' } }, { status: 404 })
+      try {
+        return await env.SERVER.fetch(request)
+      } catch (error) {
+        // the server worker itself failed (a broken deploy, its cpu or memory limit)
+        console.error('app server failed', error)
+        return Response.json({ error: { code: 'unavailable', message: reasonText('unavailable') } },
+          { status: 503, headers: { 'retry-after': '30', 'cache-control': 'private, no-store' } })
+      }
     }
 
-    // the worker handles only /leaderboard/*, /og/* and /modulation first (wrangler.jsonc); every other page is a built
-    // asset
+    // handle leaderboard, preview and modulation routes before static assets as configured in wrangler.jsonc
     const ogPicture = await onOgRequest(request, env, ctx)
     if (ogPicture) {
       return ogPicture
@@ -119,11 +78,6 @@ export default {
     const sharePage = await onSharePage(request, env)
     if (sharePage) {
       return sharePage
-    }
-
-    const apiResponse = await onApiRqst(request, env)
-    if (apiResponse) {
-      return apiResponse
     }
 
     return env.ASSETS.fetch(request)

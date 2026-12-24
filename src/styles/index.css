@@ -83,7 +83,9 @@
 @import './pages/system/boot.css';
 @import './pages/system/route-error.css';
 @import './pages/calibration.css';
+@import './app/account.css';
 @import './pages/leaderboard/chrome.css';
+@import './pages/leaderboard/notice.css';
 @import './pages/home.css';
 @import './mobile/home.css';
 @import './base/responsive.css';

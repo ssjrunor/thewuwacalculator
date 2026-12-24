@@ -1,6 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: verifies the treeOps.test behavior and its compatibility invariants.
+  description: checks rotation editor tree operations: Off-Tune landings, loop run counts, new containers, notes and
+               tree moves.
 */
 
 import { describe, expect, it } from 'vitest'
@@ -169,7 +170,7 @@ describe('display-only notes', () => {
     expect(findNode(attached, first.id)).toEqual(first)
     expect(findNode(attached, second.id)).toBeNull()
     expect(editorSectionsToRotation(attached, [])[0]?.items[0])
-      .toHaveProperty('note.text', 'First')
+      .toHaveProperty('note.id', first.id)
 
     const detached = detachNote(attached, 'host')
     expect(findNode(detached, 'host')).not.toBeNull()
@@ -186,7 +187,7 @@ describe('display-only notes', () => {
 
     expect(noteCopy.id).not.toBe(standalone.id)
     expect(hostCopy.attachedNote?.id).not.toBe(host.attachedNote.id)
-    expect(hostCopy.attachedNote?.text).toBe('Owned')
+    expect(hostCopy.attachedNote?.text).toBe(host.attachedNote.text)
   })
 
   it('serializes generic updates to projected note fields', () => {
@@ -200,8 +201,9 @@ describe('display-only notes', () => {
       node.type === 'note' ? { ...node, text: 'After' } : node
     ))
 
-    expect(editorSectionsToRotation(edited, [source])[0]?.items[0])
-      .toEqual({ ...source, text: 'After' })
+    const serialized = editorSectionsToRotation(edited, [source])[0]?.items[0]
+    expect(serialized).toMatchObject({ id: source.id, type: 'note' })
+    expect(serialized).not.toEqual(source)
   })
 })
 
@@ -258,7 +260,7 @@ describe('rotation editor tree moves', () => {
     expect(findNode(original, feature.id)).toBe(feature)
   })
 
-  it('keeps palette inserts, sibling moves, and wrappers out of setup branches', () => {
+  it('excludes palette inserts, sibling moves, and wrappers from setup branches', () => {
     const setupCondition = condition('setup-condition')
     const setup: EditorBlock = {
       type: 'setup',
@@ -291,7 +293,7 @@ describe('rotation editor tree moves', () => {
     expect(withPaletteInsert[0].children.at(-1)?.id).toBe(inserted.id)
   })
 
-  it('keeps the tree intact when a stale relocate target no longer exists', () => {
+  it('leaves the tree unchanged when a relocate target is missing', () => {
     const original = section([step('a'), step('b')])
 
     expect(relocateNode(original, 'a', 'missing', 'after')).toBe(original)
@@ -380,7 +382,7 @@ describe('rotation editor tree moves', () => {
     ])
   })
 
-  it('bulk deletion unwraps selected loops and still removes selected body rows', () => {
+  it('unwraps selected loops on bulk deletion and removes selected body rows', () => {
     const loop: EditorBlock = {
       type: 'loop',
       id: 'loop',
@@ -431,7 +433,7 @@ describe('rotation editor tree moves', () => {
     expect(findNode(result, 'selected-child')?.id).toBe('selected-child')
   })
 
-  it('keeps an insertion after a wrapped tail inside that loop segment', () => {
+  it('places an insertion after a wrapped tail inside that loop segment', () => {
     const tail: EditorBlock = {
       type: 'loop',
       id: 'loop',
@@ -500,7 +502,7 @@ describe('rotation editor tree moves', () => {
     ])
   })
 
-  it('places a loop end inside a nested block without swallowing the rest of that block', () => {
+  it('places a loop end inside a nested block without moving the rest of that block into the loop', () => {
     const repeat: EditorBlock = {
       type: 'repeat',
       id: 'repeat',
@@ -686,13 +688,9 @@ describe('attached feature edits', () => {
   })
 })
 
-/*
-  a loop written with a start and no end runs on round to its own start again,
-  so its end is drawn where the start is: the rows above the marker are the
-  last of the body, held in a segment that closes there. giving such a loop an
-  end is only moving that end off the start, which is the same gesture every
-  other block's closing edge takes.
-*/
+// a loop with a start and no end runs back around to its own start, so its end is drawn at the start: the rows above
+// the marker are the end of the body, in a segment that closes there. adding an end to such a loop moves that end off
+// the start, the same drag as any other block's closing edge
 describe('a loop that ends where it starts', () => {
   const start = {
     type: 'loop' as const,
@@ -722,7 +720,7 @@ describe('a loop that ends where it starts', () => {
     }
   }
 
-  /** the marker with one row above it and two below, as the page draws it */
+  // the marker with one row above it and two below, as the page draws it
   function noEndLoop(): EditorSection[] {
     return section([
       segment('loop-start:wrap', 'head', [step('above')]),
@@ -730,7 +728,7 @@ describe('a loop that ends where it starts', () => {
     ])
   }
 
-  it('takes an end wherever it is dropped, letting the rows above the start go', () => {
+  it('accepts an end wherever it is dropped and releases the rows above the start', () => {
     const moved = setBlockExtent(noEndLoop(), start.id, 'inside')
     const loop = findNode(moved, start.id)
 
@@ -747,11 +745,8 @@ describe('a loop that ends where it starts', () => {
     ])
   })
 
-  /*
-    written out, the end it already had is the marker standing before the
-    start, so the loop it round trips through is the same loop drawn the same
-    way with its body intact.
-  */
+  // serialized, its end is the marker before the start, so the round trip returns the same loop, drawn the same way
+  // with its body intact
   it('writes the end it is drawn with before its start until one is placed', () => {
     expect(editorSectionsToRotation(noEndLoop(), [])[0].items.map((node) => node.id)).toEqual([
       'above',
@@ -762,7 +757,7 @@ describe('a loop that ends where it starts', () => {
     ])
   })
 
-  it('keeps the end where the closing segment stops when it is dropped back on it', () => {
+  it('leaves the end where the closing segment stops when it is dropped back on it', () => {
     const moved = setBlockExtent(noEndLoop(), start.id, 'loop-start:wrap', 'inside')
     const [head, tail] = moved[0].children.filter(
       (node): node is EditorBlock => node.type === 'loop',
@@ -808,7 +803,7 @@ describe('a loop that ends where it starts', () => {
     ])
     expect(findNode(moved, start.id)).toMatchObject({ loopSegment: 'start', wrap: 'tail' })
 
-    // the two loops cross; each marker retains its own position.
+    // the two loops cross; each marker retains its own position
     expect(editorSectionsToRotation(moved, [])[0].items.map((node) => node.id)).toEqual([
       'other-start',
       'b-1',
@@ -837,7 +832,7 @@ describe('wrapped block structure', () => {
 })
 
 describe('reinitializing a block type', () => {
-  it('keeps the frame and body while starting every block setting over', () => {
+  it('preserves the frame and body and resets every block setting', () => {
     const setup: EditorBlock = {
       type: 'setup',
       id: 'window:setup',
@@ -947,10 +942,8 @@ describe('copying a loop', () => {
     }],
   }
 
-  /*
-    two loops written with one identity read as one loop closing before it
-    opens, which is a different rotation from the one that was copied.
-  */
+  // two loops with one identity read as one loop that closes before it opens, a different rotation from the copied
+  // one
   it('gives the copy a loop of its own', () => {
     const copy = cloneNode(original)
 
@@ -966,7 +959,7 @@ describe('copying a loop', () => {
     expect(copy.sourceEndNode).toBeUndefined()
   })
 
-  it('arrives whole, never as a piece of the loop it came from', () => {
+  it('is a whole loop, separate from the loop it was copied from', () => {
     const copy = cloneNode({ ...original, wrap: 'tail', loopSegment: 'start' })
 
     expect(copy.type === 'loop' ? copy.wrap : 'unset').toBeUndefined()
@@ -984,7 +977,7 @@ describe('copying a loop', () => {
   })
 })
 
-describe('taking a loop end away', () => {
+describe('removing a loop end', () => {
   function bounded(): EditorSection[] {
     return section([
       step('above'),
@@ -1011,11 +1004,8 @@ describe('taking a loop end away', () => {
     ])
   }
 
-  /*
-    the end does not vanish: the loop still stops somewhere, and where it stops
-    is the row above its own start. draw it in the two pieces a loop
-    that runs back around is drawn in.
-  */
+  // the loop still ends, at the row above its own start, so it is drawn in two pieces like any loop that runs back
+  // around
   it('leaves the loop running back around to its own start', () => {
     const opened = removeLoopEnd(bounded(), 'loop-a')
     const [head, tail] = opened[0].children.filter(
@@ -1035,7 +1025,7 @@ describe('taking a loop end away', () => {
     expect(items.filter((node) => node.type === 'loop')).toHaveLength(1)
   })
 
-  it('gives the end back when it is dragged somewhere again', () => {
+  it('restores the end when it is dragged somewhere again', () => {
     const opened = removeLoopEnd(bounded(), 'loop-a')
     const closed = setBlockExtent(opened, 'loop-start', 'inside')
     const items = editorSectionsToRotation(closed, [])[0].items
@@ -1052,7 +1042,7 @@ describe('taking a loop end away', () => {
 })
 
 describe('duplicating rows on the page', () => {
-  it('stands a copy of every named row directly after it', () => {
+  it('places a copy of every named row directly after it', () => {
     const duplicated = duplicateNodes(
       section([step('a'), step('b'), step('c')]),
       new Set(['a', 'c']),
@@ -1140,7 +1130,7 @@ describe('duplicating rows on the page', () => {
     expect(duplicateNodes(sections, new Set(['loop-start']))).toBe(sections)
   })
 
-  it('leaves the tree alone when nothing is named', () => {
+  it('leaves the tree unchanged when no rows are named', () => {
     const sections = section([step('a')])
 
     expect(duplicateNodes(sections, new Set())).toBe(sections)

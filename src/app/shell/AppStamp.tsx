@@ -1,31 +1,34 @@
 /*
   Author: Runor Ewhro
-  description: projects canonical application health into the chrome and delegates full status inspection.
+  description: displays the current app or service status and opens its details.
 */
 
 import { useRtChrmMen } from '@/application/context-menu/routeMenuContext'
 import { APP_CONDITION } from '@/data/content/appStatus'
 
 interface AppStampProps {
-  // where this route sends the stamp, when it has taken it
+  // destination for the current route
   go?: () => void
+  // a word shown in place of the app's condition, such as a paused leaderboard
+  held?: { label: string; hot: boolean } | null
 }
 
-export function AppStamp({ go }: AppStampProps) {
+export function AppStamp({ go, held = null }: AppStampProps) {
   const rtChrmMenu = useRtChrmMen()
+  const label = held?.label ?? APP_CONDITION.label
 
   return (
     <button
-      type="button" className="ax-stamp"
+      type="button" className={`ax-stamp${held ? ' is-held' : ''}`}
       onClick={() => (go ? go() : rtChrmMenu.actions.openStatus())}
       aria-label={
         go
-          ? `App status: ${APP_CONDITION.label}, patch ${APP_CONDITION.patch}. Read it on this page`
-          : `App status: ${APP_CONDITION.label}, patch ${APP_CONDITION.patch}`
+          ? `App status: ${label}, patch ${APP_CONDITION.patch}. Read it on this page`
+          : `App status: ${label}, patch ${APP_CONDITION.patch}`
       }
     >
-      <span className={`ax-stamp__dot${APP_CONDITION.ok ? '' : ' is-warn'}`} aria-hidden="true" />
-      <span>{APP_CONDITION.label}</span>
+      <span className={`ax-stamp__dot${held?.hot ? ' is-bad' : held || !APP_CONDITION.ok ? ' is-warn' : ''}`} aria-hidden="true" />
+      <span>{label}</span>
       <span className="ax-stamp__mid" aria-hidden="true">·</span>
       Patch <b>v{APP_CONDITION.patch}</b>
     </button>

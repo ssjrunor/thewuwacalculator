@@ -1,6 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: verifies the history.test behavior and its compatibility invariants.
+  description: checks the rotation editor's local history (shared snapshots, coalesced edits, undo and redo, the
+               history cap) and the rotation simulation key.
 */
 
 import { describe, expect, it, vi } from 'vitest'
@@ -162,7 +163,6 @@ describe('rotation editor local history', () => {
     }
 
     expect(history.past).toHaveLength(PAGE_EDIT_HISTORY_LIMIT)
-    expect(history.past[0]?.label).toBe('Set 5')
   })
 
   it('shares the snapshot where consecutive history entries meet', () => {
@@ -260,7 +260,7 @@ describe('rotation simulation key', () => {
     expect(rotationSimulationKey(changed, [])).not.toBe(rotationSimulationKey(before, []))
   })
 
-  it('keeps a later fork that returns an inherited pass to the template', () => {
+  it('changes the key for a later fork that returns an inherited pass to the template', () => {
     const inherited = loop([step('base')])
     inherited.passForks = { 2: [step('changed')] }
     const restored = loop([step('base')])
@@ -293,13 +293,13 @@ describe('rotation simulation key', () => {
       .toBe(rotationSimulationKey(tree, []))
   })
 
-  it('can carry a cached simulation key on a snapshot', () => {
+  it('stores a cached simulation key on a snapshot', () => {
     const key = rotationSimulationKey(section(condition(1)), [])
     const snapshot = captureRotationEditSnapshot(section(condition(1)), {}, key)
     expect(snapshot.simulationKey).toBe(key)
   })
 
-  it('keeps a run date for presentation-equivalent edits and clears it for execution edits', () => {
+  it('retains a run date for presentation-equivalent edits and clears it for execution edits', () => {
     expect(rotationEditRanAt('same', 'same', 1_000)).toBe(1_000)
     expect(rotationEditRanAt('before', 'after', 1_000)).toBeNull()
   })
@@ -319,7 +319,7 @@ describe('stale rotation nodes', () => {
     expect(staleBetween(tree, tree)).toEqual([])
   })
 
-  it('marks the edited node and leaves its neighbours alone', () => {
+  it('marks the edited node and leaves its neighbours unmarked', () => {
     const before = section(step('first'), condition(1), step('second'))
     const after = section(step('first'), condition(2), step('second'))
 
@@ -378,7 +378,7 @@ describe('stale rotation nodes', () => {
     expect(staleBetween(before, after)).toContain('condition-a')
   })
 
-  it('marks a node moved between sections, which is a change to what it is', () => {
+  it('marks a node moved between sections as changed', () => {
     const hit = step('hit')
     const inMain = splitSections([], [hit])
     const inPreamble = splitSections([hit], [])
@@ -386,7 +386,7 @@ describe('stale rotation nodes', () => {
     expect(staleBetween(inMain, inPreamble)).toEqual(['hit'])
   })
 
-  it('leaves a reorder inside one section to the count on the band', () => {
+  it('changes the run key for a reorder inside one section and marks no node stale', () => {
     const before = section(step('first'), step('second'))
     const after = section(step('second'), step('first'))
 

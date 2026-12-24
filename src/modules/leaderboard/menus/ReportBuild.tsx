@@ -1,17 +1,17 @@
 /*
   Author: Runor Ewhro
-  description: renders the report form for an opened build.
+  description: submits a report for the selected build.
 */
 
 import { useState } from 'react'
 import type { ReportRequest } from '@/domain/leaderboard/api'
 import { lbApi } from '../core/api/client'
-import { errorText } from '../core/errors'
-import { TURNSTILE_KEY, Turnstile } from '../core/ui/Turnstile'
+import { errorText } from '@/application/server/errors'
+import { TURNSTILE_KEY, Turnstile } from '@/application/ui/Turnstile'
 
 const REASONS: Array<[ReportRequest['reason'], string]> = [
   ['misread', 'Misread'],
-  ['not_owner', 'Not their card'],
+  ['not_owner', 'Not their build'],
   ['abuse', 'Abusive name'],
   ['other', 'Other'],
 ]
@@ -40,6 +40,7 @@ export function ReportBuild({ buildId, onClose }: { buildId: string; onClose: ()
       setNote({ text: errorText(error), bad: true })
     } finally {
       setBusy(false)
+      // request a fresh Turnstile token after each attempt
       setToken(null)
       setRound((r) => r + 1)
     }

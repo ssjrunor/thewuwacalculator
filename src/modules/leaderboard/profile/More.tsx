@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: renders the menu on another player's profile that blocks or unblocks them.
+  description: displays the block or unblock action for another player.
 */
 
 import { useRef } from 'react'
@@ -8,11 +8,13 @@ import { Ban, Ellipsis } from 'lucide-react'
 import type { PlayerSocialResponse } from '@/domain/leaderboard/api'
 import { queryClient } from '@/shared/lib/queryClient'
 import { AnchoredAppPopup, useAppPopup, useAppPopupDismiss } from '@/shared/ui/AppPopup'
-import { lbApi } from '../core/api/client'
 import { invalidate, lbKeys } from '../core/api/queries'
 import { useScope } from '../core/scope'
-import { failed, notify, messages } from '../core/toasts'
+import { failed, notify } from '../core/toasts'
 import { accountAt } from './tabs'
+import { appApi } from '@/application/server/api'
+import { appKeys } from '@/application/server/queries'
+import { accountMessages } from '@/application/account/messages'
 
 export function More({ refKey, social }: { refKey: string; social: PlayerSocialResponse | null | undefined }) {
   const { me, go } = useScope()
@@ -24,11 +26,11 @@ export function More({ refKey, social }: { refKey: string; social: PlayerSocialR
   const block = () => {
     menu.hide()
     if (!me?.account) { go(accountAt('signin')); return }
-    ;(blocked ? lbApi.unblock(refKey) : lbApi.block(refKey)).then((r) => {
-      queryClient.setQueryData(lbKeys.blocks(), r)
+    ;(blocked ? appApi.unblock(refKey) : appApi.block(refKey)).then((r) => {
+      queryClient.setQueryData(appKeys.blocks(), r)
       queryClient.setQueryData<PlayerSocialResponse>(lbKeys.playerSocial(refKey), (s) => s ? { ...s, blocked: !blocked } : s)
-      void invalidate(lbKeys.notifications())
-      notify(blocked ? messages.unblocked : messages.blocked)
+      void invalidate(appKeys.notifications())
+      notify(blocked ? accountMessages.unblocked : accountMessages.blocked)
     }, failed)
   }
   return (

@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
   description: the leaderboard questions dialogue. on the first visit it opens automatically and stays open until
-               every answer is read.
+               every `must` answer is read.
 */
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
@@ -12,7 +12,7 @@ import { FAQ, askedHere, faqLines, faqOrder } from './faq'
 import { viewOf } from '../core/routes'
 import { faqIsRequired, closeFaq, requireFaq, leaveFaq, openFaq, completeFaq, useSubmit } from '../viewer/submit'
 
-// answers read this visit (dimmed in the list); a first visit is complete when all are read
+// answers read this visit (dimmed in the list); a first visit is complete when every `must` answer is read
 const read = new Set<number>()
 // the closing animation's duration, after which the dialog unmounts
 const SHRINK_MS = 600
@@ -26,9 +26,9 @@ const FULL_MS = 12
 const FULL_MIN_MS = 4000
 
 const OPEN = 'what\'s up?'
-const HELD_OPEN = 'hello there. before you look around, read all of these. you can leave once you have ദ്ദി(ᵔᗜᵔ)'
+const HELD_OPEN = 'hello there. before you look around, read the two marked ones. you can leave once you have ദ്ദി(ᵔᗜᵔ)'
 const AGAIN = 'anything else?'
-const FREE = 'that\'s all of them. you\'re free to go. but... if you happened to ignore all this even after all the effort i put into making you read this AND chose to ask me this again on discord, i\'ll unfortunately ignore you ৻(  •̀ ᗜ •́  ৻)'
+const FREE = 'that\'s the ones that matter. you\'re free to go. but... if you happened to ignore all this even after all the effort i put into making you read this AND chose to ask me this again on discord, i\'ll unfortunately ignore you ৻(  •̀ ᗜ •́  ৻)'
 const toGo = (left: number) => (left === 1 ? 'one more to go.' : `${left} more to go.`)
 
 const calm = () => document.documentElement.classList.contains('reduce-animation')
@@ -108,11 +108,13 @@ export function FaqDialog() {
   const lineRef = useRef<HTMLParagraphElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  const [typed, finish] = useTyped(line, held ? HELD_TYPE_MS : calm() ? 0 : TYPE_MS)
+  // on the first visit, a `must` answer is typed at reading pace and has to be read through
+  const forced = held && q >= 0 && !!FAQ[q].must
+  const [typed, finish] = useTyped(line, forced ? HELD_TYPE_MS : calm() ? 0 : TYPE_MS)
   const talking = typed < line.text.length
   const shown = calm() ? line.text.length : typed
   // the full-text clock runs only while a line is being typed, and pauses while one waits for the reader
-  const spent = useVisibleTime(picked, held && q >= 0 && talking)
+  const spent = useVisibleTime(picked, forced && talking)
 
   const seq = faqOrder(page)
   const here = askedHere(page)
@@ -120,7 +122,7 @@ export function FaqDialog() {
   const speak = (text: string) => setLine((l) => ({ text, beat: l.beat + 1 }))
   // the selected answer counts as read after its last line, or when its full text is opened
   const readNow = q >= 0 && (log || (n === lines.length - 1 && !talking))
-  const fullLeft = held && q >= 0 && !read.has(q) ? Math.ceil((Math.max(FULL_MIN_MS, FAQ[q].a.length * FULL_MS) - spent) / 1000) : 0
+  const fullLeft = forced && !read.has(q) ? Math.ceil((Math.max(FULL_MIN_MS, FAQ[q].a.length * FULL_MS) - spent) / 1000) : 0
   const listed = q < 0
   const choices = seq.length + (held ? 0 : 1)
 
@@ -163,13 +165,13 @@ export function FaqDialog() {
     if (readNow) read.add(q)
     setQ(-1); setN(0); setLog(false); setKb(-1)
     if (!held) { speak(AGAIN); return }
-    const left = FAQ.filter((_, i) => !read.has(i)).length
+    const left = FAQ.filter((f, i) => f.must && !read.has(i)).length
     if (left > 0) { speak(toGo(left)); return }
     markLbFaqRead(); completeFaq(); speak(FREE)
   }
   const next = () => {
     if (q < 0 || log) return
-    if (talking) { if (!held) finish(); return }
+    if (talking) { if (!forced) finish(); return }
     if (n < lines.length - 1) { setN(n + 1); speak(lines[n + 1]) } else toList()
   }
   const showAll = () => {
@@ -177,8 +179,8 @@ export function FaqDialog() {
     if (!log && q >= 0) read.add(q)
     setLog(!log)
   }
-  // on the first visit, an answer must be read before leaving it, and the dialogue stays open
-  const canLeave = !held || readNow || (q >= 0 && read.has(q))
+  // on the first visit, a `must` answer has to be read before leaving it, and the dialogue stays open
+  const canLeave = !forced || readNow || read.has(q)
   const back = () => {
     if (log) setLog(false)
     else if (q >= 0) { if (canLeave) toList() }
@@ -239,7 +241,7 @@ export function FaqDialog() {
               <button key={i} type="button" tabIndex={listed ? 0 : -1} style={{ '--i': seq.length - k } as CSSProperties}
                 className={`lfq-opt${read.has(i) ? ' done' : ''}${kb === k ? ' kb' : ''}`}
                 onMouseEnter={() => setKb(k)} onClick={() => pick(i)}>
-                {here.includes(i) ? <i>here</i> : null}<span>{FAQ[i].q}</span>
+                {held && FAQ[i].must ? <i className="must">must read</i> : here.includes(i) ? <i>here</i> : null}<span>{FAQ[i].q}</span>
               </button>
             ))}
             {held ? null : (

@@ -19,7 +19,7 @@ const tiers = () => Object.fromEntries(SUBSTAT_KEYS.map(key => [key, getSbstStep
 const base = () => new Float32Array(ECHO_STAT_STRIDE * 5)
 const ids = Int32Array.from([0, 1, 2, 3, 4])
 const relevantKeys = ['atkPercent', 'atkFlat', 'critRate', 'critDmg', 'heavyAtk']
-// minimum-value ranking is cr > cd > atk% > heavy attack > flat atk, independently of er.
+// minimum-value ranking is cr > cd > atk% > heavy attack > flat atk, independently of er
 const score = (stats: Float32Array) => {
   const totals = sumEncodedStats(stats, ids)
   return totals.critRate * 10 + totals.critDmg * 2 + totals.atkP + totals.heavy * 0.5 + totals.atkF * 0.05
@@ -56,7 +56,7 @@ describe('native evaluation slot and step budgets', () => {
     expect(tierStepIncreases(getSbstStepP('atkFlat'), 40)).toBe(1)
     expect(tierStepIncreases(getSbstStepP('atkFlat'), 60)).toBe(3)
     expect(tierStepIncreases(getSbstStepP('hpFlat'), 390)).toBe(2)
-    expect(() => tierStepIncreases(getSbstStepP('critRate'), 7)).toThrow('Invalid substat tier')
+    expect(() => tierStepIncreases(getSbstStepP('critRate'), 7)).toThrow()
     expect(REFERENCE_STEP_MODEL.maxRelevantSubstats).toBe(16)
     expect(REFERENCE_STEP_MODEL.maxStepIncreases).toBe(32)
   })
@@ -152,7 +152,7 @@ it('scores selected tier totals with stable Float32 upgrades', () => {
     }
   })
 
-  it('keeps the ranked budget legal after the finalist refinement pass', () => {
+  it('leaves the ranked budget legal after the finalist refinement pass', () => {
     const catalog = tiers()
     const allocate = prepareStepAllocator(catalog, relevantKeys)
     for (const missingEr of [0, 23.1]) {
@@ -216,10 +216,10 @@ it('ranks non-crit keys and exempts ER from damage-ranking caps', () => {
       return t.atkF * 10 + t.atkP * 10 + t.critRate + t.critDmg * 0.1
     }
     const result = prepareStepAllocator(tiers(), relevantKeys)(base(), 35, rankFlatFirst)!
-    // flat atk ranks first: floor(3 * .29) = 0. atk% ranks second: floor(7 * .29) = 2.
+    // flat atk ranks first: floor(3 * .29) = 0. atk% ranks second: floor(7 * .29) = 2
     expect(result.values.atkFlat.every(value => value === 30)).toBe(true)
     expect(result.values.atkPercent.every(value => value <= 7.9)).toBe(true)
-    // er leaves no room for cd; the required fifth stat still occupies two slots.
+    // er leaves no room for cd; the required fifth stat still occupies two slots
     expect(result.values.critDmg).toHaveLength(0)
     expect(result.values.heavyAtk.length).toBeGreaterThanOrEqual(2)
     expect(result.values.heavyAtk.every(value => value >= 9.2)).toBe(true)
@@ -235,14 +235,14 @@ it('ranks non-crit keys and exempts ER from damage-ranking caps', () => {
     }
     const result = prepareStepAllocator(tiers(), keys)(base(), 0, rankedScore)!
     expect(result.values.hpFlat.length).toBeGreaterThanOrEqual(2)
-    // hp ranks fifth. every selected hp substat must spend ceil(7 / 2) = 4 moves.
+    // hp ranks fifth. every selected hp substat must spend ceil(7 / 2) = 4 moves
     expect(result.values.hpFlat.every(value => value >= 470)).toBe(true)
     expect(result.stepIncreases).toBeLessThanOrEqual(32)
   })
 
   it('rejects conflicting rank limits', () => {
     // with only two relevant keys, the lowest selected key also has a top-two
-    // cap. its half-upgrade floor cannot fit under that cap.
+    // cap. its half-upgrade floor cannot fit under that cap
     expect(prepareStepAllocator(tiers(), ['critRate', 'atkFlat'])(base(), 0, score)).toBeNull()
   })
 

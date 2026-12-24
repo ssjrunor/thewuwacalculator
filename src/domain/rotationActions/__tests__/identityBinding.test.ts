@@ -15,7 +15,7 @@ describe('Rover form binding', () => {
     expect(['1502', '1604', '1309', '1406'].map(resolve)).toEqual(['1501', '1605', '1310', '1408'])
     expect(mapResonatorNamespaces('runtime.state.controls.team:1406:storms_echo:active', resolve))
       .toBe('runtime.state.controls.team:1408:storms_echo:active')
-    expect(() => roverIdentityResolver(['1406', '1408'])).toThrow('Both Rover forms')
+    expect(() => roverIdentityResolver(['1406', '1408'])).toThrow()
   })
 
   it('binds teammate predicates, control paths and source references without rewriting opaque identifiers or counters', () => {

@@ -1,15 +1,14 @@
 /*
   Author: Runor Ewhro
-  description: compiles skill matching and damage operations into portable scalar arithmetic for rotation candidate
-               scoring.
+  description: compiles skill effects and damage formulas into scalar instructions for rotation scoring.
 */
 
 import { isNoEnemy } from '@/domain/entities/appState'
 import type { SkillDef, ModBuff, NegEffectKey } from '@/domain/entities/stats'
 import type { EffectOp, FeatDef, SkllMtchRule } from '@/domain/gameData/contracts'
-import { getEnemyRes } from '@/engine/formulas/damageFactors'
+import { enemyDefenseBase, getEnemyRes } from '@/engine/formulas/damageFactors'
 import { getNegBase, type NegFfctArch } from '@/engine/formulas/negativeEffects'
-import { getEnemyMaxOffTune, getTuneLevel } from '@/engine/formulas/tuneRupture'
+import { getTuneLevel, tuneDamageFactor } from '@/engine/formulas/tuneRupture'
 import { getNegEffectDef, NEG_EFFECT_ELEM } from '@/engine/gameData/negativeEffects'
 import { finalCoreCell, finalTopCell, finalAttributeCell, finalSkillTypeCell, finalNegativeCell } from '../numericLayout'
 import { ScalarOp, type Scalar } from './ir'
@@ -121,8 +120,7 @@ export interface SkillDamageTerms {
 export type DamageMeasurement = (team: PortableTeam, lane: number, skill: PortableSkill,
   multiplier: Scalar, damage: Scalar, terms?: SkillDamageTerms) => Scalar
 
-// damage arithmetic is lowered once; candidate scoring executes only scalar
-// instructions, including caps, immunity and each archetype's distinct factors
+// compile the formula once per skill for repeated evaluation with candidate stats
 export function lowerDamage(
   team: PortableTeam, lane: number, skill: PortableSkill, plane: readonly Scalar[],
   combat: Readonly<Record<string, Scalar>>, multiplier: Scalar, measure?: DamageMeasurement,
@@ -136,8 +134,7 @@ export function lowerDamage(
   const layer = (field: keyof ModBuff) => ir.sum([attribute('all', field), attribute(definition.element, field), types(field), skill.buffs[field] ?? ir.zero])
   const scalar = (key: string) => skill.scalars[key] ?? ir.zero
   const percent = (value: Scalar) => ir.add(ir.one, ir.div(value, c(100)))
-  // drop absent scaling terms before liveness analysis, because ATK * 0 makes ATK a Theory search dependency of an HP
-  // skill and multiplies the candidate space
+  // omit zero coefficients to exclude unused stats from the Theory search
   const scaling = [
     [definition.scaling.atk, plane[finalCoreCell('atk', 'final')]!],
     [definition.scaling.hp, plane[finalCoreCell('hp', 'final')]!],
@@ -148,13 +145,13 @@ export function lowerDamage(
   const level = team.dsl.number(team.runtime(lane, 'base.level'))
   const knownLevel = ir.value(level)
   const levelDefense = ir.add(c(800), ir.mul(c(8), level))
-  // below 0: 1 - res/200; below 75: 1 - res/100; otherwise 1 / (1 + 5 res/100)
+  // apply the resistance formula for the ranges below 0%, from 0% to 75%, and at or above 75%
   const resistance = (res: Scalar) => ir.select(ir.operation(ScalarOp.lt, res, ir.zero), ir.sub(ir.one, ir.div(res, c(200))), ir.select(ir.operation(ScalarOp.lt, res, c(75)), ir.sub(ir.one, ir.div(res, c(100))), ir.div(ir.one, ir.add(ir.one, ir.mul(c(5), ir.div(res, c(100)))))))
   // attacker level factor / (attacker level factor + enemy defense after shred and ignore)
   const defense = (ignore: Scalar, shred: Scalar, noEnemy = isNoEnemy(enemy)) => {
     if (noEnemy) return ir.one
     const reduction = ir.mul(ir.sub(ir.one, ir.div(shred, c(100))), ir.sub(ir.one, ir.div(ignore, c(100))))
-    return ir.div(levelDefense, ir.add(levelDefense, ir.max(ir.zero, ir.mul(c(8 * enemy.level + 792), reduction))))
+    return ir.div(levelDefense, ir.add(levelDefense, ir.max(ir.zero, ir.mul(c(enemyDefenseBase(enemy)), reduction))))
   }
   // expected damage over crits, with the crit rate capped at 1
   const average = (normal: Scalar, rate: Scalar, damage: Scalar) => {
@@ -201,13 +198,14 @@ export function lowerDamage(
       critRate, critDamage, resIgnore, finalDamage, power: basePower, flat, level, immune, fixedDamage, baseResistance: res }) ?? result
   } else if (definition.archetype === 'tuneRupture' || definition.archetype === 'hack' || definition.archetype === 'tuneConcord') {
     const kind = definition.archetype
+    // Tune Concord reads attribute resistance and bypasses defense
     const concord = kind === 'tuneConcord'
     const res = getEnemyRes(enemy, definition.element)
-    if (!concord && res === 100) return measure?.(team, lane, skill, multiplier, ir.zero) ?? ir.zero
+    if (res === 100) return measure?.(team, lane, skill, multiplier, ir.zero) ?? ir.zero
     const perHit = ir.product([
-      concord ? ir.one : resistance(ir.sub(ir.sub(c(res), layer('resShred')), layer('resIgnore'))),
+      resistance(ir.sub(ir.sub(c(res), layer('resShred')), layer('resIgnore'))),
       concord ? ir.one : defense(ir.add(top('defIgnore'), layer('defIgnore')), ir.add(top('defShred'), layer('defShred')), false),
-      percent(ir.add(top('dmgVuln'), layer('dmgVuln'))), c(getEnemyMaxOffTune(enemy.class)),
+      percent(ir.add(top('dmgVuln'), layer('dmgVuln'))), c(tuneDamageFactor(enemy.class, definition.ignoresOffTune)),
       concord ? ir.one : percent(type(kind, 'dmgBonus')),
       percent(top('tuneBreakBoost')), percent(top('finalDmg')),
     ])
@@ -239,8 +237,7 @@ export function lowerDamage(
         levelUnit = ir.select(matches, curve, levelUnit)
       }
     }
-    // base damage of a negative status at `value` stacks: spectro frazzle and aero erosion use their formulas, and
-    // the others a table
+    // evaluate Spectro Frazzle and Aero Erosion directly and look up the other negative effects by stack count
     const negativeBase = (value: Scalar) => {
       const ordinary = kind === 'spectroFrazzle'
         ? ir.select(ir.operation(ScalarOp.le, value, c(10)),

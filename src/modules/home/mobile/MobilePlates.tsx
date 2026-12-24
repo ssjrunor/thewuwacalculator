@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: builds mobile home entries from catalog, release, status, and
-               resonator-selection state.
+  description: renders the mobile home sections for releases, game data and app status.
 */
 
 import { useState } from 'react'
@@ -18,6 +17,7 @@ import { STATE_LABELS, STATUS_DATA } from '@/data/content/appStatus'
 import type { WnEntry } from '@/data/content/changelogEntries'
 import type { ArrivedResonator, Arrivals } from '@/modules/home/model/arrivals'
 import type { useCoverage } from '@/modules/home/model/useCoverage'
+import { APP_DISCORD, APP_KOFI } from '@/app/property'
 
 type Coverage = ReturnType<typeof useCoverage>
 
@@ -211,8 +211,8 @@ export function NewsPlate({ entries }: { entries: WnEntry[] }) {
       <p className="mh-stamp mh-stamp--links">
         <AxLink to={APP_ROUTES.privacy}>Privacy</AxLink>
         <AxLink to={APP_ROUTES.terms}>Terms</AxLink>
-        <a href="https://discord.gg/wNaauhE4uH" target="_blank" rel="noopener noreferrer">Discord</a>
-        <a href="https://ko-fi.com/ssjrunor" target="_blank" rel="noopener noreferrer">Ko-fi</a>
+        <a href={APP_DISCORD.invite} target="_blank" rel="noopener noreferrer">Discord</a>
+        <a href={APP_KOFI} target="_blank" rel="noopener noreferrer">Ko-fi</a>
         <button type="button" onClick={() => setUiMode('desktop')}>Desktop site</button>
       </p>
     </div>

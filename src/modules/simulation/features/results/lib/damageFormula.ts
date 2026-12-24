@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: projects canonical damage factors into inspectable formula rows and formatted totals.
+  description: formats the damage calculation for each skill as a formula and a list of factors.
 */
 
 import type { FeatureResult } from '@/domain/gameData/contracts.ts'
@@ -25,21 +25,18 @@ import {
   sumHitScale,
   type DamageFactors,
 } from '@/engine/formulas/damageFactors.ts'
-import { getEnemyMaxOffTune, getTuneLevel } from '@/engine/formulas/tuneRupture.ts'
+import { getTuneLevel, tuneDamageFactor } from '@/engine/formulas/tuneRupture.ts'
 import { mergeSkillType } from '@/engine/resolvers/buffPool.ts'
 import { getSkillType, fmtSkllTypeL } from '@/domain/gameData/skillTypes.ts'
 import { formatTrunc, formatTruncCompact, truncTo } from '@/shared/lib/number.ts'
 
-/** the engine's factors, plus how this pane names the skill's types. */
+// damage factors and the display labels for the skill's types
 type ShrdDmgCtx = DamageFactors & { skillTypeLabel: string }
 
-/*
-  a factor's role in the chain, which is what lets a readout say the difference
-  between what built the hit and what the target took back off it.
-*/
+// role of this factor in the damage breakdown
 export type FactorKind = 'base' | 'up' | 'down' | 'flat'
 
-/** one named contribution inside a factor that is a sum of several */
+// one named contribution inside a factor that is a sum of several
 export interface FactorTerm {
   label: string
   value: string
@@ -49,13 +46,13 @@ export interface DmgFactor {
   key: string
   label: string
   op: '=' | 'x' | '+'
-  /** the factor itself, already formatted */
+  // the factor itself, already formatted
   value: string
   kind: FactorKind
-  /** what the hit is worth once this factor has been applied */
+  // running value after applying this factor
   run: string
   terms?: FactorTerm[]
-  /** the closed form, for the factors that have one */
+  // optional formula for this factor
   expr?: string
 }
 
@@ -67,21 +64,17 @@ export type DmgBreakdown = {
     label: string
     lines: string[]
   }>
-  /*
-    structured operands from `equation` for the narrow factor list. the wide
-    view and `fmtBreakdown` use `equation`.
-  */
+  // operands for the narrow view of the equation
   chain?: DmgFactor[]
-  /** result label, such as 'Normal hit', 'Healing', or 'Tune Break' */
+  // result label, such as 'Normal hit', 'Healing', or 'Tune Break'
   outLabel?: string
   outValue?: string
-  /** critical result and weighted average after the base figure */
+  // critical result and weighted average after the base figure
   after?: Array<{ key: string; label: string; value: string; expr: string }>
 }
 
 export function fmtBreakdown(breakdown: DmgBreakdown): string {
-  // the editor-style formula viewer expects plain text with comment headers.
-  // flatten the structured breakdown into deterministic sections.
+  // format the breakdown as plain text with section headers for the formula viewer
   return [
     `// ${breakdown.title}`,
     breakdown.equation,
@@ -151,16 +144,12 @@ function nonZero(value: number, epsilon = 1e-9): boolean {
   return Math.abs(value) > epsilon
 }
 
-/* display running values above one thousand as whole numbers */
+// display running values above one thousand as whole numbers
 function fmtRun(value: number): string {
   return Math.abs(value) >= 1000 ? fmtInt(value) : fmtNum(value, 2)
 }
 
-/*
-  the fixed-digit enemy multipliers arrive as `80.0000%`, which spends a quarter
-  of a narrow row saying nothing. the flat text keeps its full precision; only
-  what is read on screen is trimmed.
-*/
+// trim trailing zeros in the compact view and preserve the full precision in the text export
 function trimZeros(text: string): string {
   return text.replace(/(\.\d*?)0+(%?)$/, '$1$2').replace(/\.(%?)$/, '$1')
 }
@@ -169,18 +158,14 @@ interface ChainStep {
   key: string
   label: string
   op?: 'x' | '+'
-  /** the multiplier, or the addend when `op` is '+' */
+  // the multiplier, or the addend when `op` is '+'
   factor: number
   value: string
   terms?: FactorTerm[]
   expr?: string
 }
 
-/*
-  folds the factors in the order the equation applies them and records what the
-  hit is worth after each one. the last running value is the entry's own damage,
-  since it is the same arithmetic the pipeline did.
-*/
+// record the running total after each operation in formula order
 function mkChain(
   base: { key?: string; label: string; value: string; amount: number; expr?: string },
   steps: Array<ChainStep | null | undefined | false>,
@@ -215,7 +200,7 @@ function mkChain(
   return chain
 }
 
-/* the crit pair every damaging readout closes on */
+// critical hit and average damage
 function critAfter(
   entry: FeatureResult,
   critRatePrcn: number,
@@ -244,7 +229,7 @@ function addSection(
   label: string,
   ...lines: Array<string | null | undefined | false>
 ): void {
-  // empty formula sections are omitted to keep the readout focused on factors that actually contributed.
+  // omit sections with no contributions
   const normalized = lines.filter((line): line is string => Boolean(line && line.trim()))
 
   if (normalized.length > 0) {
@@ -256,8 +241,7 @@ function hitSpread(
   hits: SkillDef['hits'],
   vlFrmt: (hit: SkillDef['hits'][number]) => string,
 ): string {
-  // multi-hit skills need compact per-hit notation so the formula can show both scale and hit count without becoming a
-  // full table.
+  // include the multiplier and repeat count for each hit
   return hits
     .map((hit, index) => {
       const value = vlFrmt(hit)
@@ -285,13 +269,12 @@ function mkShrdDmgCtx(
   enemy: EnemyProfile,
   level: number,
 ): ShrdDmgCtx {
-  // one resolved snapshot explains normal, healing, shield, negative-effect, and tune-rupture breakdowns alike.
+  // resolve all factors from the same stat snapshot
   const factors = resolveDamageFactors(finalStats, skill, enemy, level)
   const skillTypeLabel = getSkllTypeL(skill.skillType)
 
   if (factors.zeroed) {
-    // 100 percent base resistance is treated as immune before shred, matching the simulator's zero-damage shortcut,
-    // and the breakdown shows zero for every unapplied multiplier.
+    // report zero damage for 100% base resistance before applying resistance reduction
     return {
       ...factors,
       resShred: 0,
@@ -367,9 +350,7 @@ function fmtSrcDdnd(parts: Array<{ label: string; value: number }>, digits = 2):
   return terms.map((term) => `${term.label} ${term.value}`).join(' + ')
 }
 
-/*
-  define modifier sources once for both flat rows and formula terms.
-*/
+// define modifier sources once for both flat rows and formula terms
 function modParts(finalStats: FinalStats, skill: SkillDef, shared: ShrdDmgCtx) {
   const spread = (
     pick: (source: ShrdDmgCtx['attributeAll']) => number,
@@ -537,7 +518,7 @@ function drctBrkd(
 
   const parts = modParts(finalStats, skill, shared)
   const enemyExprs = enemyExpr(level, shared)
-  /* the same factors the equation multiplies, in the same order */
+  // the same factors the equation multiplies, in the same order
   const chain = mkChain(
     {
       label: 'Base power',
@@ -699,7 +680,7 @@ function spprBrkd(entry: FeatureResult, finalStats: FinalStats): DmgBreakdown {
     ),
     outLabel: supportType,
     outValue: fmtInt(entry.avg),
-    /* healing and shields do not crit, so the chain is the whole story */
+    // healing and shields use the noncritical total
     after: [],
     title: `${skill.label} ${supportType}`,
     summary: `out.normal = 0\nout.crit = 0`,
@@ -708,6 +689,7 @@ function spprBrkd(entry: FeatureResult, finalStats: FinalStats): DmgBreakdown {
   }
 }
 
+// show the Tune Concord factors in calculation order, including scoped vulnerability
 function tuneConcordBreakdown(
   entry: FeatureResult,
   finalStats: FinalStats,
@@ -717,18 +699,22 @@ function tuneConcordBreakdown(
   const { skill } = entry
   const title = dmgTitle(skill.label)
   const total = fmtInt(entry.normal)
-  if (isSkillImmune(finalStats.immunities, skill)) {
+  const baseRes = getEnemyRes(enemy, skill.element)
+  if (baseRes === 100 || isSkillImmune(finalStats.immunities, skill)) {
     return { title, summary: '', equation: 'out.normal = 0 (target immune)', sections: [], outLabel: title, outValue: total }
   }
 
   const levelBase = getTuneLevel(level)
-  const maxOffTune = getEnemyMaxOffTune(enemy.class)
+  const maxOffTune = tuneDamageFactor(enemy.class, skill.ignoresOffTune)
   const hitScale = sumHitScale(resolveHits(skill, skill.multiplier))
-  const dmgVulnPct = finalStats.dmgVuln + layerModifier(gatherPools(finalStats, skill), (pool) => pool.dmgVuln)
+  const pools = gatherPools(finalStats, skill)
+  const resistance = baseRes - layerModifier(pools, (pool) => pool.resShred) - layerModifier(pools, (pool) => pool.resIgnore)
+  const resFactor = resistMult(resistance)
+  const dmgVulnPct = finalStats.dmgVuln + layerModifier(pools, (pool) => pool.dmgVuln)
   return {
     title,
     summary: '',
-    equation: `out.normal = ${total} = ${fmtNum(levelBase, 2)} x ${fmtNum(maxOffTune, 2)} x ${fmtPct(hitScale * 100)} x ${fmtPct(100 + finalStats.tbb)} x ${fmtPct(100 + finalStats.finalDmg)} x ${fmtPct(100 + dmgVulnPct)}`,
+    equation: `out.normal = ${total} = ${fmtNum(levelBase, 2)} x ${fmtNum(maxOffTune, 2)} x ${fmtPct(hitScale * 100)} x ${pctMul(resFactor)} x ${fmtPct(100 + finalStats.tbb)} x ${fmtPct(100 + finalStats.finalDmg)} x ${fmtPct(100 + dmgVulnPct)}`,
     sections: [],
     outLabel: title,
     outValue: total,
@@ -737,6 +723,7 @@ function tuneConcordBreakdown(
       [
         { key: 'enemy.maxOffTune', label: 'Enemy max Off-Tune', factor: maxOffTune, value: fmtNum(maxOffTune, 2) },
         { key: 'core.tuneAmp', label: 'Tune AMP', factor: hitScale, value: fmtPct(hitScale * 100) },
+        { key: 'enemy.res', label: 'Target RES', factor: resFactor, value: pctMul(resFactor) },
         { key: 'mod.tuneBoost', label: 'Tune Break Boost', factor: 1 + finalStats.tbb / 100, value: fmtPct(100 + finalStats.tbb) },
         { key: 'mod.finalDmg', label: 'Final DMG', factor: 1 + finalStats.finalDmg / 100, value: fmtPct(100 + finalStats.finalDmg) },
         { key: 'mod.vuln', label: 'Vulnerability', factor: 1 + dmgVulnPct / 100, value: fmtPct(100 + dmgVulnPct) },
@@ -793,12 +780,12 @@ function tuneBrkd(
     skillBuffs.dmgVuln
   const enemyResVl = ignoresEnemy ? 0 : baseRes - resShred - resIgnore
   const resMult = ignoresEnemy ? 1 : resistMult(enemyResVl)
-  const enemyDfnsBas = ignoresEnemy ? 0 : (8 * enemy.level) + 792
+  const enemyDfnsBas = ignoresEnemy ? 0 : enemyDefenseBase(enemy)
   const enemyDefense = ignoresEnemy ? 0 : enemyDfnsBas * defenseReduction(defIgnore, defShred)
   const defenseMult = ignoresEnemy
     ? 1
     : (800 + 8 * level) / (800 + 8 * level + Math.max(0, enemyDefense))
-  const maxOffTune = getEnemyMaxOffTune(enemy.class)
+  const maxOffTune = tuneDamageFactor(enemy.class, skill.ignoresOffTune)
   const formulaSkillType = finalStats.skillType[kind]
   const kindLabel = kind === 'hack' ? 'Hack' : 'Tune'
   const levelScale = getTuneLevel(level)
@@ -812,7 +799,7 @@ function tuneBrkd(
     'core',
     `core.level = ${fmtNum(levelScale, 2)}`,
     `core.${kind === 'hack' ? 'hackAmp' : 'tuneAmp'} = ${fmtPct(ampPrcn)} = ${hitSpread(hits, (hit) => fmtPct(hit.multiplier * 100))}`,
-    `enemy.maxOffTune = ${fmtNum(maxOffTune, 2)}`,
+    skill.ignoresOffTune ? 'Enemy Off-Tune ignored' : `enemy.maxOffTune = ${fmtNum(maxOffTune, 2)}`,
   )
   addSection(
     sections,
@@ -882,7 +869,7 @@ function tuneBrkd(
           label: 'Enemy max Off-Tune',
           factor: maxOffTune,
           value: fmtNum(maxOffTune, 2),
-          expr: `class ${fmtNum(enemy.class, 0)}`,
+          expr: skill.ignoresOffTune ? 'Ignored' : `class ${fmtNum(enemy.class, 0)}`,
         },
         {
           key: 'mod.dmgBonus',
@@ -996,7 +983,7 @@ function negBreakdown(
   const dmgVuln = finalStats.dmgVuln + attributeAll.dmgVuln + attrElement.dmgVuln + ggrgFfctType.dmgVuln
   const enemyResVl = ignoresEnemy ? 0 : baseRes - resShred
   const resMult = ignoresEnemy ? 1 : resistMult(enemyResVl)
-  const enemyDfnsBas = ignoresEnemy ? 0 : (8 * enemy.level) + 792
+  const enemyDfnsBas = ignoresEnemy ? 0 : enemyDefenseBase(enemy)
   const enemyDefense = ignoresEnemy ? 0 : enemyDfnsBas * defenseReduction(defIgnore, defShred)
   const defenseMult = ignoresEnemy
     ? 1
