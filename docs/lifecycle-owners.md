@@ -1,6 +1,6 @@
 # Resource lifetimes
 
-Classes manage workers, caches, and other resources used across calls; game data records, persisted scenarios, rotation nodes, and formula inputs remain serializable plain data.
+These classes manage resources that last across calls. Game data records, saved scenarios, rotation nodes, and formula inputs are plain serializable data.
 
 | Class | Managed resources | Lifetime |
 | --- | --- | --- |

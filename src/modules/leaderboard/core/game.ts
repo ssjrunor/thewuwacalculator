@@ -22,7 +22,7 @@ export const SERVERS: Record<string, { name: string; code: string }> = {
   9: { name: 'SEA', code: 'SEA' },
 }
 
-// one picture of both rovers (scripts/assets/buildRoverPairArt.mjs); every element shares its gender's art
+// one picture of both rovers; every element shares its gender's art
 export const ROVER_PAIR_ART = { profile: '/assets/game/resonators/profiles/rover.webp', sprite: '/assets/game/resonators/sprites/rover.webp' }
 
 // one hue per sequence, S1 to S6, with S0 in plain text colour. the css draws every hue at one lightness and chroma
@@ -51,7 +51,7 @@ function thumbOf(src: string | null | undefined): string | undefined {
 export const resThumb = (id: string) => thumbOf(resFace(id))
 export const boardThumb = (id: string) => thumbOf(boardFace(id))
 export const wpnThumb = (weapon: { icon?: string | null } | null | undefined) => thumbOf(weapon?.icon)
-// a board's pictures (scripts/assets/buildBoardArt.mjs), or null without any; every rover's board shares one
+// a board's pictures, or null when it has none; every rover's board shares one
 const ART = new Map<string, number[]>(Object.entries(artScenes))
 const artKey = (id: string) => isSharedRover(sharedResonatorId(id)) ? 'rover' : id
 // the preview card's backdrop

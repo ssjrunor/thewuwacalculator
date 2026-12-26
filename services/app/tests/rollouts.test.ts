@@ -96,7 +96,7 @@ describe('ruleset rollouts', () => {
     expect(await (await rulesetObject(env.LB_DATA, 'older', 'units.json', { hashes: { 'units.json': { sha256: 'f'.repeat(64), bytes: 12 } } }))?.text())
       .toBe('{"units":{}}')
     expect((await call('POST', '/admin/ruleset-files/missing', { devAdmin: true, body: { hashes: ['nope'] } })).status).toBe(400)
-    // a full batch, in the form lb publish sends, fits the body limit
+    // a full batch, in the form a publish sends, fits the body limit
     const batch = Array.from({ length: 500 }, (_, index) => index.toString(16).padStart(64, '0'))
     expect((await call('POST', '/admin/ruleset-files/missing', { devAdmin: true, body: { hashes: batch } })).body).toEqual({ missing: batch })
   })

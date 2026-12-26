@@ -1,11 +1,9 @@
 /*
   Author: Runor Ewhro
-  description: deploys the scorer worker with the hash of its bundled rotation
-               generator, which keys stored rotations by the running code
-               (src/engine/leaderboard/rotationStore.ts). extra arguments go to
-               wrangler deploy.
+  description: deploys the scorer worker with the hash of its bundled rotation generator, which keys stored rotations
+               by the running code (src/engine/leaderboard/rotationStore.ts). extra arguments go to wrangler deploy.
   usage: node tools/deploy-scorer.mjs [--staging] [wrangler args...]
-         (--staging deploys wrangler.scorer.staging.jsonc, tools/staging.mjs)
+         (--staging deploys the staging scorer, set up by tools/staging.mjs)
 */
 
 import { spawnSync } from 'node:child_process'

@@ -141,8 +141,8 @@ const ADMIN_BUILDS_PER_BATCH = 50
 
 const ADMIN_BATCH_FETCHES = 4
 
-// submits several builds without turnstile (scripts/ingest/discord-card-links.mjs): new submissions are read as one
-// queue batch, and a known link is reported as a duplicate. results follow the request order
+// submits several builds without turnstile: new submissions are read as one queue batch, and a known link is reported
+// as a duplicate. results follow the request order
 async function adminSubmitBuilds(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'lb.cards.moderate')
   const body = await readJsonBody(context.request)

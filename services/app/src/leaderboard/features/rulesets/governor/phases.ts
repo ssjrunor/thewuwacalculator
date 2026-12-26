@@ -76,7 +76,7 @@ export interface Run {
   recordedAt: number
 }
 
-// what lb watch shows: the run, and each board's budget and last report
+// the staff view of a rollout: the run, and each board's budget and last report
 export interface RunView {
   run: Run | null
   boards: Array<{ resonator: number; openJobs: number; outboxRounds: number; reason: string | null; open: number | null; duty: number | null

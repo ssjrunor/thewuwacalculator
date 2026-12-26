@@ -7,8 +7,8 @@
 //   plan:<team>, teammates:<resonator>, selection:<resonator>, selection-team:<team>, def:<resonator:team:weapon>;
 //   the rest is shared:<path>, read by every result
 // the ruleset's own id is removed from every text, so equal units of two rulesets hash the same
-// read by anchorgen (each case's units), packages (units.json), rollouts (a score's units) and data fingerprints
-//   (fingerprint.mjs)
+// read by anchor generation (each case's units), packages (units.json), rollouts (a score's units) and data
+//   fingerprints (fingerprint.mjs)
 
 import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'

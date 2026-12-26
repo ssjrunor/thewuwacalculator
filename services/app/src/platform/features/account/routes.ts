@@ -10,6 +10,7 @@ import { auditStatement } from '../../db/audit.ts'
 import { HttpError, json, readJsonBody } from '../../http/envelope.ts'
 import { clearedSessionCookie, type SessionActor } from '../../auth/cookies.ts'
 import { getAccount, loginsOf, rolesOf } from '../../db/accounts.ts'
+import { hasDriveGrant } from '../google/accountDrive.ts'
 import { unreadCount } from '../../db/notifications.ts'
 import { stoppedBy } from '../../db/sanctions.ts'
 import { trustOf } from '../../auth/writers.ts'
@@ -31,13 +32,13 @@ export async function logout(context: RouteContext): Promise<Response> {
 
 // the signed-in account summary shown to its owner
 async function accountSummary(db: D1Database, accountId: string, now = Date.now()): Promise<AccountSummary | null> {
-  const [account, roles, logins, notifications, trust, stop, acted] = await Promise.all([getAccount(db, accountId), rolesOf(db, accountId),
+  const [account, roles, logins, notifications, trust, stop, acted, drive] = await Promise.all([getAccount(db, accountId), rolesOf(db, accountId),
     loginsOf(db, accountId), unreadCount(db, accountId), trustOf(db, accountId, now), stoppedBy(db, 'account', accountId, now),
-    actedOn(db, accountId)])
+    actedOn(db, accountId), hasDriveGrant(db, accountId)])
   if (!account) return null
   const counts = await featureUnread(db, { id: account.id, createdAt: account.created_at, feedSeenAt: account.feed_seen_at })
   const suspension = stop ? { sanctionId: stop.id, kind: stop.kind as 'suspend' | 'ban', reason: stop.reason, expiresAt: stop.expires_at } : null
-  return { id: account.id, slug: await accountSlug(db, account.id, now), roles, unread: { feed: 0, ...counts, notifications }, trust, suspension, actedOn: acted,
+  return { id: account.id, slug: await accountSlug(db, account.id, now), roles, unread: { feed: 0, ...counts, notifications }, trust, suspension, actedOn: acted, drive,
     logins: logins.map((login) => ({ provider: login.provider, createdAt: login.created_at, lastUsedAt: login.last_used_at })) }
 }
 

@@ -1,9 +1,9 @@
 -- Author: Runor Ewhro
 -- description: the leaderboard's global database: identity, accounts, social, moderation, documents, the ruleset
---              catalog, and the projections each board writes through its outbox (src/db/projections.ts). text ids
---              (uuidv7) name rows created here, '<resonator>-<local base36>' a build, '<shard hex>-<no base36>' a
---              card and nine digits a uid; times are integer epoch milliseconds, enums are text with CHECK, and json
---              is text
+--              catalog, and the projections each board writes through its outbox (src/leaderboard/db/projections.ts).
+--              text ids (uuidv7) name rows created here, '<resonator>-<local base36>' a build, '<shard hex>-<no
+--              base36>' a card and nine digits a uid; times are integer epoch milliseconds, enums are text with
+--              CHECK, and json is text
 
 -- identity
 
@@ -28,13 +28,14 @@ CREATE TABLE players (
   builds         INTEGER NOT NULL DEFAULT 0,
   listed_boards  INTEGER NOT NULL DEFAULT 0,
   -- incremented with every write to the player's player_boards rows: the version of their cached profile
-  -- (src/features/boards/versions.ts profileVersion)
+  -- (src/leaderboard/features/boards/versions.ts profileVersion)
   boards_changes INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX players_region ON players (region);
 CREATE INDEX players_seed_batch ON players (seed_batch) WHERE seed_batch IS NOT NULL;
 -- the profiles index: one index per order over the listed set, with the same condition as
--- src/features/people/profiles.ts LISTED, which the planner matches word for word; the uid breaks ties between pages
+-- src/leaderboard/features/people/profiles.ts LISTED, which the planner matches word for word; the uid breaks ties
+-- between pages
 CREATE INDEX players_profiles_upload ON players (last_seen_at, uid)
   WHERE anonymous = 0 AND listed_boards > 0;
 CREATE INDEX players_profiles_age ON players (first_seen_at, uid)
@@ -101,9 +102,9 @@ CREATE TABLE account_slugs (
 CREATE UNIQUE INDEX account_slugs_current ON account_slugs (account_id) WHERE until IS NULL;
 CREATE INDEX account_slugs_account ON account_slugs (account_id);
 
--- an account's roles, one row per role; an account without rows is a plain user.
--- src/domain/leaderboard/permissions.ts defines each role's grants, rank and look and checks the names. `granted_by`
--- is the staff member's audit name (`admin:<email>`, `account:<id>`)
+-- an account's roles, one row per role; an account without rows is a plain user. src/domain/app/permissions.ts
+-- defines each role's grants, rank and look and checks the names. `granted_by` is the staff member's audit name
+-- (`admin:<email>`, `account:<id>`)
 CREATE TABLE account_roles (
   account_id     TEXT NOT NULL REFERENCES accounts (id),
   role           TEXT NOT NULL,
@@ -126,9 +127,9 @@ CREATE INDEX account_logins_account ON account_logins (account_id);
 -- an account has at most one login per provider
 CREATE UNIQUE INDEX account_logins_one_per_provider ON account_logins (account_id, provider);
 
--- discord linked roles (src/features/discord/roles.ts), keyed by discord id: a user who connected the app from a
--- server's linked roles. each sync reads the account through account_logins, and tokens are sealed with SESSION_KEY
--- (src/auth/seal.ts)
+-- discord linked roles (src/platform/features/discord/roles.ts), keyed by discord id: a user who connected the app
+-- from a server's linked roles. each sync reads the account through account_logins, and tokens are sealed with
+-- SESSION_KEY (src/platform/auth/seal.ts)
 CREATE TABLE discord_roles (
   discord_id     TEXT PRIMARY KEY,
   access_token   TEXT NOT NULL,
@@ -141,6 +142,16 @@ CREATE TABLE discord_roles (
 ) WITHOUT ROWID;
 CREATE INDEX discord_roles_due ON discord_roles (discord_id) WHERE due = 1;
 CREATE INDEX discord_roles_checked ON discord_roles (checked_at);
+
+-- drive sync's grant from google sign-in (src/platform/features/google/accountDrive.ts): the subject of the google
+-- login that granted the app data scope, and its refresh token sealed with SESSION_KEY (src/platform/auth/seal.ts).
+-- google sign-in without the scope, removing the google login and deleting the account delete the row
+CREATE TABLE google_drive (
+  account_id     TEXT PRIMARY KEY REFERENCES accounts (id),
+  subject        TEXT NOT NULL,
+  refresh_token  TEXT NOT NULL,
+  granted_at     INTEGER NOT NULL
+) WITHOUT ROWID;
 
 CREATE TABLE account_uids (
   uid            TEXT PRIMARY KEY REFERENCES players (uid),
@@ -211,8 +222,8 @@ CREATE INDEX notifications_read ON notifications (read_at) WHERE read_at IS NOT 
 -- documents, media, presets
 
 CREATE TABLE documents (
-  kind           TEXT NOT NULL CHECK (kind IN ('profile', 'card', 'views')),
-  owner_id       TEXT NOT NULL,                          -- an account id (profile, views), or account:resonator (card)
+  kind           TEXT NOT NULL CHECK (kind IN ('profile', 'featured', 'card', 'views')),
+  owner_id       TEXT NOT NULL,                          -- an account id (profile, featured, views), or account:resonator (card)
   schema_ver     INTEGER NOT NULL,
   body           TEXT NOT NULL,
   updated_at     INTEGER NOT NULL,
@@ -477,14 +488,14 @@ CREATE TABLE seed_batches (
   builds         INTEGER NOT NULL DEFAULT 0,
   uid_from       TEXT,
   uid_to         TEXT,
-  -- each batch takes a range of build locals shared by every board (src/features/devdata/seed.ts), and a board drops a
-  -- batch by range; purged_boards is a json list of the boards a purge has finished
+  -- each batch takes a range of build locals shared by every board (src/leaderboard/features/devdata/seed.ts), and a
+  -- board drops a batch by range; purged_boards is a json list of the boards a purge has finished
   local_from     INTEGER,
   local_to       INTEGER,
   purged_boards  TEXT
 );
 
--- projections, written only from the boards' outboxes (src/db/projections.ts)
+-- projections, written only from the boards' outboxes (src/leaderboard/db/projections.ts)
 
 -- each board's live summary: its size and its #1 builds
 CREATE TABLE boards (
@@ -494,8 +505,8 @@ CREATE TABLE boards (
   top            TEXT NOT NULL,                          -- json: public ids of the builds tied at #1
   top_score      REAL,
   updated_at     INTEGER NOT NULL,
-  -- the board's first row (src/shared/board.ts HeadRow, json), written with its summary for the boards index; null
-  -- until the board's first write
+  -- the board's first row (src/leaderboard/shared/board.ts HeadRow, json), written with its summary for the boards
+  -- index; null until the board's first write
   head           TEXT
 );
 
@@ -516,9 +527,9 @@ CREATE INDEX player_boards_active ON player_boards (active) WHERE active IS NOT 
 
 -- counters updated by triggers: kept_builds is the stored builds across all boards, for the activity page's "ranked /
 -- unranked" line; boards_changes and uploads_changes count writes to boards and recent_uploads and version the cached
--- boards index and activity feed (src/features/boards/versions.ts); people_changes counts changes to how a person
--- shows (name, profile or card document, reviewed image, role, profile address, linked uid) and versions the names
--- and looks the page polls
+-- boards index and activity feed (src/leaderboard/features/boards/versions.ts); people_changes counts changes to how
+-- a person shows (name, profile or card document, reviewed image, role, profile address, linked uid) and versions the
+-- names and looks the page polls
 CREATE TABLE totals (
   key  TEXT PRIMARY KEY,
   n    INTEGER NOT NULL
@@ -643,17 +654,17 @@ BEGIN
   UPDATE totals SET n = n + 1 WHERE key = 'uploads_changes';
 END;
 
-CREATE TRIGGER documents_people_in AFTER INSERT ON documents WHEN NEW.kind IN ('profile', 'card')
+CREATE TRIGGER documents_people_in AFTER INSERT ON documents WHEN NEW.kind IN ('profile', 'featured', 'card')
 BEGIN
   UPDATE totals SET n = n + 1 WHERE key = 'people_changes';
 END;
 
-CREATE TRIGGER documents_people_move AFTER UPDATE ON documents WHEN NEW.kind IN ('profile', 'card') AND OLD.body IS NOT NEW.body
+CREATE TRIGGER documents_people_move AFTER UPDATE ON documents WHEN NEW.kind IN ('profile', 'featured', 'card') AND OLD.body IS NOT NEW.body
 BEGIN
   UPDATE totals SET n = n + 1 WHERE key = 'people_changes';
 END;
 
-CREATE TRIGGER documents_people_out AFTER DELETE ON documents WHEN OLD.kind IN ('profile', 'card')
+CREATE TRIGGER documents_people_out AFTER DELETE ON documents WHEN OLD.kind IN ('profile', 'featured', 'card')
 BEGIN
   UPDATE totals SET n = n + 1 WHERE key = 'people_changes';
 END;

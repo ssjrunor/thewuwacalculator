@@ -219,6 +219,8 @@ export function setUpAccountHarness(): void {
       }
       if (/^https:\/\/cdn\.discordapp\.com\/.*\.(gif|webp)\?/.test(address)) return new Response(null, { status: 415 })
       if (String(input).startsWith('https://cdn.discordapp.com/')) return new Response(PNG, { headers: { 'content-type': 'image/png' } })
+      // google's profile pictures
+      if (String(input).startsWith('https://lh3.googleusercontent.com/')) return new Response(PNG, { headers: { 'content-type': 'image/png' } })
       return realFetch(input as RequestInfo, init)
     })
   })

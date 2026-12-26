@@ -4,6 +4,7 @@ DELETE /account/documents/callback -> DELETE /account/documents/:kind
 DELETE /account/documents/cards -> DELETE /account/documents/:kind
 DELETE /account/documents/connect -> DELETE /account/documents/:kind
 DELETE /account/documents/documents -> DELETE /account/documents/:kind
+DELETE /account/documents/drive -> DELETE /account/documents/:kind
 DELETE /account/documents/end -> DELETE /account/documents/:kind
 DELETE /account/documents/metadata -> DELETE /account/documents/:kind
 DELETE /account/documents/sync -> DELETE /account/documents/:kind
@@ -14,6 +15,7 @@ DELETE /account/logins/callback -> DELETE /account/logins/:provider
 DELETE /account/logins/cards -> DELETE /account/logins/:provider
 DELETE /account/logins/connect -> DELETE /account/logins/:provider
 DELETE /account/logins/documents -> DELETE /account/logins/:provider
+DELETE /account/logins/drive -> DELETE /account/logins/:provider
 DELETE /account/logins/end -> DELETE /account/logins/:provider
 DELETE /account/logins/metadata -> DELETE /account/logins/:provider
 DELETE /account/logins/sync -> DELETE /account/logins/:provider
@@ -24,6 +26,7 @@ DELETE /account/uids/callback -> DELETE /account/uids/:uid
 DELETE /account/uids/cards -> DELETE /account/uids/:uid
 DELETE /account/uids/connect -> DELETE /account/uids/:uid
 DELETE /account/uids/documents -> DELETE /account/uids/:uid
+DELETE /account/uids/drive -> DELETE /account/uids/:uid
 DELETE /account/uids/end -> DELETE /account/uids/:uid
 DELETE /account/uids/metadata -> DELETE /account/uids/:uid
 DELETE /account/uids/sync -> DELETE /account/uids/:uid
@@ -54,6 +57,11 @@ DELETE /admin/documents/documents/lift -> DELETE /admin/documents/:kind/:ownerId
 DELETE /admin/documents/documents/roles -> DELETE /admin/documents/:kind/:ownerId
 DELETE /admin/documents/documents/start -> DELETE /admin/documents/:kind/:ownerId
 DELETE /admin/documents/documents/x -> DELETE /admin/documents/:kind/:ownerId
+DELETE /admin/documents/drive/callback -> DELETE /admin/documents/:kind/:ownerId
+DELETE /admin/documents/drive/lift -> DELETE /admin/documents/:kind/:ownerId
+DELETE /admin/documents/drive/roles -> DELETE /admin/documents/:kind/:ownerId
+DELETE /admin/documents/drive/start -> DELETE /admin/documents/:kind/:ownerId
+DELETE /admin/documents/drive/x -> DELETE /admin/documents/:kind/:ownerId
 DELETE /admin/documents/end/callback -> DELETE /admin/documents/:kind/:ownerId
 DELETE /admin/documents/end/lift -> DELETE /admin/documents/:kind/:ownerId
 DELETE /admin/documents/end/roles -> DELETE /admin/documents/:kind/:ownerId
@@ -84,6 +92,7 @@ DELETE /blocks/act -> DELETE /blocks/:ref
 DELETE /blocks/appeals -> DELETE /blocks/:ref
 DELETE /blocks/discord -> DELETE /blocks/:ref
 DELETE /blocks/documents -> DELETE /blocks/:ref
+DELETE /blocks/google -> DELETE /blocks/:ref
 DELETE /blocks/link -> DELETE /blocks/:ref
 DELETE /blocks/logins -> DELETE /blocks/:ref
 DELETE /blocks/logout -> DELETE /blocks/:ref
@@ -103,6 +112,7 @@ DELETE /media/act -> DELETE /media/:id
 DELETE /media/appeals -> DELETE /media/:id
 DELETE /media/discord -> DELETE /media/:id
 DELETE /media/documents -> DELETE /media/:id
+DELETE /media/google -> DELETE /media/:id
 DELETE /media/link -> DELETE /media/:id
 DELETE /media/logins -> DELETE /media/:id
 DELETE /media/logout -> DELETE /media/:id
@@ -132,6 +142,7 @@ GET /account/documents/callback -> GET /account/documents/:kind
 GET /account/documents/cards -> GET /account/documents/:kind
 GET /account/documents/connect -> GET /account/documents/:kind
 GET /account/documents/documents -> GET /account/documents/:kind
+GET /account/documents/drive -> GET /account/documents/:kind
 GET /account/documents/end -> GET /account/documents/:kind
 GET /account/documents/metadata -> GET /account/documents/:kind
 GET /account/documents/sync -> GET /account/documents/:kind
@@ -143,6 +154,7 @@ GET /admin/accounts/callback/roles -> GET /admin/accounts/:id/roles
 GET /admin/accounts/cards/roles -> GET /admin/accounts/:id/roles
 GET /admin/accounts/connect/roles -> GET /admin/accounts/:id/roles
 GET /admin/accounts/documents/roles -> GET /admin/accounts/:id/roles
+GET /admin/accounts/drive/roles -> GET /admin/accounts/:id/roles
 GET /admin/accounts/end/roles -> GET /admin/accounts/:id/roles
 GET /admin/accounts/metadata/roles -> GET /admin/accounts/:id/roles
 GET /admin/accounts/sync/roles -> GET /admin/accounts/:id/roles
@@ -153,6 +165,7 @@ GET /admin/act/callback -> GET /admin/act/:intent
 GET /admin/act/cards -> GET /admin/act/:intent
 GET /admin/act/connect -> GET /admin/act/:intent
 GET /admin/act/documents -> GET /admin/act/:intent
+GET /admin/act/drive -> GET /admin/act/:intent
 GET /admin/act/end -> GET /admin/act/:intent
 GET /admin/act/metadata -> GET /admin/act/:intent
 GET /admin/act/sync -> GET /admin/act/:intent
@@ -174,6 +187,8 @@ GET /auth/oauth/connect/callback -> GET /auth/oauth/:provider/callback
 GET /auth/oauth/connect/start -> GET /auth/oauth/:provider/start
 GET /auth/oauth/documents/callback -> GET /auth/oauth/:provider/callback
 GET /auth/oauth/documents/start -> GET /auth/oauth/:provider/start
+GET /auth/oauth/drive/callback -> GET /auth/oauth/:provider/callback
+GET /auth/oauth/drive/start -> GET /auth/oauth/:provider/start
 GET /auth/oauth/end/callback -> GET /auth/oauth/:provider/callback
 GET /auth/oauth/end/start -> GET /auth/oauth/:provider/start
 GET /auth/oauth/metadata/callback -> GET /auth/oauth/:provider/callback
@@ -196,6 +211,7 @@ GET /media/act -> GET /media/:id
 GET /media/appeals -> GET /media/:id
 GET /media/discord -> GET /media/:id
 GET /media/documents -> GET /media/:id
+GET /media/google -> GET /media/:id
 GET /media/link -> GET /media/:id
 GET /media/logins -> GET /media/:id
 GET /media/logout -> GET /media/:id
@@ -217,6 +233,7 @@ GET /shares/act -> GET /shares/:token
 GET /shares/appeals -> GET /shares/:token
 GET /shares/discord -> GET /shares/:token
 GET /shares/documents -> GET /shares/:token
+GET /shares/google -> GET /shares/:token
 GET /shares/link -> GET /shares/:token
 GET /shares/logins -> GET /shares/:token
 GET /shares/logout -> GET /shares/:token
@@ -237,11 +254,13 @@ PATCH /players/me/uids/lift -> PATCH /players/me/uids/:uid
 PATCH /players/me/uids/roles -> PATCH /players/me/uids/:uid
 PATCH /players/me/uids/start -> PATCH /players/me/uids/:uid
 PATCH /players/me/uids/x -> PATCH /players/me/uids/:uid
+POST /account/google/drive -> POST /account/google/drive
 POST /admin/accounts/appeal/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/callback/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/cards/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/connect/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/documents/roles -> POST /admin/accounts/:id/roles
+POST /admin/accounts/drive/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/end/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/metadata/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/sync/roles -> POST /admin/accounts/:id/roles
@@ -253,6 +272,7 @@ POST /admin/appeals/callback -> POST /admin/appeals/:id
 POST /admin/appeals/cards -> POST /admin/appeals/:id
 POST /admin/appeals/connect -> POST /admin/appeals/:id
 POST /admin/appeals/documents -> POST /admin/appeals/:id
+POST /admin/appeals/drive -> POST /admin/appeals/:id
 POST /admin/appeals/end -> POST /admin/appeals/:id
 POST /admin/appeals/metadata -> POST /admin/appeals/:id
 POST /admin/appeals/sync -> POST /admin/appeals/:id
@@ -284,6 +304,11 @@ POST /admin/documents/documents/lift/reviewed -> POST /admin/documents/:kind/:ow
 POST /admin/documents/documents/roles/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
 POST /admin/documents/documents/start/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
 POST /admin/documents/documents/x/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
+POST /admin/documents/drive/callback/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
+POST /admin/documents/drive/lift/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
+POST /admin/documents/drive/roles/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
+POST /admin/documents/drive/start/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
+POST /admin/documents/drive/x/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
 POST /admin/documents/end/callback/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
 POST /admin/documents/end/lift/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
 POST /admin/documents/end/roles/reviewed -> POST /admin/documents/:kind/:ownerId/reviewed
@@ -314,6 +339,7 @@ POST /admin/media/callback -> POST /admin/media/:id
 POST /admin/media/cards -> POST /admin/media/:id
 POST /admin/media/connect -> POST /admin/media/:id
 POST /admin/media/documents -> POST /admin/media/:id
+POST /admin/media/drive -> POST /admin/media/:id
 POST /admin/media/end -> POST /admin/media/:id
 POST /admin/media/metadata -> POST /admin/media/:id
 POST /admin/media/sync -> POST /admin/media/:id
@@ -325,6 +351,7 @@ POST /admin/sanctions/callback/lift -> POST /admin/sanctions/:id/lift
 POST /admin/sanctions/cards/lift -> POST /admin/sanctions/:id/lift
 POST /admin/sanctions/connect/lift -> POST /admin/sanctions/:id/lift
 POST /admin/sanctions/documents/lift -> POST /admin/sanctions/:id/lift
+POST /admin/sanctions/drive/lift -> POST /admin/sanctions/:id/lift
 POST /admin/sanctions/end/lift -> POST /admin/sanctions/:id/lift
 POST /admin/sanctions/metadata/lift -> POST /admin/sanctions/:id/lift
 POST /admin/sanctions/sync/lift -> POST /admin/sanctions/:id/lift
@@ -344,6 +371,7 @@ POST /sanctions/act/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/appeals/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/discord/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/documents/appeal -> POST /sanctions/:id/appeal
+POST /sanctions/google/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/link/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/logins/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/logout/appeal -> POST /sanctions/:id/appeal
@@ -364,6 +392,7 @@ PUT /account/documents/callback -> PUT /account/documents/:kind
 PUT /account/documents/cards -> PUT /account/documents/:kind
 PUT /account/documents/connect -> PUT /account/documents/:kind
 PUT /account/documents/documents -> PUT /account/documents/:kind
+PUT /account/documents/drive -> PUT /account/documents/:kind
 PUT /account/documents/end -> PUT /account/documents/:kind
 PUT /account/documents/metadata -> PUT /account/documents/:kind
 PUT /account/documents/sync -> PUT /account/documents/:kind
@@ -375,6 +404,7 @@ PUT /blocks/act -> PUT /blocks/:ref
 PUT /blocks/appeals -> PUT /blocks/:ref
 PUT /blocks/discord -> PUT /blocks/:ref
 PUT /blocks/documents -> PUT /blocks/:ref
+PUT /blocks/google -> PUT /blocks/:ref
 PUT /blocks/link -> PUT /blocks/:ref
 PUT /blocks/logins -> PUT /blocks/:ref
 PUT /blocks/logout -> PUT /blocks/:ref

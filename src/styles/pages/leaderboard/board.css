@@ -2,7 +2,7 @@
 .lbs .m.cx { transform: translateX(-50%) }
 .lbs .sc { position: relative }
 .lbs .stk { position: sticky; top: var(--band); z-index: 6 }
-.lbs .stk::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - 50vw); right: calc(50% - 50vw); background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: 0 1px 0 var(--line-soft), 0 18px 30px -24px rgba(0, 0, 0, .55); opacity: 0; transition: opacity .2s }
+.lbs .stk::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - var(--bleed)); right: calc(50% - var(--bleed)); background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: 0 1px 0 var(--line-soft), 0 18px 30px -24px rgba(0, 0, 0, .55); opacity: 0; transition: opacity .2s }
 .lbs .stk.in::before { opacity: 1 }
 .lbs .sc-dial { position: relative; height: 31rem; overflow: clip }
 .lbs .sc-dial .dg { position: absolute; left: 0; top: 0; width: 1168px; height: 496px; overflow: visible }
@@ -57,7 +57,7 @@
 :is(.reduce-animation, .no-entrance-anim) .lbs :is(.gf, .gf-sub, .gf-dot, .gx-ind, .sc-dial .ld, .sc-dial .lb) { transition: none }
 :is(.reduce-animation, .no-entrance-anim) .lbs .gf-all circle { animation: none }
 .lbs .sc-dial.lens { overflow: visible }
-.lbs .lns { --o: 0; position: absolute; top: 0; left: calc(50% - 50vw); width: 100vw; height: 100%; overflow: hidden; pointer-events: none;
+.lbs .lns { --o: 0; position: absolute; top: 0; left: calc(50% - var(--bleed)); width: calc(var(--bleed) * 2); height: 100%; overflow: hidden; pointer-events: none;
   -webkit-mask-image: var(--art-top), linear-gradient(0deg, rgba(0, 0, 0, var(--o)), #000 calc(46% * (1 - var(--o)))); mask-image: var(--art-top), linear-gradient(0deg, rgba(0, 0, 0, var(--o)), #000 calc(46% * (1 - var(--o))));
   -webkit-mask-composite: source-in; mask-composite: intersect }
 .lbs .lns img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; opacity: 0; transition: opacity .7s }
@@ -96,7 +96,7 @@
 .lbs .m-read { display: flex; align-items: center; gap: .45rem }
 .lbs .h-rule { position: absolute; left: 0; width: 17rem }
 .lbs .h-rule .k-rule { margin: 0 }
-.lbs .bstep { position: absolute; top: 0; left: calc(50% - 50vw); width: 100vw; height: 496px; overflow: hidden; pointer-events: none }
+.lbs .bstep { position: absolute; top: 0; left: calc(50% - var(--bleed)); width: calc(var(--bleed) * 2); height: 496px; overflow: hidden; pointer-events: none }
 .lbs .bstep button { position: absolute; top: calc(451px - 1.375rem); display: flex; align-items: center; gap: .35rem; height: 2.75rem; padding: 0 1.15rem; border-radius: .7rem; white-space: nowrap; color: var(--muted); pointer-events: auto; cursor: pointer; transition: color .2s, translate .25s var(--ease) }
 .lbs .bstep .l { left: 0 }
 .lbs .bstep .r { right: 0 }

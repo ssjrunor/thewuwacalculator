@@ -54,6 +54,13 @@ export const SIMULATION_PAGES: SimulationPage[] = [
     art: '/assets/home/rotation.webp',
     says: 'Using the power of node types, trees and other computer terms you probably don\'t care about, you can create a pretty super realistic rotation scenario and even compare it against others! The UI for it rocks, i promise.',
   },
+  {
+    id: 'leaderboard',
+    ...APP_NAVIGATION.leaderboard,
+    scope: 'some players',
+    art: '/assets/home/report.webp',
+    says: 'So your build is "good"? Good compared to who?? Submit it, get scored on your resonator\'s board and find out exactly how many people are ahead of you. Probably a lot. That\'s fine. (っ˘̩╭╮˘̩)っ',
+  },
 ]
 
 export interface ReadPage {

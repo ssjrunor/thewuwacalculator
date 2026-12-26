@@ -1,4 +1,5 @@
 .lbs {
+  --bleed: max(50vw, calc(var(--app-layout-min-width) / 2));
   --res: var(--accent);
   --figmix: 62%;
   --res-ink: color-mix(in srgb, var(--res) var(--figmix), var(--text));

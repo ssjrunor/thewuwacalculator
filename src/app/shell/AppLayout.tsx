@@ -13,13 +13,12 @@ import { AppTools } from '@/app/shell/AppTools'
 import { ChromeToolsProv } from '@/application/ui/toolsPort'
 import { useMainScroll } from '@/app/nav/useMainScroll'
 import { setFrontDoor } from '@/shared/navigation/navMotion'
-import { SIMULATION_PAGES } from '@/application/navigation/appIndex'
-import type { SimulationPageId } from '@/application/navigation/appIndex'
 import type { ChromeIndexCtx } from '@/application/navigation/chromeIndex'
 import { useTstStr } from '@/shared/util/toastStore.ts'
 import { ContextTrigger } from '@/application/context-menu/ContextTrigger.tsx'
 import { useMenuContributions } from '@/application/context-menu/AppContextMenu'
-import { APP_ROUTES, SIMULATION_SURFACES, isSimulationRoute, isSimulationSurfaceRoute } from '@/shared/lib/appRoutes'
+import { SIMULATION_ROUTES, SIMULATION_SURFACES, isSimulationRoute, isSimulationSurfaceRoute } from '@/shared/lib/appRoutes'
+import type { SimulationRoute } from '@/shared/lib/appRoutes'
 import { CURRENT_CHANGE_NOTICE, CURRENT_CHANGE_NOTICE_KEY } from '@/data/content/currentChangelogNotice'
 import { RtMenuProv } from '@/app/shell/context-menu/RouteMenuProvider'
 import { useRtChrmMen } from '@/application/context-menu/routeMenuContext'
@@ -38,8 +37,8 @@ const RosterColumn = lazy(async () => ({ default: (await import('@/modules/simul
 let chngTstShwn = false
 let staleTstShwn = false
 
-// preserve the canonical simulation-route ordering used by chrome navigation
-const SIMULATION_ROUTE_IDS: SimulationPageId[] = SIMULATION_PAGES.map((page) => page.id)
+// every simulation route, the leaderboard included, names its header stop
+const SIMULATION_ROUTE_IDS = Object.keys(SIMULATION_ROUTES) as SimulationRoute[]
 
 export function AppLayout() {
   useCkBoot()
@@ -63,8 +62,8 @@ function AppLayoutContent() {
   const scrollContainer = useRef<HTMLElement | null>(null)
   useMainScroll(scrollContainer)
 
-  // pages mount below the header but can replace its stamp action. wrap the
-  // callback so react never interprets registration as a functional update
+  // pages mount below the header but can replace its stamp action. the callback is wrapped because react would run a
+  // bare function as a state update
   const [stamp, holdStamp] = useState<{ run: () => void } | null>(null)
   // toast clicks can happen after navigation, so resolve the route action at click time
   const stampAction = useRef<(() => void) | null>(null)
@@ -128,7 +127,7 @@ function AppLayoutContent() {
   const isSimulation = isSimulationRoute(location.pathname)
   const surface = useSimulationSurface()
   const rosterUp = surface !== null && SIMULATION_SURFACES[surface].roster
-  const atSimulation = useMemo<SimulationPageId | null>(() => (
+  const atSimulation = useMemo<SimulationRoute | null>(() => (
     SIMULATION_ROUTE_IDS.find((page) => isSimulationSurfaceRoute(location.pathname, page)) ?? null
   ), [location.pathname])
 
@@ -216,7 +215,7 @@ function AppLayoutContent() {
           <ChromeToolsProv port={toolsPort}>
             <div className="ax-chrome">
               <ChromeHeader
-                at={atSimulation ?? (location.pathname.startsWith(APP_ROUTES.leaderboard) ? 'leaderboard' : null)}
+                at={atSimulation}
                 stamp={stamp?.run}
                 tools={<AppTools simulating={simulating} />}
                 onPort={setToolsPort}

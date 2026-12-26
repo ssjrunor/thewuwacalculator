@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: a new scorer's check (lb verify): rescores a sample of stored live scores with the new scorer and
-               records, per scenario with unchanged data, whether they match.
+  description: checks a new scorer: rescores a sample of stored live scores and records, per scenario with unchanged
+               data, whether they match.
 */
 
 // the sample (store.sampleScores) covers every sequence, main echo and set count on the board, without gear whose

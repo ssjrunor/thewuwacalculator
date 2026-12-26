@@ -1,12 +1,12 @@
 /*
   Author: Runor Ewhro
-  description: the client of the api's /admin routes for local tools (tools/admin.mjs,
-               scripts/leaderboard/tools/lb.mjs and transfer.mjs), including card reads through the staff intake.
+  description: the client of the api's /admin routes for local tools (tools/admin.mjs), including card reads
+               through the staff intake.
 */
 
 // local: the running dev:full api, with DEV_ADMIN_TOKEN from .dev.vars (localhost only)
 // remote: LB_API_ORIGIN through cloudflare access, with a service token (CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET
-//   from the gitignored .env or the shell)
+//   from the environment)
 
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'

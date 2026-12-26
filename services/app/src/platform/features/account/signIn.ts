@@ -1,7 +1,9 @@
 /*
   Author: Runor Ewhro
   description: the signed-in account: provider sign-in, its login methods and linked uids, and account deletion.
-               changes to its uids or discord login mark its discord role rows due (platform/features/discord/roles.ts).
+               changes to its uids or discord login mark its discord role rows due
+               (platform/features/discord/roles.ts). google sign-in saves or deletes the account's drive grant
+               (platform/features/google/accountDrive.ts).
 */
 
 import { APP_HOME_PATH } from '@app/property'
@@ -13,7 +15,7 @@ import { randomToken } from '../../shared/ids.ts'
 import { endedCookie, newSessionToken, SESSION_COOKIE_MAX_AGE_S, sessionCookie } from '../../auth/cookies.ts'
 import {
   deleteLoginStatement, insertAccountSessionStatement, insertAccountStatement, insertLoginStatement,
-  insertOAuthStateStatement, linkOf, linkUidStatement, loginFor, loginsOf, type ProviderProfile,
+  insertOAuthStateStatement, linkOf, linkUidStatement, loginFor, loginsOf,
   setSessionAccountStatement, takeOAuthState, touchAccountStatement, touchLoginStatement, unlinkUidStatement,
   deleteAccountStatements,
 } from '../../db/accounts.ts'
@@ -22,7 +24,8 @@ import { dueOfAccountStatement } from '../../db/discordRoles.ts'
 import { mediaOf } from '../../db/media.ts'
 import { stoppedBy } from '../../db/sanctions.ts'
 import { API_PREFIX, type RouteContext, type Route } from '../../http/router.ts'
-import { configuredProviders, OAUTH_STATE_TTL_MS, type OAuthProvider, pkcePair, safeReturn, stateHash } from '../../auth/oauth.ts'
+import { configuredProviders, type Identified, OAUTH_STATE_TTL_MS, type OAuthProvider, pkcePair, safeReturn, stateHash } from '../../auth/oauth.ts'
+import { driveGrantStatement, dropDriveGrantStatement } from '../google/accountDrive.ts'
 import { meFor } from './routes.ts'
 import { accountSlug } from './people.ts'
 import { fillProfile } from './providerProfile.ts'
@@ -77,13 +80,13 @@ async function finishSignIn(context: RouteContext): Promise<Response> {
   if (!state || state.provider !== id) return back('failed')
   const code = url.searchParams.get('code')
   if (!code || url.searchParams.has('error')) return back('denied', state.return_to)
-  let subject: string
-  let profile: ProviderProfile | null
+  let identified: Identified
   try {
-    ({ subject, profile } = await provider.identify({ code, verifier: state.verifier, redirectUri: redirectUri(context, id) }))
+    identified = await provider.identify({ code, verifier: state.verifier, redirectUri: redirectUri(context, id) })
   } catch {
     return back('failed', state.return_to)
   }
+  const { subject, profile } = identified
 
   // the sign-in joins only the session that started it, else a new session starts. one finishing while this browser
   // acts is refused, because it would replace the curator's own session
@@ -110,6 +113,8 @@ async function finishSignIn(context: RouteContext): Promise<Response> {
       audit(accountId, 'account.create', { provider: id }))
   }
   statements.push(touchAccountStatement(db, accountId, now))
+  const drive = await driveGrantStatement(env, accountId, identified, now)
+  if (drive) statements.push(drive)
 
   // link the uids from this browser's claim session to the account; account sessions store no uids
   const expiresAt = now + limits(env).accountSessionTtlMs
@@ -150,6 +155,7 @@ async function removeLogin(context: RouteContext): Promise<Response> {
   if (logins.length < 2) throw new HttpError('bad_request', "keep at least one sign-in method, or you're locked out")
   // mark the rows due first, while the discord login identifies them
   await db.batch([dueOfAccountStatement(db, session.accountId), deleteLoginStatement(db, session.accountId, context.params.provider as LoginProvider),
+    ...(context.params.provider === 'google' ? [dropDriveGrantStatement(db, session.accountId)] : []),
     auditStatement(db, { actorKind: 'account', actorId: session.accountId, action: 'account.login_remove', subjectKind: 'account',
       subjectId: session.accountId, data: { provider: context.params.provider } }, context.now)])
   return json(await meFor(db, session))

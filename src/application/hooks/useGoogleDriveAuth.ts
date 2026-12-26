@@ -1,12 +1,15 @@
 /*
   Author: Runor Ewhro
-  description: handles Google Drive sign-in, redirect callbacks and token refresh.
+  description: handles Google Drive sign-in, redirect callbacks and token refresh. an account whose google sign-in
+               approved drive turns drive on in every browser it signs in to, with no second google approval; turning
+               drive off applies to this browser only.
 */
 
 import { useCallback, useEffect, useState } from 'react'
 import { googleLogout, useGoogleLogin as useGglLgn } from '@react-oauth/google'
 import {
   clrStrdGglTk,
+  getAccDrvTkn,
   getStrdGglTk,
   rfrsGglCcssT,
   setStrdGglTk,
@@ -16,9 +19,12 @@ import {
 import { getGglAuthNd } from '@/infra/googleDrive/googleAuthEndpoints'
 import { useNavX, type NavX } from '@/shared/navigation/useNavX'
 import { APP_GOOGLE } from '@/app/property'
+import { refreshMe, useSession } from '@/application/account/session'
 
 const DRIVE_SCOPES = APP_GOOGLE.driveScopes.join(' ')
 const DRIVE_STATE_KEY = 'wwcalc.googleAuthState'
+// the account whose drive grant was turned off in this browser
+const ACC_DRV_OFF_KEY = 'wwcalc.accountDriveOff'
 
 type GglAuthUxMod = 'popup' | 'redirect'
 
@@ -137,9 +143,58 @@ export function useGglDrvAut(): UseGglDrvAut {
   const [user, setUser] = useState<GglDrvUser | null>(initAuthStt.user)
   const [error, setError] = useState<string | null>(null)
   const [authRqstStt] = useState(() => makeGoogleState())
+  const sessionKnown = useSession((s) => s.known)
+  const accountId = useSession((s) => s.me?.account?.id ?? null)
+  const accountDrive = useSession((s) => Boolean(s.me?.account?.drive))
 
   const isConfigured = Boolean(getGglClntId())
   const authUxMode = getGglAuthUx()
+
+  // tokens from the account's drive grant; false when the account has none
+  const loadAccDrv = useCallback(async (account: string): Promise<boolean> => {
+    const tokens = await getAccDrvTkn(account)
+    if (!tokens) {
+      return false
+    }
+
+    setStrdGglTk(tokens)
+    setAccTok(tokens.access_token)
+    setUser(tokens.user ?? null)
+    return true
+  }, [])
+
+  useEffect(() => {
+    if (!sessionKnown) {
+      return
+    }
+
+    // remove tokens of an account that signed out or lost its grant; a browser's own drive connection remains
+    const stored = getStrdGglTk()
+    if (stored?.account) {
+      if (stored.account === accountId && accountDrive) {
+        return
+      }
+
+      clrStrdGglTk()
+      window.setTimeout(() => {
+        setAccTok(null)
+        setUser(null)
+      }, 0)
+    } else if (stored) {
+      return
+    }
+
+    if (!accountId || !accountDrive || localStorage.getItem(ACC_DRV_OFF_KEY) === accountId) {
+      return
+    }
+
+    const loadTmrId = window.setTimeout(() => {
+      void loadAccDrv(accountId).catch((loadError) => {
+        console.error('failed to load the account google drive token', loadError)
+      })
+    }, 0)
+    return () => window.clearTimeout(loadTmrId)
+  }, [sessionKnown, accountId, accountDrive, loadAccDrv])
 
   const refresh = useCallback(async (): Promise<string | null> => {
     try {
@@ -282,6 +337,12 @@ export function useGglDrvAut(): UseGglDrvAut {
   })
 
   const disconnect = () => {
+    // leave the account's drive off in this browser until it is turned on again
+    const account = getStrdGglTk()?.account
+    if (account) {
+      localStorage.setItem(ACC_DRV_OFF_KEY, account)
+    }
+
     googleLogout()
     clrStrdGglTk()
     setAccTok(null)
@@ -294,6 +355,23 @@ export function useGglDrvAut(): UseGglDrvAut {
     connect: () => {
       if (!isConfigured) {
         setError('Set VITE_GOOGLE_CLIENT_ID before using Google Drive sync.')
+        return
+      }
+
+      // the account's google sign-in approved drive, so no second approval is needed
+      if (accountId && accountDrive) {
+        localStorage.removeItem(ACC_DRV_OFF_KEY)
+        setError(null)
+        void loadAccDrv(accountId)
+          .then((loaded) => {
+            if (!loaded) {
+              setError('Drive is no longer connected to your account. Turn it on again to connect it.')
+              void refreshMe()
+            }
+          })
+          .catch((loadError) => {
+            setError(loadError instanceof Error ? loadError.message : 'Google Drive sign-in failed.')
+          })
         return
       }
 

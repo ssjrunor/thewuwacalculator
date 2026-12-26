@@ -91,8 +91,8 @@ export async function settleWrites(): Promise<void> {
 }
 
 // stored rotations in R2, gzipped by content key (about 14x smaller); a plain `<key>.json` is read when there is no
-// gzipped copy, both in one round trip. the bucket's lifecycle rule expires `rotation-store/` objects
-// (OPERATIONS.md), and an expired program is generated again
+// gzipped copy, both in one round trip. the bucket's lifecycle rule expires `rotation-store/` objects,
+// and an expired program is generated again
 export function bucketRotations(bucket: R2Bucket): RotationStore {
   return {
     async get(key) {

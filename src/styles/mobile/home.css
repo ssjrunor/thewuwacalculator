@@ -154,8 +154,7 @@ html.mshell-on #root {
 
   flex: none;
   height: 100%;
-  width: auto;
-  aspect-ratio: 1.75 / 3;
+  width: min(100vw - 3.6rem, 26rem);
 }
 
 .mh-pad {
@@ -279,7 +278,7 @@ html.mshell-on #root {
   position: absolute;
   left: 50%;
   top: -6.5cqh;
-  width: max(120cqh, 100cqw);
+  width: max(120cqh, 70cqw);
   height: auto;
   max-width: none;
   translate: -50% 0;

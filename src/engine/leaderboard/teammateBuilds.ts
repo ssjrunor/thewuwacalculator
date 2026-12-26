@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: reads the fixed teammate builds (scripts/leaderboard/data/teammate-builds.json): a resonator's stat
-               layouts, and outfits (sets, main echo) on them for team slots (`<team>:<seat>`). teammateEchoes
-               resolves a build to its echoes.
+  description: reads the fixed teammate builds: a resonator's stat layouts, and outfits (sets, main echo) on them for
+               team slots (`<team>:<seat>`). teammateEchoes resolves a build to its echoes.
 */
 
 import type { EchoInstance } from '@/domain/entities/runtime'

@@ -1,8 +1,8 @@
 .lbs .av-bar { position: sticky; top: var(--band); z-index: 6; display: flex; align-items: center; gap: .8rem; height: 3rem; margin-top: .6rem; justify-content: space-between }
-.lbs .av-bar::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - 50vw); right: calc(50% - 50vw); background: color-mix(in srgb, var(--bg) 90%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 1px 0 var(--line-soft); opacity: 0; transition: opacity .2s }
+.lbs .av-bar::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - var(--bleed)); right: calc(50% - var(--bleed)); background: color-mix(in srgb, var(--bg) 90%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 1px 0 var(--line-soft); opacity: 0; transition: opacity .2s }
 .lbs .av-bar:has(+ .colh)::before { box-shadow: none; background: color-mix(in srgb, var(--bg) 96%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none }
 .lbs .av-bar + .colh, .lbs .av-bar + .pf-room > .colh { position: sticky; top: calc(var(--band) + 3rem); z-index: 5; border-top-color: transparent }
-:is(.lbs .av-bar + .colh, .lbs .av-bar + .pf-room > .colh)::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - 50vw); right: calc(50% - 50vw); background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: 0 1px 0 var(--line-soft); opacity: 0; transition: opacity .2s }
+:is(.lbs .av-bar + .colh, .lbs .av-bar + .pf-room > .colh)::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - var(--bleed)); right: calc(50% - var(--bleed)); background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: 0 1px 0 var(--line-soft); opacity: 0; transition: opacity .2s }
 .lbs .av-bar .sp { flex: 1 }
 .lbs .av-bar .fld { width: 15rem; height: 1.75rem }
 .lbs .av-bar .k-ttl { font-size: .95rem }
@@ -17,7 +17,7 @@
 .lbs .feed.stale { opacity: .5 }
 .lbs .feed::before { content: ""; position: absolute; left: 4.55rem; top: 0; bottom: 0; width: 1px; background: linear-gradient(180deg, color-mix(in srgb, var(--res) 50%, transparent), var(--line) 12rem) }
 .lbs .day { position: sticky; top: calc(var(--band) + 4.5rem); z-index: 4; display: flex; align-items: center; gap: .7rem; height: 2.4rem; padding-left: 6rem; margin-top: .6rem }
-.lbs .day::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(50% - 50vw); background: color-mix(in srgb, var(--bg) 86%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); opacity: 0; transition: opacity .2s }
+.lbs .day::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(50% - var(--bleed)); background: color-mix(in srgb, var(--bg) 86%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); opacity: 0; transition: opacity .2s }
 .lbs .day::after { content: ""; position: absolute; left: 4.2rem; width: .7rem; height: .7rem; transform: rotate(45deg); border: 1px solid color-mix(in srgb, var(--res) 70%, transparent); background: var(--bg) }
 .lbs .day b { font: 700 .62rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase }
 .lbs .day span { font: 500 .62rem/1 var(--mono); color: var(--dim) }

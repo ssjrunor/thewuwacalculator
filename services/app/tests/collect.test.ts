@@ -71,7 +71,7 @@ describe('card links', () => {
 
   it('resolves the card from its file name', () => {
     const hash = '81f231791761f1a9d169850c220bd16c7bbf1c7c'
-    // address shapes of saved card copies (ref/import-cards), all of which resolve on kuro
+    // address shapes of saved card copies, all of which resolve on kuro's host
     for (const name of [
       hash,
       `${hash}.jpeg`,

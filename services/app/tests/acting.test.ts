@@ -31,6 +31,14 @@ async function act(curator: string, target: { uid?: string; slug?: string }, { a
 }
 
 describe('acting', () => {
+  it('never gives a curator the target\'s drive token', async () => {
+    const curator = await person('cura', A, 'curator')
+    const bea = await person('bea', B)
+    env.DB.sqlite.prepare(`INSERT INTO google_drive (account_id, subject, refresh_token, granted_at) VALUES (?, 'g-bea', 'sealed', 1)`).run(bea.id)
+    const { both } = await act(curator.cookie, { uid: B })
+    expect((await call('POST', '/account/google/drive', { cookie: both })).status).toBe(400)
+  })
+
   it('serves the target\'s routes to a curator, records the curator in the audit log, and ends in the curator\'s session', async () => {
     const curator = await person('cura', A, 'curator')
     const bea = await person('bea', B)

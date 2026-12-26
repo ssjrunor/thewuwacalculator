@@ -6,8 +6,7 @@
                deploy when the scorer's engine versions differ from the live ruleset's, which the scorer would refuse.
   usage: node services/app/tools/release.mjs [--env staging] [--only api|scorer] [--skip-checks] [--dry-run] [--new-engine]
          (production checks read LB_API_ORIGIN, https://beta.thewuwacalculator.com when unset; --env staging releases the
-         staging copy from wrangler.staging.jsonc and wrangler.scorer.staging.jsonc (tools/staging.mjs), without a
-         backup, and checks STAGING_HOST)
+         staging copy from the configs tools/staging.mjs writes, without a backup, and checks STAGING_HOST)
 */
 
 import { spawnSync } from 'node:child_process'

@@ -1,60 +1,52 @@
-# App Shell And Routing
+# App shell and routing
 
-## Bootstrap
-
-Primary files:
+## Startup
 
 - [src/main.tsx](../src/main.tsx)
 - [src/app/AppRoot.tsx](../src/app/AppRoot.tsx)
 - [src/app/providers/AppProviders.tsx](../src/app/providers/AppProviders.tsx)
 
-The route-appropriate core or scoped game data loads before React mounts. App-wide persistence, theme, wallpaper, font, tooltip, context-menu, and selection providers then wrap the router. Google OAuth is installed only around the Calibration page, where Drive backup controls use it.
+The game data for the current route loads before `AppRoot` mounts. Providers for saving, theme, wallpaper, font, tooltips, context menus, and selection actions then wrap the router. Google OAuth wraps only the Calibration page, where the Drive backup controls are.
 
-## Public Routes
-
-Primary files:
+## Routes
 
 - [src/shared/lib/appRoutes.ts](../src/shared/lib/appRoutes.ts)
 - [src/app/router/routeTable.tsx](../src/app/router/routeTable.tsx)
 - [src/app/nav/routeChunks.ts](../src/app/nav/routeChunks.ts)
 
-Home:
+| Group | Routes |
+| --- | --- |
+| Home | `/` |
+| Simulation | `/modulation`, `/rotation`, `/showcase`, `/optimizer`, `/suggestions` |
+| Leaderboard | `/leaderboard` and the pages under it |
+| Read | `/guides`, `/docs`, `/docs/:topic`, `/changelog`, `/privacy`, `/terms` |
+| Settings | `/calibration` |
 
-- `/`
+What's New is a section of Home, at `/#whatsnew`. These addresses redirect:
 
-Simulation tools:
+| Address | Goes to |
+| --- | --- |
+| `/home` | `/` |
+| `/settings` | `/calibration` |
+| `/changelog/whatsnew` | What's New on Home |
+| `/calculator`, `/progression` | `/modulation` |
+| `/calculator/optimizer`, `/calculator/benchmark`, `/calculator/rotation` | the matching Simulation page |
 
-- `/modulation`
-- `/rotation`
-- `/showcase`
-- `/optimizer`
-- `/suggestions`
+## Simulation workspace
 
-Read pages:
+[SimulationPage.tsx](../src/modules/simulation/shell/SimulationPage.tsx) sets up the providers every Simulation page uses. Modulation, Showcase, Optimizer, and Suggestions share one route that stays mounted while you move between them, and [BuildWorkspaceSurface.tsx](../src/modules/simulation/workspace/BuildWorkspaceSurface.tsx) renders them.
 
-- `/guides`
-- `/docs`
-- `/changelog`
-- `/privacy`
-- `/terms`
+Pages are lazy loaded. A tool's chunk starts loading when the user shows intent to open it.
 
-## Shared Simulation Workspace
-
-[SimulationPage.tsx](../src/modules/simulation/shell/SimulationPage.tsx) initializes shared Simulation providers. Modulation, Showcase, Optimizer, and Suggestions use one persistent parameterized route and [BuildWorkspaceSurface.tsx](../src/modules/simulation/workspace/BuildWorkspaceSurface.tsx).
-
-Route chunks preserve lazy loading and prewarm tool modules on navigation intent.
-
-## Route Chrome
-
-Primary files:
+## Shell
 
 - [src/app/shell/AppLayout.tsx](../src/app/shell/AppLayout.tsx)
 - [src/app/shell/ChromeHeader.tsx](../src/app/shell/ChromeHeader.tsx)
 - [src/application/navigation/appIndex.ts](../src/application/navigation/appIndex.ts)
 
-`AppLayout` provides the route layout, global overlays, route effects, roster display area, and page outlet. `ChromeHeader` renders the header.
+`AppLayout` renders the layout, global overlays, the roster area, and the page outlet, and runs the effects that follow a route change. `ChromeHeader` renders the header.
 
-## Related Docs
+## Related docs
 
 - [architecture.md](./architecture.md)
 - [feature-surfaces.md](./feature-surfaces.md)

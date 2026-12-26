@@ -11,6 +11,7 @@ import { selectedCombatScenario } from '@/domain/entities/scenarioLibrary'
 import { mkActTeamSlt } from '@/engine/runtime/runtimeAdapters'
 import { getResSeedBy } from '@/data/catalog/resonatorSeedService'
 import type { SimulationPageId } from '@/application/navigation/appIndex'
+import { useSession } from '@/application/account/session'
 
 export interface AppSnapshot {
   // who is set up right now
@@ -38,6 +39,9 @@ export function useAppSnapshot(): AppSnapshot {
   const cards = useAppStore(
       (state) => Object.keys(state.ui.preferences.showcaseCards ?? {}).length,
   )
+  const sessionKnown = useSession((s) => s.known)
+  const claimed = useSession((s) => s.me?.uids.length ?? 0)
+  const signedIn = useSession((s) => Boolean(s.me?.account))
 
   return useMemo(() => {
     const profile = activeId ? profiles[activeId] : null
@@ -83,7 +87,11 @@ export function useAppSnapshot(): AppSnapshot {
           label: 'ask it now!',
           value: active ? `${equipped}/5 echoes on ${active.name}` : 'nobody yet',
         },
+        // null until the session has been read
+        leaderboard: sessionKnown
+          ? { label: 'check it now!', value: claimed > 0 ? plural(claimed, 'claimed UID') : signedIn ? 'no UIDs claimed' : 'not signed in' }
+          : null,
       },
     }
-  }, [activeId, builds, cards, echoes, invHydrated, profiles, scenario])
+  }, [activeId, builds, cards, claimed, echoes, invHydrated, profiles, scenario, sessionKnown, signedIn])
 }

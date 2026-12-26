@@ -1,0 +1,11 @@
+html.mui {
+  overflow: hidden;
+}
+
+html.mui body {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}

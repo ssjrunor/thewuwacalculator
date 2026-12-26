@@ -116,6 +116,8 @@ export interface AccountSummary {
   suspension: { sanctionId: string; kind: 'suspend' | 'ban'; reason: string; expiresAt: number | null } | null
   // how often curators acted as the account (POST /staff/act), and the last time; null when never
   actedOn: { count: number; lastAt: number } | null
+  // whether google sign-in approved drive sync's scope, so POST /account/google/drive gives drive tokens
+  drive: boolean
 }
 
 export interface MeResponse {

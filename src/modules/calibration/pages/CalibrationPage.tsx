@@ -1702,10 +1702,10 @@ function CalibrationContent() {
                   {isGglDrvCnnc ? (
                     <>
                       <div className="cal-drive__lines">
-                        {gglDrvUser?.email ? (
+                        {gglDrvUser?.email || gglDrvUser?.name ? (
                           <div className="cal-drive__line">
                             <span>Signed in as</span>
-                            <b>{gglDrvUser.email}</b>
+                            <b>{gglDrvUser.email || gglDrvUser.name}</b>
                           </div>
                         ) : null}
                         {weights ? (

@@ -106,7 +106,11 @@
 }
 
 .mpgs-head .amdl__gauge {
+  order: 1;
+  flex: 1 1 100%;
+  min-width: 0;
   flex-wrap: wrap;
+  justify-content: flex-start;
   row-gap: 0.3rem;
 }
 

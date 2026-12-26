@@ -17,8 +17,8 @@ interface AccountRow {
   feed_seen_at: number | null
 }
 
-// the provider's profile at sign-in; image addresses are built from the provider's ids, and urls in its response are
-// discarded
+// the provider's profile at sign-in; image addresses are discord's built from its ids, or google's picture address
+// checked and resized (platform/auth/oauth.ts), and other urls in its response are discarded
 export interface ProviderProfile {
   name: string | null
   avatarUrl: string | null
@@ -101,11 +101,11 @@ export const touchLoginStatement = (db: D1Database, login: { provider: LoginProv
   db.prepare('UPDATE account_logins SET last_used_at = ?, profile = ? WHERE provider = ? AND subject = ?')
     .bind(now, login.profile ? JSON.stringify(login.profile) : null, login.provider, login.subject)
 
-// the newest provider profile among an account's logins, or null when none has one
-export async function providerProfileOf(db: D1Database, accountId: string): Promise<ProviderProfile | null> {
-  const row = await db.prepare(`SELECT profile FROM account_logins WHERE account_id = ? AND profile IS NOT NULL
-    ORDER BY last_used_at DESC LIMIT 1`).bind(accountId).first<{ profile: string }>()
-  return row ? JSON.parse(row.profile) as ProviderProfile : null
+// the newest provider profile among an account's logins and its provider, or null when none has one
+export async function providerProfileOf(db: D1Database, accountId: string): Promise<{ provider: LoginProvider; profile: ProviderProfile } | null> {
+  const row = await db.prepare(`SELECT provider, profile FROM account_logins WHERE account_id = ? AND profile IS NOT NULL
+    ORDER BY last_used_at DESC LIMIT 1`).bind(accountId).first<{ provider: LoginProvider; profile: string }>()
+  return row ? { provider: row.provider, profile: JSON.parse(row.profile) as ProviderProfile } : null
 }
 
 export const deleteLoginStatement = (db: D1Database, accountId: string, provider: LoginProvider) =>
@@ -166,9 +166,10 @@ export async function accountsOf(db: D1Database, uids: string[]): Promise<Map<st
   return new Map(results.map((row) => [row.uid, row.account_id]))
 }
 
-// statements deleting an account and every row referencing it: logins, links, roles, sessions and media rows (the
-// caller erases the media bytes). its audit entries remain
+// statements deleting an account and every row referencing it: logins, its drive grant, links, roles, sessions and
+// media rows (the caller erases the media bytes). its audit entries remain
 export const deleteAccountStatements = (db: D1Database, id: string, now: number) => [
+  db.prepare('DELETE FROM google_drive WHERE account_id = ?').bind(id),
   db.prepare('DELETE FROM account_uids WHERE account_id = ?').bind(id),
   db.prepare('DELETE FROM account_logins WHERE account_id = ?').bind(id),
   db.prepare('DELETE FROM account_roles WHERE account_id = ?').bind(id),

@@ -19,7 +19,7 @@ export const tooLarge = (purpose: MediaPurpose) => new HttpError('too_large', `t
 // stores an account's image and returns its id; `approvedBy` is the review-exempt staff member or provider, and null
 // leaves it pending review
 export async function storeMedia(env: Pick<ApiEnv, 'DB' | 'CARDS'>, media: { accountId: string; purpose: MediaPurpose;
-  bytes: Uint8Array<ArrayBuffer>; approvedBy: string | null; source?: 'discord' }, now: number): Promise<string> {
+  bytes: Uint8Array<ArrayBuffer>; approvedBy: string | null; source?: 'discord' | 'google' }, now: number): Promise<string> {
   const { accountId, purpose, bytes, approvedBy } = media
   const limit = MEDIA_LIMITS[purpose]
   if (!bytes.length) throw new HttpError('bad_image', 'no image came through')

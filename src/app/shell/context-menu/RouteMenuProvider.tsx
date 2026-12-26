@@ -26,6 +26,7 @@ import {
   SIMULATION_ROUTES,
   isSimulationRoute,
   isSimulationSurfaceRoute,
+  surfaceAt,
 } from '@/shared/lib/appRoutes'
 import { useTstStr } from '@/shared/util/toastStore'
 import { RUNTIME_APP_HISTORY_ENABLED } from '@/application/state/history'
@@ -112,12 +113,14 @@ export function RtMenuProv({ children }: { children: ReactNode }) {
     navigate(to)
   }, [navigate])
 
+  // the inventory is mounted by the simulation page, which the leaderboard does not mount
+  const onSimulationPage = surfaceAt(location.pathname) !== null
   const openInv = useCallback(() => {
-    if (!simulationActive) {
+    if (!onSimulationPage) {
       navigate(SIMULATION_ROUTES.modulation)
     }
     setInvOpen(true)
-  }, [navigate, setInvOpen, simulationActive])
+  }, [navigate, setInvOpen, onSimulationPage])
 
   const tglOpt = useCallback(() => {
     navigate(optimizerActive ? SIMULATION_ROUTES.modulation : SIMULATION_ROUTES.optimizer)

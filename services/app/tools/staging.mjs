@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 /*
   Author: Runor Ewhro
-  description: the staging copy of the leaderboard, for load tests at a size production has not reached: `create` makes
-               its own database, buckets, kv namespace and queues (each named with -staging) and sets its secrets,
-               `config` writes wrangler.staging.jsonc and wrangler.scorer.staging.jsonc from the production configs
-               with every name and id swapped, and `teardown` deletes all of it. it is served at STAGING_HOST behind
-               the same access application, with TRANSFER_OPEN and SEED_OPEN set, and a turnstile secret that passes
-               every token.
+  description: the staging copy of the leaderboard, for load tests at a size production has not reached: `create`
+               makes its own database, buckets, kv namespace and queues (each named with -staging) and sets its
+               secrets, `config` writes the staging api and scorer configs from the production configs with every name
+               and id swapped, and `teardown` deletes all of it. it is served at STAGING_HOST behind the same access
+               application, with TRANSFER_OPEN and SEED_OPEN set, and a turnstile secret that passes every token.
   usage: node services/app/tools/staging.mjs create | config | teardown --yes
          then: node services/app/tools/release.mjs --env staging
 */

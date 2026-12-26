@@ -13,7 +13,7 @@ import { useCkBnnr } from '@/app/hooks/useCookieBanner.ts'
 import { useEchoImportRequested, useGameImportRequested } from '@/modules/simulation/api/chromeRequests'
 import { useLocation } from 'react-router-dom'
 import { useSubmit } from '@/modules/leaderboard/entry/submit'
-import { APP_ROUTES } from '@/shared/lib/appRoutes'
+import { isSimulationSurfaceRoute } from '@/shared/lib/appRoutes'
 
 const EchoImportHost = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).EchoImportHost }))
 const ImportStamp = lazy(async () => ({ default: (await import('@/modules/simulation/api/globalHosts')).ImportStamp }))
@@ -26,7 +26,7 @@ export function GlobalHosts({ simulating }: { simulating: boolean }) {
   const echoImportRequested = useEchoImportRequested()
   const gameImportRequested = useGameImportRequested()
   // loads with the leaderboard, or elsewhere once a card is being submitted or followed
-  const onBoards = useLocation().pathname.startsWith(APP_ROUTES.leaderboard)
+  const onBoards = isSimulationSurfaceRoute(useLocation().pathname, 'leaderboard')
   const submitting = useSubmit((s) => s.open || s.sent.length > 0)
   const [simulationVisited, setSimulationVisited] = useState(simulating)
   const [echoImportVisited, setEchoImportVisited] = useState(echoImportRequested)

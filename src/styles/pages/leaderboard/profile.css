@@ -8,7 +8,7 @@
 .lbs .gate-acts { display: flex; gap: .5rem; margin-top: .3rem }
 .lbs .pfb { --me: var(--res); --me-ink: color-mix(in srgb, var(--me) var(--figmix), var(--text)); position: relative; isolation: isolate; padding-top: 2.6rem }
 .lbs .pfb-id { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 1.4rem }
-.lbs .pfb-art { position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - 50vw); width: 100vw; overflow: hidden; pointer-events: none;
+.lbs .pfb-art { position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(50% - var(--bleed)); width: calc(var(--bleed) * 2); overflow: hidden; pointer-events: none;
   -webkit-mask-image: var(--art-top), linear-gradient(0deg, transparent 2%, rgba(0, 0, 0, .45) 22%, #000 58%); mask-image: var(--art-top), linear-gradient(0deg, transparent 2%, rgba(0, 0, 0, .45) 22%, #000 58%);
   -webkit-mask-composite: source-in; mask-composite: intersect }
 .lbs .pfb-ban { --fy: 32%; position: absolute; inset: 0; width: 100%; height: 100% }

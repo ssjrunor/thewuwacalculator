@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: the records of rollouts the governor runs (rollout_runs, migrations/0040_rollout_runs.sql): one row per
+  description: the records of rollouts the governor runs (rollout_runs, migrations/0001_init.sql): one row per
                ruleset, written as its phases move and when it ends, and read for estimates.
 */
 

@@ -10,7 +10,7 @@
   node services/app/tools/backup.mjs [--keep-local DIR] [--dry-run]
 
   restore: gunzip, then `wrangler d1 execute twc-leaderboard --remote --file dump.sql`
-  into an empty database (see README, Backups).
+  into an empty database.
 */
 
 import { execFileSync } from 'node:child_process'

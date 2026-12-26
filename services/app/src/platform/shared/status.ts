@@ -21,7 +21,7 @@ const NOTICES_STORED = 50
 export interface ServiceRecord {
   // newest first
   notices: ServiceNotice[]
-  // background work is paused: board alarms, crons and (by the lb tool) the queues
+  // background work is paused: board alarms, crons and (paused by the staff tool) the queues
   freeze: boolean
 }
 

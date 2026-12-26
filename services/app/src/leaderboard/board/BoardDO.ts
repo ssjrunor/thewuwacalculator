@@ -35,7 +35,7 @@ import { BoardWork, SOON_MS, STALL_MS, type BoardEnv } from './alarm.ts'
 
 // interval of the board's D1 catalog sync (go-lives, rollouts, cancellations)
 const CATALOG_MS = 30_000
-// builds with errors restarted per board and call (lb rescore --errors)
+// builds with errors restarted per board and call of the staff rescore
 const ERRORED_SLICE = 300
 // how often a frozen board checks whether the freeze ended
 const FROZEN_MS = 60_000

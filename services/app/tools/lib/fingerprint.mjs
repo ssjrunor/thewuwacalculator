@@ -4,8 +4,7 @@
 */
 
 // code: scorerBundleHash, generatorBundleHash and codeHash hash code without comments, whitespace and types. an equal
-//   hash means the same code; for a different one, running the new code on stored work (lb verify, anchorgen probes)
-//   finds what changed
+//   hash means the same code; for a different one, running the new code on stored work finds what changed
 // data: scenarioDataFingerprints hashes the units (units.mjs) each scenario reads (scoreReads.ts scenarioReads)
 // rulesetFingerprint hashes the whole package with the scorer, and a rollout to an equal one is refused
 

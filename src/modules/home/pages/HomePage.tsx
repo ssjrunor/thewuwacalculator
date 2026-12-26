@@ -426,25 +426,26 @@ export function HomePage() {
             <div>
               <h4>What it is</h4>
               <p>
-                Build analysis, formula checking and stat comparison, in the browser. Not playable game
-                content, not a client, and not an account service.
+                Mostly build analysis, formula checking and stat comparison.
               </p>
             </div>
             <div>
               <h4>Who builds it</h4>
               <p>
-                Designed, coded and maintained by{' '}
+                Designed and maintained by{' '}
                 <a href="https://whoami.ssjrunor.com/" target="_blank" rel="noopener noreferrer">ssjrunor</a>.
                 Unofficial, and not affiliated with Kuro Games.
               </p>
             </div>
             <div>
-              <h4>Where the numbers come from</h4>
+              <h4>Where the data come from</h4>
               <p>
                 In-game inspection plus{' '}
                 <a href="https://encore.moe/?lang=en" target="_blank" rel="noopener noreferrer">encore.moe</a>
+                ,{' '}
+                <a href="https://nanoka.cc" target="_blank" rel="noopener noreferrer">nanoka.cc</a>
                 {' '}and{' '}
-                <a href="https://nanoka.cc" target="_blank" rel="noopener noreferrer">nanoka.cc</a>, following
+                <a href="https://phrololab.com/" target="_blank" rel="noopener noreferrer">riley's thingy</a>, following
                 the community damage model.
               </p>
             </div>
@@ -453,7 +454,7 @@ export function HomePage() {
               <p>
                 Thanks to everyone in the{' '}
                 <a href={APP_DISCORD.invite} target="_blank" rel="noopener noreferrer">Discord</a>
-                {' '}for ideas, bug finds and damage arguments. It keeps the numbers honest.
+                {' '}for ideas, bug finds and damage arguments.
               </p>
             </div>
           </div>

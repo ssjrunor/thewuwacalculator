@@ -22,6 +22,8 @@ export interface ApiServices {
   oauth?: Partial<Record<LoginProvider, OAuthProvider>>
   // discord's linked roles api (platform/clients/discord.ts) by default
   discord?: DiscordApi
+  // the fetch for google's token endpoint when renewing a drive grant (platform/features/google/accountDrive.ts)
+  google?: typeof fetch
 }
 
 export interface RouteContext {

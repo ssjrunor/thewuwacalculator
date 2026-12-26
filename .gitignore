@@ -15,6 +15,9 @@ node_modules
 .env*
 prod-app.json
 
+*.sql.gz
+dump.sql
+
 /settings
 
 /dev-assets/
@@ -47,9 +50,9 @@ prod-app.json
 /rotation-exports
 /services/app/rotation-exports
 
-/src/engine/rotationGen/*.md
-/services/app/*.md
-/src/modules/leaderboard/*.md
+/services/app/OPERATIONS.md
+/services/app/src/leaderboard/OPERATIONS.md
+/services/app/src/leaderboard/TEAMMATES.md
 
 /notices.txt
 *.tsbuildinfo

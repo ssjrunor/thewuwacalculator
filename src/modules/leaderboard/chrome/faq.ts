@@ -1,6 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: the leaderboard's questions and answers (written in notices.txt), and the order for each page.
+  description: the leaderboard's questions and answers, and the order for each page.
 */
 
 import type { View } from '../core/routes'

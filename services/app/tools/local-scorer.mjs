@@ -5,9 +5,9 @@
 */
 
 // usage: node tools/local-scorer.mjs [--port 8790] [--threads N]
-// the worker posts a cell's builds (POST /score, from LOCAL_SCORER_URL, set by dev:full; leaderboard/scorer/score.ts) and records
-//   the results; this server does not open the database
-// rulesets are read from .wrangler/rulesets/<id>, written by `lb build`
+// the worker posts a cell's builds (POST /score, from LOCAL_SCORER_URL, set by dev:full; leaderboard/scorer/score.ts)
+//   and records the results; this server does not open the database
+// rulesets are read from .wrangler/rulesets/<id>, written by the ruleset build
 
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
@@ -175,7 +175,7 @@ if (isMainThread) {
       const def = session.ruleset.defById.get(scenarioId)
       if (!def) throw new Error(`scenario ${scenarioId} is not in ruleset ${rulesetId}`)
       const started = Date.now()
-      // the api's generator namespaces (program_namespaces); a check (lb verify) sends none, which makes it generate with
+      // the api's generator namespaces (program_namespaces); a new scorer's check sends none, which makes it generate with
       // this checkout's code
       const programs = engine.programShelf(rotationStore, session.ruleset, generator,
         programNamespaces ? new Map(Object.entries(programNamespaces)) : undefined)

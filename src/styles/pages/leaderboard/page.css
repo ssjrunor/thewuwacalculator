@@ -7,7 +7,7 @@
 .lbs .gres button img, .lbs .mono { width: 1.3rem; height: 1.3rem; border-radius: 50%; flex: none }
 .lbs .gres small { margin-left: auto; font: 500 .62rem var(--mono); color: var(--dim) }
 .lbs .gres .none { padding: .6rem .5rem; font: 500 .66rem var(--mono); color: var(--dim) }
-.lbs .chb::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(50% - 50vw); background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: 0 1px 0 var(--line-soft); opacity: 0; transition: opacity .2s }
+.lbs .chb::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(50% - var(--bleed)); background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: 0 1px 0 var(--line-soft); opacity: 0; transition: opacity .2s }
 .lbs :is(.chb, .av-bar, .av-bar + .colh, .av-bar + .pf-room > .colh, .day)[data-stuck]::before { opacity: 1 }
 .lbs .ch.on .k-well { color: var(--res-ink); background: color-mix(in srgb, var(--res) 14%, var(--bg)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--res) 70%, transparent) }
 .lbs .ch.on .ch-t b { color: var(--text) }

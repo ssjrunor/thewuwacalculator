@@ -24,9 +24,8 @@ export const QR_PLATE = {
   columns: [1500, 1580, 1660],
 } as const
 
-// quarter-size median of fixed card elements, with alpha marking unchanged pixels, built by
-// scripts/analysis/cardFrameTemplate.cjs. reference cards score 0.4-6.6, including 1120-wide jpeg copies, and other
-// game screenshots at least 42
+// quarter-size median of fixed card elements, with alpha marking unchanged pixels. reference
+// cards score 0.4-6.6, including 1120-wide jpeg copies, and other game screenshots at least 42
 export const CARD_FRAME = {
   src: '/assets/app/import/card-frame.png',
   width: 480,
@@ -62,8 +61,8 @@ export const BUILD_REGIONS = {
 export const WEAPON_ICON = { x: 1468, y: 454, size: 116 } as const
 
 // the bot card's drawings of two echoes, matched as extra forms because they differ from both stored ones:
-// Reminiscence: Kronaclaw (the median of its panels on the local leaderboard's cards,
-// scripts/analysis/echoCardArt.mjs) and tempest Mephis (cut from the one card with it)
+// Reminiscence: Kronaclaw (the median of its panels on the local leaderboard's cards) and tempest Mephis (cut from
+// the one card with it)
 export const ECHO_CARD_ART = {
   ids: ['6000194', '6000039'],
   src: (id: string) => `/assets/app/import/echo-card/${id}.png`,
@@ -72,7 +71,7 @@ export const ECHO_CARD_ART = {
 // the bot card's drawings of three standard weapons, which differ from their catalog icons and otherwise match
 // another weapon (Cosmic Ripples ranked below three other rectifiers). a chinese or japanese card identifies its
 // weapon only by this icon. each is the median over the local leaderboard's cards, masked to its difference from an
-// empty panel (scripts/analysis/weaponCardIcon.mjs)
+// empty panel
 export const WEAPON_CARD_ICON = {
   ids: ['21020015', '21030015', '21050015'],
   // summed rgb distance from the empty panel that counts as weapon art
@@ -101,10 +100,9 @@ export const PLAYER_NAME = {
 } as const
 
 // a chinese card's uid label ("特徵碼：") is wider than "UID:", so its last digits overlap the portrait. the art of two
-// resonators (rebecca's gun, lucy's gold streak) crosses the digits, so it is stored as a template
-// (scripts/analysis/uidArtTemplate.mjs, from english cards, whose digits end by x 152) and subtracted. on the local
-// leaderboard's nine chinese cards of the two, every read was right or a digit short, and three reads agreed on all
-// nine
+// resonators (rebecca's gun, lucy's gold streak) crosses the digits, so it is stored as a template (from english
+// cards, whose digits end by x 152) and subtracted. on the local leaderboard's nine chinese cards of the two, every
+// read was right or a digit short, and three reads agreed on all nine
 export const UID_ART = {
   // the template's columns: the art from here right, which an english card's digits do not reach
   art: { x: 155, y: 111, width: 63, height: 29 },

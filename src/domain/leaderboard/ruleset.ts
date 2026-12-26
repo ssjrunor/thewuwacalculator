@@ -68,7 +68,7 @@ export interface RulesetManifest {
     recipes: string
     // authored team seats, modes and scenario selections
     scenarios: string
-    // the fixed teammate builds (scripts/leaderboard/data/teammate-builds.json)
+    // the fixed teammate builds
     teammates: string
     // folder of offline anchors, in every scoring ruleset
     anchors?: string | null
@@ -116,7 +116,7 @@ export interface ScenarioBenchmarksFile {
   sequences: Record<string, BenchmarkState[]>
 }
 
-// anchors/<resonator>/<team>-<weapon>.json, written by scripts/anchorgen
+// anchors/<resonator>/<team>-<weapon>.json, generated offline
 export interface ScenarioAnchorsFile {
   schema: 1
   // the scenario id without its ruleset: <resonator>:<team>:<weapon>

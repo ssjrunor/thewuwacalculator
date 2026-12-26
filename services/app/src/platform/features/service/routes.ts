@@ -141,7 +141,7 @@ export function changed(record: ServiceRecord, change: StatusChange, now: number
 }
 
 // a rollout's notice starts and ends with its rollout (leaderboard/features/rulesets/governor), so staff end or start
-// it with `lb rollout background | abort`; updates are accepted
+// it with the rollout's background and abort routes; updates are accepted
 function refuseRolloutNotice(record: ServiceRecord, change: StatusChange, now: number): void {
   if (change.action !== 'end' && change.action !== 'start') return
   const [active] = activeNotices(record, now)

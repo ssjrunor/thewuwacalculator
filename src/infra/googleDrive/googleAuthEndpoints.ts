@@ -4,6 +4,6 @@
                google drive auth helpers.
 */
 
-export function getGglAuthNd(path: 'exchange-code' | 'refresh-token'): string {
+export function getGglAuthNd(path: 'exchange-code' | 'refresh-token' | 'account/google/drive'): string {
   return `/api/${path}`
 }

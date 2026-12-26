@@ -6,7 +6,7 @@
 
 // a thread uses about 0.5 GB at most (2026-11-17: 30 MB heap with its session open, under 300 MB at the peak of the
 //   longest scoring, the rest engine and isolate)
-// an 8 GB, 8 core mac gets 4; a second pool beside a running one (lb verify's beside dev:full's) gets at most 2
+// an 8 GB, 8 core mac gets 4; a second pool beside a running one (a scorer check's beside dev:full's) gets at most 2
 
 export const THREAD_BYTES = 2 * 1024 ** 3
 export const MAX_THREADS = 6

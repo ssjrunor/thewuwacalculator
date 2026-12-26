@@ -32,7 +32,7 @@ const boundaries = {
 }
 
 export default defineConfig([
-  globalIgnores(['dist', 'legacy/**', '**/.wrangler/**', 'scripts/ingest/reference/**', 'src/data/generated/**', 'src/data/resonators/generated.ts']),
+  globalIgnores(['dist', 'legacy/**', '**/.wrangler/**', 'scripts/reference/**', 'src/data/generated/**', 'src/data/resonators/generated.ts']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

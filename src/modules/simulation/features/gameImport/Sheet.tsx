@@ -5,8 +5,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { SIMULATION_ROUTES } from '@/shared/lib/appRoutes'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { SIMULATION_ROUTES, surfaceAt } from '@/shared/lib/appRoutes'
 import { AnchoredAppPopup, useAppPopupDismiss } from '@/shared/ui/AppPopup'
 import { Tooltip } from '@/shared/ui/Tooltip'
 import { ConfirmModal } from '@/shared/ui/ConfirmationModal'
@@ -113,8 +113,9 @@ function SourceIcon({ row }: { row: Row }) {
   return <span className="isht-source-icon"><span className="isht-source-icon-code">k3V-tQ9</span></span>
 }
 
-export function Sheet({ simulating }: { simulating: boolean }) {
+export function Sheet() {
   const navigate = useNavigate()
+  const onSimulationPage = surfaceAt(useLocation().pathname) !== null
   const hostRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const popupRef = useRef<HTMLDivElement | null>(null)
@@ -221,7 +222,8 @@ export function Sheet({ simulating }: { simulating: boolean }) {
   const goShared = (raw?: string) => {
     close()
     requestSharedImport(raw)
-    if (!simulating) navigate(SIMULATION_ROUTES.modulation)
+    // the import surface is mounted by the simulation page, which the leaderboard does not mount
+    if (!onSimulationPage) navigate(SIMULATION_ROUTES.modulation)
   }
 
   const pick = (row: Row) => {

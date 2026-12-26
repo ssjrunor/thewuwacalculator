@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: the staff routes of the rollout governor, for staff with lb.rulesets.manage: the running rollout with its
-               boards' budgets (lb watch), a rollout's plan and estimate (lb rollout plan), and pause, resume, background
-               and abort.
+  description: the rollout governor's staff routes, which require lb.rulesets.manage: the running rollout with its
+               boards' budgets, a rollout's plan and estimate, and pause, resume, background and abort.
 */
 
 import { authorize } from '../../../../platform/auth/staff.ts'

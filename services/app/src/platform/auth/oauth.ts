@@ -1,8 +1,10 @@
 /*
   Author: Runor Ewhro
   description: oauth sign-in (authorization code with pkce): the provider's stable user id is the login subject, and
-               discord's public profile fills an empty account profile. a provider is listed when its client id and
-               secret are configured.
+               the provider's public profile (discord's, google's name and picture) fills an empty account profile.
+               google's sign-in also requests drive sync's app data scope, stored as the account's drive grant
+               (platform/features/google/accountDrive.ts). a provider is listed when its client id and secret are
+               configured.
 */
 
 import { APP_HOME_PATH } from '@app/property'
@@ -17,9 +19,19 @@ import { GOOGLE_TOKEN_URL, tokenRequest, type OAuthClient } from './oauthToken.t
 export interface OAuthProvider {
   // the provider's approval page
   authorizeUrl(request: { state: string; challenge: string; redirectUri: string }): string
-  // the approved user: the provider's stable user id, and its public profile when available
-  identify(request: { code: string; verifier: string; redirectUri: string }): Promise<{ subject: string; profile: ProviderProfile | null }>
+  // the approved user: the provider's stable user id, its public profile when available, and the scopes the user
+  // approved with the refresh token, for providers asked for offline access
+  identify(request: { code: string; verifier: string; redirectUri: string }): Promise<Identified>
 }
+
+export interface Identified {
+  subject: string
+  profile: ProviderProfile | null
+  grant?: { scopes: string[]; refreshToken: string | null }
+}
+
+// google's drive scope for drive sync's backups, in the app's own hidden folder (APP_GOOGLE.driveScopes in the app)
+export const DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata'
 
 const DISCORD_CDN = 'https://cdn.discordapp.com'
 
@@ -43,10 +55,27 @@ export function discordProfile(user: Record<string, unknown>): ProviderProfile |
   }
 }
 
-// true for an address discordProfile built; the service fetches provider images from these addresses only
+// google's profile picture at 512px square, from the userinfo `picture`; other forms of the address are dropped
+const GOOGLE_PICTURE = /^(https:\/\/lh3\.googleusercontent\.com\/a-?\/[A-Za-z0-9_-]{10,200})(=[a-z0-9-]{1,40})?$/
+
+// maps google's openid userinfo (the `profile` scope) to a profile: the name and picture, with no banner or accent
+
+export function googleProfile(user: Record<string, unknown>): ProviderProfile | null {
+  if (typeof user.sub !== 'string' || !user.sub) return null
+  const name = typeof user.name === 'string' && user.name.trim() !== '' ? user.name.trim() : null
+  const picture = typeof user.picture === 'string' ? GOOGLE_PICTURE.exec(user.picture) : null
+  return { name, avatarUrl: picture ? `${picture[1]}=s512-c` : null, bannerUrl: null, accent: null }
+}
+
+// true for an address discordProfile or googleProfile built; the service fetches provider images from these
+// addresses only
 
 export const isProviderImage = (url: string): boolean =>
   /^https:\/\/cdn\.discordapp\.com\/(avatars|banners)\/\d{1,20}\/(a_)?[0-9a-f]{32}\.png\?size=\d{3,4}$/.test(url)
+  || /^https:\/\/lh3\.googleusercontent\.com\/a-?\/[A-Za-z0-9_-]{10,200}=s512-c$/.test(url)
+
+// true for a provider image the provider also serves animated (discord's hashes starting a_)
+export const isAnimatedProviderImage = (url: string): boolean => url.startsWith(`${DISCORD_CDN}/`) && url.includes('/a_')
 
 // how long a sign-in or connect may take between leaving for the provider and coming back
 export const OAUTH_STATE_TTL_MS = 10 * 60_000
@@ -59,6 +88,8 @@ interface ClientConfig extends OAuthClient {
   // reads the public profile from the user endpoint response, for providers that return one
   profile?: (user: Record<string, unknown>) => ProviderProfile | null
   scope: string
+  // more approval page parameters; a provider asked for offline access reports its grant
+  params?: Record<string, string>
 }
 
 function codeFlow(config: ClientConfig, fetchImpl: typeof fetch): OAuthProvider {
@@ -66,21 +97,24 @@ function codeFlow(config: ClientConfig, fetchImpl: typeof fetch): OAuthProvider 
     authorizeUrl({ state, challenge, redirectUri }) {
       const url = new URL(config.authorize)
       url.search = new URLSearchParams({ response_type: 'code', client_id: config.clientId, scope: config.scope, state,
-        redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'consent' }).toString()
+        redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'consent', ...config.params }).toString()
       return url.toString()
     },
     async identify({ code, verifier, redirectUri }) {
       const tokenResponse = await tokenRequest(config.token, config, { grant_type: 'authorization_code', code, redirect_uri: redirectUri,
         code_verifier: verifier }, fetchImpl)
       if (!tokenResponse.ok) throw new HttpError('unauthorized', 'the sign-in was not approved')
-      const { access_token: accessToken } = await tokenResponse.json() as { access_token?: string }
+      const tokens = await tokenResponse.json() as { access_token?: string; refresh_token?: string; scope?: string }
+      const accessToken = tokens.access_token
       if (!accessToken) throw new HttpError('unauthorized', 'the sign-in was not approved')
       const userResponse = await fetchImpl(config.user.url, { headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' } })
       if (!userResponse.ok) throw new HttpError('unauthorized', 'the provider did not say who signed in')
       const user = await userResponse.json() as Record<string, unknown>
       const subject = user[config.user.field]
       if (typeof subject !== 'string' || !subject) throw new HttpError('unauthorized', 'the provider did not say who signed in')
-      return { subject, profile: config.profile?.(user) ?? null }
+      const grant = config.params?.access_type === 'offline'
+        ? { scopes: (tokens.scope ?? '').split(' ').filter(Boolean), refreshToken: tokens.refresh_token || null } : undefined
+      return { subject, profile: config.profile?.(user) ?? null, ...(grant ? { grant } : {}) }
     },
   }
 }
@@ -95,9 +129,12 @@ export function configuredProviders(env: ApiEnv, fetchImpl: typeof fetch = fetch
       user: { url: 'https://discord.com/api/users/@me', field: 'id' }, profile: discordProfile }, fetchImpl)
   }
   if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
-    out.google = codeFlow({ clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, scope: 'openid',
+    // the user can leave the drive scope unticked on google's approval page; earlier grants to the client (drive
+    // sync's own connect) are included
+    out.google = codeFlow({ clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, scope: `openid profile ${DRIVE_APPDATA_SCOPE}`,
+      params: { access_type: 'offline', include_granted_scopes: 'true' },
       authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: GOOGLE_TOKEN_URL,
-      user: { url: 'https://openidconnect.googleapis.com/v1/userinfo', field: 'sub' } }, fetchImpl)
+      user: { url: 'https://openidconnect.googleapis.com/v1/userinfo', field: 'sub' }, profile: googleProfile }, fetchImpl)
   }
   return out
 }

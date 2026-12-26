@@ -1,13 +1,9 @@
-# State And Persistence
+# State and persistence
 
-## Persisted State
-
-Primary files:
+## Saved state
 
 - [src/domain/entities/appState.ts](../src/domain/entities/appState.ts)
 - [src/application/state/store.ts](../src/application/state/store.ts)
-- [src/application/state/optimizerRunStore.ts](../src/application/state/optimizerRunStore.ts)
-- [src/application/state/inventoryUiStore.ts](../src/application/state/inventoryUiStore.ts)
 - [src/engine/runtime/schema.ts](../src/engine/runtime/schema.ts)
 - [src/application/persistence/storage.ts](../src/application/persistence/storage.ts)
 - [src/application/persistence/scenarioRecords.ts](../src/application/persistence/scenarioRecords.ts)
@@ -15,48 +11,34 @@ Primary files:
 - [src/application/persistence/storageCodec.ts](../src/application/persistence/storageCodec.ts)
 - [src/application/persistence/legacyMigration.ts](../src/application/persistence/legacyMigration.ts)
 
-Current persisted roots are:
+Each domain is saved separately:
 
-- `ui`: appearance, layout, Modulation and Showcase preferences, editor preferences, and picker memory
-- `combat`: canonical scenarios and selected scenario
-- `simulation`: optimizer settings and suggestion state
-- `library`: saved Echoes, builds, rotations, and scenarios
+| Root | Contents | Domains |
+| --- | --- | --- |
+| `ui` | Appearance, layout, page and editor preferences, and picker memory | `ui.appearance`, `ui.layout`, `ui.showcaseCards`, `ui.savedRotationPreferences`, `ui.leaderboard` |
+| `combat` | Scenarios and the selected scenario | `combat.workspace` |
+| `simulation` | Optimizer settings and suggestion state | `simulation.optimizerSettings`, `simulation.suggestions` |
+| `library` | Saved Echoes, builds, rotations, and scenarios | `library.echoes`, `library.builds`, `library.rotations`, `library.scenarios` |
 
-## Granular Storage Domains
-
-The storage layer writes explicit domains:
-
-- `ui.appearance`
-- `ui.layout`
-- `ui.showcaseCards`
-- `ui.savedRotationPreferences`
-- `combat.workspace`
-- `simulation.optimizerSettings`
-- `simulation.suggestions`
-- `library.echoes`
-- `library.builds`
-- `library.rotations`
-- `library.scenarios`
-
-## Runtime Materialization
-
-Primary files:
+## Runtime inputs
 
 - [src/engine/runtime/runtimeAdapters.ts](../src/engine/runtime/runtimeAdapters.ts)
 - [src/engine/runtime/runtimeMaterialization.ts](../src/engine/runtime/runtimeMaterialization.ts)
 - [src/engine/runtime/combatGraph.ts](../src/engine/runtime/combatGraph.ts)
 
-Runtime adapters convert saved scenario members, team assignments, controls, and conditions into calculation inputs for each resonator and teammate. Selectors provide those inputs to the simulation systems.
+Runtime adapters convert a scenario's members, team assignments, controls, and conditions into calculation inputs for the resonator and each teammate. Selectors pass those inputs to the engine.
 
-## Transient State
+## Unsaved state
 
-`optimizerRunStore` stores optimizer progress and results; `inventoryUiStore` stores inventory panel state.
+[optimizerRunStore](../src/application/state/optimizerRunStore.ts) stores optimizer progress and results. [inventoryUiStore](../src/application/state/inventoryUiStore.ts) stores inventory panel state.
 
-## Writeback And Recovery
+## Writing and recovery
 
-App providers debounce changed-domain writes and flush them on page hide and `beforeunload`. Before applying loaded data, most structured slices validate with Zod; Showcase cards and scenario records use dedicated readers. A failed write is reported per domain, and subsequent domains are still saved. Legacy version keys and recovery records support migration and cleanup.
+Changed domains are written after a short delay, and immediately when the page is hidden or closed. If one domain fails to write, the failure is reported and the others are still saved.
 
-## Related Docs
+Most domains are validated with Zod when they load. Showcase cards and scenario records have their own readers. Data under older version keys is migrated, and recovery records are written for data that cannot be read.
+
+## Related docs
 
 - [architecture.md](./architecture.md)
 - [app-shell-and-routing.md](./app-shell-and-routing.md)

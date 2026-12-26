@@ -11,6 +11,9 @@ export const SIMULATION_ROUTES = {
   showcase: '/showcase',
   optimizer: '/optimizer',
   suggestions: '/suggestions',
+  // a separate page from the simulation page; it runs the same calculations, so it uses the simulation data, hosts
+  // and header tools
+  leaderboard: '/leaderboard',
 } as const
 
 export const READ_ROUTES = {
@@ -25,7 +28,7 @@ export const APP_ROUTES = {
   root: '/',
   home: '/',
   calibration: '/calibration',
-  leaderboard: '/leaderboard',
+  leaderboard: SIMULATION_ROUTES.leaderboard,
   ...READ_ROUTES,
 } as const
 
@@ -59,8 +62,8 @@ export const APP_NAVIGATION = {
   showcase: { name: 'Showcase', to: SIMULATION_ROUTES.showcase },
   optimizer: { name: 'Optimizer', to: SIMULATION_ROUTES.optimizer },
   suggestions: { name: 'Suggestions', to: SIMULATION_ROUTES.suggestions },
+  leaderboard: { name: 'Leaderboard', to: SIMULATION_ROUTES.leaderboard },
   calibration: { name: 'Calibration', to: APP_ROUTES.calibration },
-  leaderboard: { name: 'Leaderboard', to: APP_ROUTES.leaderboard },
   guides: { name: 'Guides', to: APP_ROUTES.guides },
   docs: { name: 'Docs', to: APP_ROUTES.docs },
   changelog: { name: 'Changelog', to: APP_ROUTES.changelog },

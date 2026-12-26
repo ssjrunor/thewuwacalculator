@@ -5,12 +5,12 @@
                updates the players' notice and its progress, alerts staff, and records the run (rollout_runs).
 */
 
-// a tick every TICK_MS moves the run: it starts the window at its time, begins the rollout once the notice has
+// a tick every TICK_MS advances the run: it starts the window at its time, begins the rollout once the notice has
 //   spread, counts progress, goes live as soon as every board finished (without waiting for the hourly upkeep), waits
 //   for the standings and D1 to finish before players return, then follows the boards' cleanup
-// boards ask for their budget in their alarms (report); the scorer reports refused deliveries and errors (scorer)
-// a failed step is logged on the run and tried again at the next tick; only a finished go-live or staff (lb rollout
-//   background | abort) reopen the window
+// boards request their budget in their alarms (report); the scorer reports refused deliveries and errors (scorer)
+// a failed step is logged on the run and tried again at the next tick; only a finished go-live or staff (the
+//   background and abort routes) reopen the window
 
 import { DurableObject } from 'cloudflare:workers'
 import type { NoticeRollout } from '@app/contract/api'
@@ -49,7 +49,7 @@ const BOTTLENECKS_KEPT = 200
 export type GovernorAction = 'pause' | 'resume' | 'background' | 'abort'
 
 export class RolloutGovernor extends DurableObject<ApiEnv> {
-  // the latest report of each board since the last tick, the last one stored for lb watch, and finished jobs at the
+  // the latest report of each board since the last tick, the last one stored for the staff view, and finished jobs at the
   // previous tick
   private reports = new Map<number, BoardReport>()
   private lastReports = new Map<number, BoardReport & { at: number }>()
@@ -151,7 +151,7 @@ export class RolloutGovernor extends DurableObject<ApiEnv> {
     return this.view()
   }
 
-  // what lb watch shows
+  // the staff view of the rollout
   async view(): Promise<RunView> {
     const controls = this.controls
     const boards = [...new Set([...controls.keys(), ...this.lastReports.keys()])].sort((a, b) => a - b).map((resonator) => {

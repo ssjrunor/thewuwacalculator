@@ -2,9 +2,8 @@
   Author: Runor Ewhro
   description: reads the card's fixed text by comparing it with stored prints. the bot prints costs, stat names, rolls
                and skill levels from a short list, in one font at fixed whole-pixel places, so each is one of a few
-               pictures (cardText.generated.json, built by scripts/analysis/cardText.mjs). a print is named only when
-               it matches one picture closely and no other nearly as well; anything else (a resized card, a stat the
-               pictures lack) is left to ocr.
+               pictures (cardText.generated.json). a print is named only when it matches one picture closely and no
+               other nearly as well; ocr reads anything else (a resized card, a stat the pictures lack).
 */
 
 export type CardLang = 'en' | 'zh' | 'ja'

@@ -12,10 +12,15 @@ import { useAppStore } from '@/application/state'
 import { selectedCombatScenario } from '@/domain/entities/scenarioLibrary'
 
 export { createRouteChunk } from '@/shared/navigation/routeChunk'
-export const simulationChunk = createRouteChunk(async () => {
+// simulation routes load the selected team's kits, so moving between them keeps one data scope
+async function loadTeamGameData(): Promise<void> {
   const { initGameData, getGameDataMode } = await import('@/data/gameData')
   const team = selectedCombatScenario(useAppStore.getState().combat).team.members
   await initGameData({ mode: getGameDataMode(), resonatorIds: team.map((member) => member.resonatorId) })
+}
+
+export const simulationChunk = createRouteChunk(async () => {
+  await loadTeamGameData()
   return (await import('@/modules/simulation/api/page')).SimulationPage
 })
 export const calibrationChunk = createRouteChunk(async () => (
@@ -24,8 +29,7 @@ export const calibrationChunk = createRouteChunk(async () => (
 export const leaderboardChunk = createRouteChunk(async () => {
   // load the page module and game data concurrently because the page reads data during render
   const page = import('@/modules/leaderboard/entry/page')
-  const { initGameData, getGameDataMode } = await import('@/data/gameData')
-  await initGameData({ mode: getGameDataMode(), resonatorIds: [] })
+  await loadTeamGameData()
   return (await page).LeaderboardPage
 })
 export const guidesChunk = createRouteChunk(async () => (

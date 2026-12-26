@@ -90,6 +90,13 @@ const simulationRoute: RouteObject = {
   })),
 }
 
+// the leaderboard is a simulation route with its own page and sub-routes
+const leaderboardRoute: RouteObject = {
+  path: `${SIMULATION_ROUTES.leaderboard}/*`,
+  loader: prefetchLb,
+  element: lazyRoute(<LeaderboardPage />),
+}
+
 export const rootRoutes: RouteObject[] = [
   {
     path: '/',
@@ -104,6 +111,7 @@ export const rootRoutes: RouteObject[] = [
         children: [
           { index: true, element: lazyRoute(<HomeEntry />) },
           simulationRoute,
+          leaderboardRoute,
           { path: LEGACY_HOME_ROUTE, element: <PreserveLocationRedirect to={APP_ROUTES.home} /> },
           { path: LEGACY_PROGRESSION_ALIAS, element: <PreserveLocationRedirect to={SIMULATION_ROUTES.modulation} /> },
           { path: LEGACY_CALCULATOR_ALIAS, element: <PreserveLocationRedirect to={SIMULATION_ROUTES.modulation} /> },
@@ -120,7 +128,6 @@ export const rootRoutes: RouteObject[] = [
             element: <PreserveLocationRedirect to={SIMULATION_ROUTES.rotation} />,
           },
           { path: APP_ROUTES.calibration, element: lazyRoute(<CalibrationPage />) },
-          { path: `${APP_ROUTES.leaderboard}/*`, loader: prefetchLb, element: lazyRoute(<LeaderboardPage />) },
           { path: LEGACY_SETTINGS_ROUTE, element: <PreserveLocationRedirect to={APP_ROUTES.calibration} /> },
           { path: APP_ROUTES.guides, element: lazyRoute(<GuidesPage />) },
           { path: `${APP_ROUTES.docs}/:topic?`, element: lazyRoute(<DocsPage />) },

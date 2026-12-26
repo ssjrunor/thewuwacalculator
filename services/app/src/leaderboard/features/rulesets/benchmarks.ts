@@ -1,8 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: uploads a ruleset's benchmark cards (scripts/anchorgen benchmarks.ts, sent by `lb benchmarks` and `lb
-               publish`): one file per scenario with the 100% and 200% builds behind its anchors, stored outside the
-               manifest, so a published ruleset accepts them.
+  description: uploads a ruleset's benchmark cards: one file per scenario with the 100% and 200% builds behind its
+               anchors, stored outside the manifest, so a published ruleset accepts them.
 */
 
 import { HttpError, json, readJsonBody } from '../../../platform/http/envelope.ts'

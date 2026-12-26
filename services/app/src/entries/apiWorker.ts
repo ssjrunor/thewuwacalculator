@@ -57,6 +57,7 @@ import { routes as checkRoutes } from '../leaderboard/features/rulesets/checks.t
 import { routes as serviceRoutes } from '../platform/features/service/routes.ts'
 import { shareRoutes } from '../platform/features/shares/routes.ts'
 import { googleRoutes } from '../platform/features/google/routes.ts'
+import { accountDriveRoutes } from '../platform/features/google/accountDrive.ts'
 import { routes as recoveryRoutes } from '../leaderboard/features/service/recovery.ts'
 import { consumeReads, settleDeadReads } from '../leaderboard/features/read/queue.ts'
 import { BACKUP_HOUR, backUpObjects } from '../leaderboard/features/upkeep/backups.ts'
@@ -85,6 +86,7 @@ const platformRoutes: Route[] = [
   ...serviceRoutes,
   ...shareRoutes,
   ...googleRoutes,
+  ...accountDriveRoutes,
   ...sanctionRoutes,
   ...roleRoutes,
   ...actingRoutes,
@@ -123,9 +125,8 @@ export const appRouter = new Router().mount(platformRoutes)
 // the tools and Cloudflare Access (/api/lb/admin) that call them under /api/lb
 export const router = new Router().mount(leaderboardRoutes, { part: 'leaderboard' }).mount(platformRoutes)
 
-// the staff routes at two paths with the same handlers: /admin, behind Cloudflare Access for the tools
-// (tools/lb.mjs), and /staff, for signed-in staff in the app. each handler checks its permission (platform/auth/staff.ts
-// staffOf)
+// the staff routes at two paths with the same handlers: /admin, behind Cloudflare Access for the tools, and /staff,
+// for signed-in staff in the app. each handler checks its permission (platform/auth/staff.ts staffOf)
 const routeOf = (path: string): string => path.startsWith('/staff/') ? `/admin/${path.slice('/staff/'.length)}` : path
 
 export async function handle(request: Request, env: ApiEnv, ctx: ExecutionContext,

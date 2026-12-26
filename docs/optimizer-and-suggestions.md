@@ -1,35 +1,19 @@
-# Optimizer Systems
+# Optimizer and suggestions
 
-## Runtime Assumption
-
-These systems reuse the same canonical scenario and runtime assumptions as the rest of the simulation features:
-
-- active resonator runtime
-- team state
-- enemy state
-- shared effect resolution
-- shared formula system
+Suggestions and the optimizer use the same scenario, team, enemy, effects, and formulas as the rest of Simulation.
 
 ## Suggestions
-
-Primary files:
 
 - [src/engine/suggestions/core.ts](../src/engine/suggestions/core.ts)
 - [src/engine/suggestions/mainStat](../src/engine/suggestions/mainStat)
 - [src/engine/suggestions/setPlan](../src/engine/suggestions/setPlan)
+- [src/engine/suggestions/weapon](../src/engine/suggestions/weapon)
 - [src/engine/suggestions/worker.ts](../src/engine/suggestions/worker.ts)
 - [src/modules/simulation/surfaces/suggestions/results](../src/modules/simulation/surfaces/suggestions/results)
 
-Suggestion results depend on:
-
-- selected target skill
-- current runtime state
-- set conditional state
-- prepared scoring or ranking inputs
+Results depend on the selected skill or rotation, the current runtime, and the state of set conditions.
 
 ## Optimizer
-
-Primary files:
 
 - [src/engine/optimizer/engine.ts](../src/engine/optimizer/engine.ts)
 - [src/engine/optimizer/compiler](../src/engine/optimizer/compiler)
@@ -37,79 +21,48 @@ Primary files:
 - [src/engine/optimizer/results](../src/engine/optimizer/results)
 - [src/engine/optimizer/workers](../src/engine/optimizer/workers)
 
-The optimizer pipeline is:
+1. compile the start payload into a prepared optimizer payload
+2. count the legal combinations
+3. choose the candidate main Echoes
+4. search each candidate group in workers, on the GPU where it is available
+5. turn the compact results into loadouts
 
-1. compile raw start payload into a prepared optimizer payload
-2. count or derive legal search space
-3. choose candidate main echo indices
-4. run worker coordinated search for those candidate groups
-5. optionally use GPU accelerated target or rotation execution where available
-6. materialize compact result refs into user facing loadout results
+## Compile
 
-## Compile Stage
+Compiling turns app state into packed input for the search: the filtered inventory, locked main Echo candidates, the result limit, and the packed context for a target skill or a rotation.
 
-The compile stage is responsible for transforming app state into packed execution input:
-
-- filtered inventory echoes
-- mode specific packed execution payloads
-- locked main candidate indices
-- result limits
-- packed context structures for target or rotation search
-
-## CPU And GPU Execution
-
-Primary directories:
+## CPU and GPU
 
 - [src/engine/optimizer/cpu](../src/engine/optimizer/cpu)
 - [src/engine/optimizer/gpu](../src/engine/optimizer/gpu)
 - [src/engine/optimizer/shaders](../src/engine/optimizer/shaders)
 
-CPU paths provide the baseline packed search execution.
+The CPU search supports every workload. The GPU search handles supported target and rotation workloads: it packs the context into buffers, dispatches the compute pipelines, and reduces the candidates. The worker code chooses between them and reports progress to the store.
 
-GPU paths accelerate supported target and rotation workloads by:
+## Workers
 
-- packing context data into GPU friendly buffers
-- dispatching compute pipelines
-- reducing candidate outputs
+- [pool.ts](../src/engine/optimizer/workers/pool.ts)
+- [poolScheduler.ts](../src/engine/optimizer/workers/poolScheduler.ts)
+- [progressTracker.ts](../src/engine/optimizer/workers/progressTracker.ts)
+- [jobPreparation.ts](../src/engine/optimizer/workers/jobPreparation.ts)
+- [compile.worker.ts](../src/engine/optimizer/workers/compile.worker.ts)
+- [task.worker.ts](../src/engine/optimizer/workers/task.worker.ts)
 
-Worker orchestration decides when those paths are available and how progress is reported back to the store.
+## Results
 
-## Worker Model
+- [collector.ts](../src/engine/optimizer/results/collector.ts)
+- [materialize.ts](../src/engine/optimizer/results/materialize.ts)
 
-Primary files:
-
-- [src/engine/optimizer/workers/pool.ts](../src/engine/optimizer/workers/pool.ts)
-- [src/engine/optimizer/workers/poolScheduler.ts](../src/engine/optimizer/workers/poolScheduler.ts)
-- [src/engine/optimizer/workers/progressTracker.ts](../src/engine/optimizer/workers/progressTracker.ts)
-- [src/engine/optimizer/workers/jobPreparation.ts](../src/engine/optimizer/workers/jobPreparation.ts)
-- [src/engine/optimizer/workers/compile.worker.ts](../src/engine/optimizer/workers/compile.worker.ts)
-- [src/engine/optimizer/workers/task.worker.ts](../src/engine/optimizer/workers/task.worker.ts)
-
-## Result Materialization
-
-Primary files:
-
-- [src/engine/optimizer/results/materialize.ts](../src/engine/optimizer/results/materialize.ts)
-- [src/engine/optimizer/results/collector.ts](../src/engine/optimizer/results/collector.ts)
-
-## Store Coordination
-
-Primary files:
+## Store
 
 - [src/application/state/storeOptimizerRuntime.ts](../src/application/state/storeOptimizerRuntime.ts)
 - [src/application/state/store.ts](../src/application/state/store.ts)
 - [src/application/state/optimizerSlice.ts](../src/application/state/optimizerSlice.ts)
 - [src/application/state/optimizerRunStore.ts](../src/application/state/optimizerRunStore.ts)
 
-The store layer handles:
+The store starts and stops the compile worker, invalidates old runs, sets batch sizes, records progress, and applies a chosen result to the live runtime.
 
-- compile worker lifecycle
-- run invalidation
-- batch sizing
-- progress updates
-- final result application back into live runtime state
-
-## Related Docs
+## Related docs
 
 - [architecture.md](./architecture.md)
 - [calculation-and-runtime-engine.md](./calculation-and-runtime-engine.md)

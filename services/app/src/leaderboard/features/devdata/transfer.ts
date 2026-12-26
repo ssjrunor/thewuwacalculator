@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
-  description: loads a copy of another deployment's leaderboard (scripts/leaderboard/tools/transfer.mjs): boards and
-               registry shards a part at a time (leaderboard/shared/load.ts), and stored objects.
+  description: loads a copy of another deployment's leaderboard: boards and registry shards a part at a time
+               (leaderboard/shared/load.ts), and stored objects.
 */
 
 // the routes require an admin and the TRANSFER_OPEN var set to "1"; a board or shard with existing builds or cards is

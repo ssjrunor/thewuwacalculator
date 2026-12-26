@@ -7,7 +7,6 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import Thewuwacalculator from '@/assets/thewuwacalculator.svg?react'
 import { LINKS, SIMULATION_PAGES } from '@/application/navigation/appIndex'
-import { APP_NAVIGATION } from '@/shared/lib/appRoutes'
 import { AppGoRun } from '@/app/shell/AppGoRun'
 import type { GoStop } from '@/app/shell/AppGoRun'
 import { AppStamp } from '@/app/shell/AppStamp'
@@ -19,11 +18,8 @@ import { Tooltip } from '@/shared/ui/Tooltip'
 import { AccountTools } from '@/application/account/AccountTools'
 import { LbHeadTools, useServiceWord } from '@/modules/leaderboard/entry/head'
 
-// header stops: the simulation surfaces, then the leaderboard
-const HEAD_STOPS: GoStop[] = [
-  ...SIMULATION_PAGES.map((page) => ({ key: page.id, name: page.name, to: page.to })),
-  { key: 'leaderboard', name: APP_NAVIGATION.leaderboard.name, to: APP_NAVIGATION.leaderboard.to },
-]
+// header stops: the simulation pages, the leaderboard last
+const HEAD_STOPS: GoStop[] = SIMULATION_PAGES.map((page) => ({ key: page.id, name: page.name, to: page.to }))
 
 // one state field for both popups makes the drawer and the theme menu mutually exclusive
 type HeadPop = 'drawer' | 'theme' | null

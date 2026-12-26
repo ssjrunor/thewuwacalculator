@@ -1,8 +1,8 @@
 /*
   Author: Runor Ewhro
   description: POST /benchmarks: scores a cell's 100% (bench) and 200% (perfect) builds for the board's stat and DPR
-               readout, from the ruleset's benchmark file (scripts/anchorgen benchmarks.ts). the cell's anchors
-               identify the anchor state, so the scored builds are the ones its anchors were measured on.
+               readout, from the ruleset's benchmark file. the cell's anchors identify the anchor state, so the scored
+               builds are the ones its anchors were measured on.
 */
 
 import type { BuildSnapshot } from '@lb/contract/snapshot'

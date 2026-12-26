@@ -45,7 +45,7 @@ export function AppTools({ simulating = true }: { simulating?: boolean }) {
         </>
       ) : null}
 
-      <Sheet simulating={simulating} />
+      <Sheet />
     </>
   )
 }

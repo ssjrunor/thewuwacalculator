@@ -1,7 +1,6 @@
 /*
   Author: Runor Ewhro
-  description: test data for a local dev database: creates a batch of players, builds, accounts and documents (`lb
-               seed`), and purges a batch (`lb seed purge`).
+  description: creates and purges batches of test players, builds, accounts and documents in a local dev database.
 */
 
 // creating is local dev only, except clones: ordinary scorable builds for a staging load test, made by an admin where
@@ -220,8 +219,8 @@ async function insertSeedRows(context: RouteContext): Promise<Response> {
   if (!batch) throw new HttpError('not_found', 'no such seed batch')
   if (batch.purged_boards != null) throw new HttpError('bad_request', 'this batch is being purged')
   const rows = await readJsonBody<SeedRows>(context.request, MAX_BODY)
-  // each list must be an array; its rows are the seed tool's own (scripts/leaderboard/tools/seed), checked where they
-  // could reach outside this batch: uids, build ids, accounts, follows and profiles
+  // each list must be an array; its rows come from the seed tool and are checked where they could reach outside this
+  // batch: uids, build ids, accounts, follows and profiles
   const listOf = <T>(value: unknown): T[] => Array.isArray(value) ? value as T[] : []
   const now = context.now
   const inBatch = async (uids: string[]) => {

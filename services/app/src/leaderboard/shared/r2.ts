@@ -32,7 +32,7 @@ export const detailPrefix = (rulesetId: string, resonator: number | string) => `
 export const seedTemplateKey = (rulesetId: string, resonator: number | string) => `seed/${rulesetId}/${resonator}/template.json.gz`
 
 // a stored program (src/engine/leaderboard/rotationStore.ts) by its content key, gzipped, with a plain json form that
-// is also read. the bucket's lifecycle rule expires this prefix (OPERATIONS.md)
+// is also read. the bucket's lifecycle rule expires this prefix
 export const rotationKey = (key: string, { gzipped }: { gzipped: boolean }) => `rotation-store/${key}.json${gzipped ? '.gz' : ''}`
 
 // a ruleset file's object: the manifest under its ruleset, any other file by its hash in the manifest, or under the

@@ -1,72 +1,44 @@
-# Features And Pages
+# Features and pages
 
 ## Home
 
-Primary root: [src/modules/home](../src/modules/home)
+Code: [src/modules/home](../src/modules/home). Home includes What's New, organized by release.
 
 ## Simulation
 
-Primary root: [src/modules/simulation](../src/modules/simulation)
+Code: [src/modules/simulation](../src/modules/simulation)
 
-Simulation code is grouped by purpose:
+- `shell`: the route entry, shared providers, imports, and context menus
+- `workspace`: the roster, rail, loadout, and shared board
+- `features`: resonator, weapon, Echo, team, enemy, buff, inventory, import, and result features used on several pages
+- `surfaces`: the pages below
+- `model`, `lib`, and `ui`: presentation logic, helpers, and primitives
+- `api`: the entry points other modules and the router may import
 
-- `shell`: the route boundary, Simulation-wide providers, imports, and context menus
-- `workspace`: the persistent roster, rail, loadout, and shared board
-- `features`: reusable resonator, weapon, Echo, team, enemy, buff, inventory, and result capabilities
-- `surfaces`: route-selectable Modulation, Rotation, Showcase, Optimizer, and Suggestions
-- `model` and `ui`: Simulation presentation logic and primitives
-- `api`: explicit contracts used by app routing or another feature module
+| Page | Purpose |
+| --- | --- |
+| [Modulation](../src/modules/simulation/surfaces/modulation) | Edits progression, weapon, Echoes, active states, and team, and shows live stats and damage. Build evaluation compares the active build with baseline, reference, and maximum builds |
+| [Rotation](../src/modules/simulation/surfaces/rotation) | Builds, simulates, saves, imports, and shares ordered team actions |
+| [Showcase](../src/modules/simulation/surfaces/showcase) | Customizes and exports a build card. Its preferences are saved as `showcaseCards` |
+| [Optimizer](../src/modules/simulation/surfaces/optimizer) | Searches inventory and theoretical Echo combinations for a skill or rotation |
+| [Suggestions](../src/modules/simulation/surfaces/suggestions) | Ranks main stat layouts, Sonata set plans, and weapons for a skill or rotation |
 
-### Modulation
+The shared workspace is in [workspace](../src/modules/simulation/workspace), the inventory in [features/inventory](../src/modules/simulation/features/inventory), and Echo editing in [features/echoes](../src/modules/simulation/features/echoes).
 
-Primary root: [src/modules/simulation/surfaces/modulation](../src/modules/simulation/surfaces/modulation)
+## Leaderboard
 
-Modulation combines character progression, weapon and Echo loadout, active states, team context, live stats, damage, and build evaluation. The evaluation engine produces baseline, active, reference, and maximum builds.
-
-### Rotation
-
-Primary root: [src/modules/simulation/surfaces/rotation](../src/modules/simulation/surfaces/rotation)
-
-Rotation builds, simulates, saves, imports, and shares ordered team actions. Its editor uses the combat scenario and simulation state.
-
-### Showcase
-
-Primary root: [src/modules/simulation/surfaces/showcase](../src/modules/simulation/surfaces/showcase)
-
-UI for customizable build export card. Its visual preferences are stored as `showcaseCards`.
-
-### Optimizer
-
-Primary root: [src/modules/simulation/surfaces/optimizer](../src/modules/simulation/surfaces/optimizer)
-
-Searches inventory and theoretical Echo combinations against a selected skill or rotation target.
-
-### Suggestions
-
-Primary root: [src/modules/simulation/surfaces/suggestions](../src/modules/simulation/surfaces/suggestions)
-
-Ranks main stat layouts, sonata set plans, and weapons against a selected skill or rotation target.
-
-### Shared Workspace And Inventory
-
-Primary roots:
-
-- [src/modules/simulation/workspace](../src/modules/simulation/workspace)
-- [src/modules/simulation/features/inventory](../src/modules/simulation/features/inventory)
-- [src/modules/simulation/features/echoes](../src/modules/simulation/features/echoes)
+Code: [src/modules/leaderboard](../src/modules/leaderboard). It shows ranked builds, player profiles, and activity, and accepts build card submissions. It is its own page, but it loads the Simulation game data because it runs the same calculations.
 
 ## Read
 
-Primary root: [src/modules/read](../src/modules/read)
+Code: [src/modules/read](../src/modules/read). These are Guides, Docs, Changelog, Privacy, and Terms. The authored content is in `src/data/content`.
 
-Guides, Docs, Changelog, Privacy, Terms, etc. Home has a What's New section organized by release. Authored content is in `src/data/content`.
+## Calibration and system
 
-## Calibration And System
+- [src/modules/calibration](../src/modules/calibration): appearance, preferences, exports, and data management
+- [src/modules/system](../src/modules/system): Not Found and error pages
 
-- [src/modules/calibration](../src/modules/calibration): appearance, application preferences, exports and data management.
-- [src/modules/system](../src/modules/system): fallback system pages such as Not Found.
-
-## Related Docs
+## Related docs
 
 - [app-shell-and-routing.md](./app-shell-and-routing.md)
 - [state-and-persistence.md](./state-and-persistence.md)

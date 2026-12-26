@@ -8,7 +8,7 @@ import { canonicalResonatorId } from '@/domain/rotationActions/identities'
 import { teamSlotKey } from './teammateBuilds'
 import { assertScenarioSelectionLimits } from '@/domain/leaderboard/scenarioLimits'
 
-// scripts/leaderboard/data/scenarios.json
+// the authored scenario selections
 export interface ScenariosFile {
   schema: 1
   // team id -> its seats in rotation order
@@ -18,9 +18,8 @@ export interface ScenariosFile {
     teams: string[]
     contextSequence?: number
     // the limit `cap` on this resonator's teammates' crit rate in the fight, before the scored seat's own crit rate buff,
-    // because crit rate past 100% has no effect. `excess` is how far each team slot's fixed build exceeds it
-    // (scripts/leaderboard/tools/teammate-crit.mjs), converted to twice as much crit damage in this resonator's
-    // scenarios
+    // because crit rate past 100% has no effect. `excess` is how far each team slot's fixed build exceeds it,
+    // converted to twice as much crit damage in this resonator's scenarios
     teammateCrit?: { cap: number; excess: Record<string, number> }
     weapons: Array<{ id: string; rank: number; role: WeaponRole }>
   }>

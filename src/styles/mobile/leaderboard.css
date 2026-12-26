@@ -1,0 +1,121 @@
+html.mui .lbd kbd {
+  display: none;
+}
+
+html.mui .lbd-comp {
+  zoom: 1.3;
+  left: calc(12px / 1.3);
+  bottom: calc((12px + env(safe-area-inset-bottom)) / 1.3);
+  width: calc((100vw - 32px) / 1.3 - 2.6rem);
+  transform: none;
+}
+
+html.mui .lbd-comp.open {
+  width: calc((100vw - 24px) / 1.3);
+}
+
+html.mui:has(.lbd-comp.open) .lfq-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html.mui .lfq-btn {
+  zoom: 1.3;
+  left: auto;
+  right: calc(12px / 1.3);
+  bottom: calc((12px + env(safe-area-inset-bottom)) / 1.3);
+}
+
+html.mui .lbd-stack {
+  zoom: 1.3;
+  left: calc(12px / 1.3);
+  bottom: calc((20px + env(safe-area-inset-bottom)) / 1.3 + 2.6rem);
+  width: calc((100vw - 24px) / 1.3);
+}
+
+html.mui .lbd:has(.lbd-comp.open) .lbd-stack {
+  display: none;
+}
+
+html.mui .lfq-box {
+  zoom: 1.3;
+  left: calc(12px / 1.3);
+  bottom: calc((12px + env(safe-area-inset-bottom)) / 1.3);
+  width: calc((100vw - 24px) / 1.3);
+}
+
+html.mui .lfq.on .lfq-box {
+  left: calc(16px / 1.3);
+  bottom: calc((24px + env(safe-area-inset-bottom)) / 1.3);
+  width: calc((100vw - 32px) / 1.3);
+}
+
+html.mui .lfq.on.log .lfq-box {
+  height: calc((100dvh - 140px) / 1.3);
+}
+
+html.mui .lfq-line {
+  width: auto;
+  font-size: 1.1rem;
+}
+
+html.mui .lfq-log p {
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+html.mui .lfq-opts {
+  zoom: 1.3;
+  left: calc(16px / 1.3);
+  bottom: calc((24px + env(safe-area-inset-bottom)) / 1.3 + var(--m) + 1.5rem);
+  max-height: calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 36px) / 1.3 - var(--m) - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: .5rem;
+}
+
+html.mui .lfq.on.menu .lfq-opts {
+  pointer-events: auto;
+}
+
+html.mui .lfq-opt {
+  max-width: calc((100vw - 32px) / 1.3);
+  padding: .7rem 1.2rem;
+}
+
+html.mui .lfq-picked {
+  zoom: 1.3;
+  left: calc(16px / 1.3);
+  bottom: calc((24px + env(safe-area-inset-bottom)) / 1.3 + var(--h) - 1rem);
+  max-width: calc((100vw - 32px) / 1.3);
+}
+
+html.mui .lfq.log .lfq-picked {
+  bottom: calc((100dvh - 116px) / 1.3 - 1rem);
+}
+
+html.mui .lbs .pfe-dock {
+  zoom: 1.3;
+  left: calc(12px / 1.3);
+  right: calc(12px / 1.3);
+  bottom: calc((12px + env(safe-area-inset-bottom)) / 1.3);
+  justify-content: center;
+  translate: none;
+  animation-name: pfe-dock-m;
+}
+
+@keyframes pfe-dock-m {
+  from { translate: 0 160%; opacity: 0 }
+}
+
+html.mui .lkr .lkr-stage {
+  justify-content: safe center;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 12px 40px;
+}
+
+html.mui .lkr .lkr-head {
+  padding: 0 12px;
+  gap: .6rem;
+}
