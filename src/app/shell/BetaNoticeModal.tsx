@@ -113,10 +113,9 @@ export function BetaNoticeModal() {
             <p>
               This is an early preview intended to help shape the new experience. Expect parts of it to change while the beta is public
             </p>
-            <p>IMPORTANT! for your sake and for mine, use this on a computer and not a mobile device. i cannot guarantee what you'll see on mobile if you do. (my best guess is that it looks ass)</p>
+            <p>You can use the app on mobile now, you are permitted. You shouldn't encounter any inaccessible ui feature. if you do, do <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer">report</a> it.</p>
             <p>
-              Found something broken or weird? Tell me on the{' '}
-              <a href={DISCORD_URL} target="_blank" rel="noopener noreferrer">Discord</a>, i can't read your mind.
+              Also added some new features and a guide chapter on the leaderboard. DO CHECK IT OUT!
             </p>
           </div>
 
@@ -125,8 +124,7 @@ export function BetaNoticeModal() {
               Before you continue
             </h3>
             <ul className="bnm__points">
-              <li>Scores can change when the scoring ruleset updates.</li>
-              <li>Builds from uploaded images stay private until you submit it's bot card image address or staff verifies them.</li>
+              <li>Scores can change when the scoring ruleset updates. Do note, this is not specific to the beta, this applies to the leaderboard service as a whole, even after it goes live.</li>
               <li>Boards, builds and accounts may be reset before the main release.</li>
               <li>some of you may find your builds on here already.</li>
             </ul>

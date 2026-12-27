@@ -4,9 +4,11 @@ Every team and weapon the leaderboard scores, by resonator. A scenario is one li
 
 Generated from the scenario and teammate build data.
 
-There are 58 resonators, 247 member/team selections, 185 compositions and 908 scenarios.
+There are 58 resonators, 248 member/team selections, 186 compositions and 912 scenarios.
 
 Each resonator has at most 5 teams and 4 weapons, for at most 20 scenarios. The members of a team share one rotation, and its verification covers all of them.
+
+A 4-star resonator scores every submission at Sequence 6, whatever sequence the build has. The ruleset build refuses a 4-star scenario without that fixed sequence.
 
 In the tables:
 
@@ -62,7 +64,7 @@ In the tables:
 | [Rover: Aero](#rover-aero-1406) | 1406 | 4 | 1 | 4 |
 | [Rover: Electro](#rover-electro-1309) | 1309 | 5 | 4 | 20 |
 | [Rover: Havoc](#rover-havoc-1604) | 1604 | 5 | 3 | 15 |
-| [Rover: Spectro](#rover-spectro-1501) | 1501 | 4 | 4 | 16 |
+| [Rover: Spectro](#rover-spectro-1501) | 1501 | 5 | 4 | 20 |
 | [Sanhua](#sanhua-1102) | 1102 | 5 | 4 | 20 |
 | [Shorekeeper](#shorekeeper-1505) | 1505 | 5 | 2 | 10 |
 | [Sigrika](#sigrika-1412) | 1412 | 4 | 4 | 16 |
@@ -148,7 +150,7 @@ In the tables:
 
 5 teams with 2 weapons: 10 scenarios.
 
-Cards score at Sequence 6.
+Submissions score at Sequence 6.
 
 ### Teams
 
@@ -191,6 +193,8 @@ Cards score at Sequence 6.
 ## Buling (1307)
 
 3 teams with 4 weapons: 12 scenarios.
+
+Submissions score at Sequence 6.
 
 ### Teams
 
@@ -389,6 +393,8 @@ Cards score at Sequence 6.
 ## Danjin (1602)
 
 2 teams with 4 weapons: 8 scenarios.
+
+Submissions score at Sequence 6.
 
 ### Teams
 
@@ -831,6 +837,8 @@ Cards score at Sequence 6.
 
 5 teams with 4 weapons: 20 scenarios.
 
+Submissions score at Sequence 6.
+
 ### Teams
 
 | # | Team ID | Team | Mode | Teammates |
@@ -1033,7 +1041,7 @@ Cards score at Sequence 6.
 
 5 teams with 3 weapons: 15 scenarios.
 
-Cards score at Sequence 6.
+Submissions score at Sequence 6.
 
 ### Teams
 
@@ -1055,7 +1063,7 @@ Cards score at Sequence 6.
 
 ## Rover: Spectro (1501)
 
-4 teams with 4 weapons: 16 scenarios.
+5 teams with 4 weapons: 20 scenarios.
 
 ### Teams
 
@@ -1064,7 +1072,8 @@ Cards score at Sequence 6.
 | 1 | `t547` | Rover: Spectro / Lynae / Phoebe |  | **Lynae** S0 · Spectrum Blaster R1 · Hyvatia · Pact of Neonlight Leap 5pc · Tune Rupture<br>**Phoebe** S0 · Luminous Hymn R1 · Capitaneus · Eternal Radiance 5pc · Absolution |
 | 2 | `t549` | Rover: Spectro / Rebecca / Phoebe |  | **Rebecca** S0 · Skull Thrasher R1 · Reminiscence - Nightmare: Adam Smasher · Shadow of Shattered Dreams 1pc + Heart of Sworn Vigil 2pc + Void Thunder 2pc<br>**Phoebe** S0 · Luminous Hymn R1 · Capitaneus · Eternal Radiance 5pc · Absolution |
 | 3 | `t523` | Rover: Spectro / Lynae / Zani |  | **Lynae** S0 · Spectrum Blaster R1 · Hyvatia · Pact of Neonlight Leap 5pc · Tune Rupture<br>**Zani** S0 · Blazing Justice R1 · Capitaneus · Eternal Radiance 5pc |
-| 4 | `t525` | Rover: Spectro / Rebecca / Zani |  | **Rebecca** S0 · Skull Thrasher R1 · Reminiscence - Nightmare: Adam Smasher · Shadow of Shattered Dreams 1pc + Heart of Sworn Vigil 2pc + Void Thunder 2pc<br>**Zani** S0 · Blazing Justice R1 · Capitaneus · Eternal Radiance 5pc |
+| 4 | `t535` | Rover: Spectro / Shorekeeper / Phoebe |  | **Shorekeeper** S0 · Stellar Symphony R1 · Fallacy of No Return · Rejuvenating Glow 5pc<br>**Phoebe** S0 · Luminous Hymn R1 · Capitaneus · Eternal Radiance 5pc · Absolution |
+| 5 | `t525` | Rover: Spectro / Rebecca / Zani |  | **Rebecca** S0 · Skull Thrasher R1 · Reminiscence - Nightmare: Adam Smasher · Shadow of Shattered Dreams 1pc + Heart of Sworn Vigil 2pc + Void Thunder 2pc<br>**Zani** S0 · Blazing Justice R1 · Capitaneus · Eternal Radiance 5pc |
 
 ### Weapons
 
@@ -1078,6 +1087,8 @@ Cards score at Sequence 6.
 ## Sanhua (1102)
 
 5 teams with 4 weapons: 20 scenarios.
+
+Submissions score at Sequence 6.
 
 ### Teams
 
@@ -1191,7 +1202,7 @@ Teammates are capped at 80% CRIT Rate before Shorekeeper's own buff. CRIT Rate t
 
 1 team with 3 weapons: 3 scenarios.
 
-Cards score at Sequence 6.
+Submissions score at Sequence 6.
 
 ### Teams
 
@@ -1255,7 +1266,7 @@ Cards score at Sequence 6.
 
 1 team with 4 weapons: 4 scenarios.
 
-Cards score at Sequence 6.
+Submissions score at Sequence 6.
 
 ### Teams
 

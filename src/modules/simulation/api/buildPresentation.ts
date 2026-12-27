@@ -6,5 +6,5 @@
 export { BuildRail, type BuildRailModel, type ShowcaseBuildModel } from '../workspace/BuildRail'
 export { buildSonataPlan, statIconSrc, type CssVars } from '../workspace/ui'
 export { makeRailModel } from '../workspace/railModel'
-export { makeStatsView } from '../model/statsView'
+export { makeStatsView, formatStatKeyLabel } from '../model/statsView'
 export { getCvToneColor } from '../features/echoes/lib/metric'

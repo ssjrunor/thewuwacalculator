@@ -22,7 +22,7 @@ const opening = (q: BoardQuery) => !q.offset && !q.team && !q.weapon && !q.regio
 
 // group queries by the second key segment for lbKeys.every
 type Kind = 'boards' | 'live' | 'activity' | 'board' | 'board-stats' | 'board-sample' | 'board-counts' | 'board-pins' | 'build' | 'cell'
-  | 'cell-benchmarks' | 'player' | 'my-profile' | 'profiles' | 'player-social' | 'bookmarks' | 'build-social' | 'feed'
+  | 'cell-benchmarks' | 'cell-compare' | 'player' | 'my-profile' | 'profiles' | 'player-social' | 'bookmarks' | 'build-social' | 'feed'
   | 'presets' | 'staff' | 'pulse' | 'computed'
 
 export const lbKeys = {
@@ -44,6 +44,7 @@ export const lbKeys = {
   build: (buildId: string) => ['lb', 'build', buildId] as const,
   cell: (buildId: string, scenarioId: string) => ['lb', 'cell', buildId, scenarioId] as const,
   cellBenchmarks: (buildId: string, scenarioId: string) => ['lb', 'cell-benchmarks', buildId, scenarioId] as const,
+  cellCompare: (buildId: string, scenarioId: string) => ['lb', 'cell-compare', buildId, scenarioId] as const,
   player: (who: Who) => ['lb', 'player', who.slug ? `p:${who.slug}` : who.uid ? `u:${who.uid}` : `b:${who.buildId}`] as const,
   myProfile: () => ['lb', 'my-profile'] as const,
   profiles: (query: Omit<ProfilesQuery, 'offset'>) => ['lb', 'profiles', query] as const,
@@ -93,7 +94,7 @@ setReadVersions(LB_API, (path) => {
   if (!pulse || path.startsWith('/pulse')) return undefined
   if (path === '/boards' || path.startsWith('/boards?') || path.startsWith('/rulesets/')) return `${pulse.live}.${pulse.boards}`
   // a cell's 100% and 200% builds are fixed for the ruleset
-  if (/\/cells\/[^/]+\/benchmarks/.test(path)) return pulse.live
+  if (/\/cells\/[^/]+\/(benchmarks|compare)/.test(path)) return pulse.live
   const board = /^\/boards\/(\d+)/.exec(path)?.[1]
   if (board) return `${pulse.live}.${pulse.asked === board && pulse.board != null ? `b${pulse.board}` : pulse.boards}.${pulse.people}`
   return `${pulse.live}.${pulse.boards}.${pulse.activity}.${pulse.people}`
@@ -139,6 +140,8 @@ export const lbq = {
   // a cell's 100% and 200% builds, fixed for the ruleset, so hovers read them once a session
   cellBenchmarks: (buildId: string, scenarioId: string) => queryOptions({ queryKey: lbKeys.cellBenchmarks(buildId, scenarioId),
     queryFn: () => lbApi.cellBenchmarks(buildId, scenarioId), staleTime: 30 * 60_000, gcTime: 30 * 60_000 }),
+  cellCompare: (buildId: string, scenarioId: string) => queryOptions({ queryKey: lbKeys.cellCompare(buildId, scenarioId),
+    queryFn: () => lbApi.cellCompare(buildId, scenarioId), staleTime: 30 * 60_000, gcTime: 30 * 60_000 }),
   player: (who: Who) => queryOptions({ queryKey: lbKeys.player(who),
     queryFn: () => who.slug ? lbApi.personPlayer(who.slug) : who.uid ? lbApi.player(who.uid) : lbApi.buildPlayer(who.buildId), gcTime: HOVER_KEEP_MS }),
   myProfile: () => queryOptions({ queryKey: lbKeys.myProfile(), queryFn: () => lbApi.myProfile() }),

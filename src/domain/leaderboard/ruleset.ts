@@ -27,7 +27,7 @@ export interface ScenarioDef {
   // sorted member ids joined by '-'
   teamKey: string
   teamRank: number
-  // fixed sequence for scoring all cards
+  // fixed sequence for scoring every submission
   contextSequence?: number
   members: ScenarioMember[]
   weapon: {

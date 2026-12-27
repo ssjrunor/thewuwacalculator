@@ -3,7 +3,7 @@
   description: sends typed leaderboard requests through the shared API client.
 */
 
-import type { ActivityResponse, ActivityRowsQuery, ActivityRowsResponse, BoardViewResponse, ProfilesQuery, ProfilesResponse, BoardCountsResponse, BoardPinsResponse, BoardQuery, BoardResponse, BoardSampleResponse, BoardStatsResponse, BoardsResponse, CellBenchmarksResponse, CellDetailResponse, BookmarkImportRequest, BuildDetailResponse, BuildHiddenRequest, FeedResponse, FollowImportRequest, FollowsResponse, CardLoginRequest, LiveRulesetResponse, SubmissionStatusResponse, PulseResponse, BookmarksResponse, BuildSocialResponse, StaffReportsResponse, ReportDetailResponse, ReportNote, StaffReport, StaffSubmissionResponse, StaffBuildDetails, StaffUnverifiedResponse, CardPreset, CardPresetRequest, CardPresetsResponse, PlayerProfileResponse, PlayerSocialResponse, ReportRequest, SubmitBuildRequest, SubmitBuildsRequest, SubmitBuildsResponse, SubmitBuildResponse } from '@/domain/leaderboard/api'
+import type { ActivityResponse, ActivityRowsQuery, ActivityRowsResponse, BoardViewResponse, ProfilesQuery, ProfilesResponse, BoardCountsResponse, BoardPinsResponse, BoardQuery, BoardResponse, BoardSampleResponse, BoardStatsResponse, BoardsResponse, CellBenchmarksResponse, CellCompareResponse, CellDetailResponse, BookmarkImportRequest, BuildDetailResponse, BuildHiddenRequest, FeedResponse, FollowImportRequest, FollowsResponse, CardLoginRequest, LiveRulesetResponse, SubmissionStatusResponse, PulseResponse, BookmarksResponse, BuildSocialResponse, StaffReportsResponse, ReportDetailResponse, ReportNote, StaffReport, StaffSubmissionResponse, StaffBuildDetails, StaffUnverifiedResponse, CardPreset, CardPresetRequest, CardPresetsResponse, PlayerProfileResponse, PlayerSocialResponse, ReportRequest, SubmitBuildRequest, SubmitBuildsRequest, SubmitBuildsResponse, SubmitBuildResponse } from '@/domain/leaderboard/api'
 import type { MeResponse, PlayerPatchRequest, DocumentResponse } from '@/domain/app/api'
 import type { CardDoc, ViewsDoc } from '@/domain/leaderboard/documents'
 import { call as serverCall, SERVER, query, type CallInit } from '@/application/server/client'
@@ -32,6 +32,8 @@ export const lbApi = {
   // request the inputs and damage breakdown for a cell outside the best score
   cell: (buildId: string, scenarioId: string) => call<CellDetailResponse>(`/builds/${buildId}/cells/${encodeURIComponent(scenarioId)}`),
   cellBenchmarks: (buildId: string, scenarioId: string) => call<CellBenchmarksResponse>(`/builds/${buildId}/cells/${encodeURIComponent(scenarioId)}/benchmarks`),
+  // f: the reply's format; browsers keep a versioned reply for hours, so a new format needs a new address
+  cellCompare: (buildId: string, scenarioId: string) => call<CellCompareResponse>(`/builds/${buildId}/cells/${encodeURIComponent(scenarioId)}/compare?f=2`),
   player: (uid: string) => call<PlayerProfileResponse>(`/players/${uid}`),
   // one page of the profiles index
   profiles: ({ reverse, ...rest }: ProfilesQuery) => call<ProfilesResponse>(`/profiles${query({ ...rest, reverse: reverse ? 1 : undefined })}`),

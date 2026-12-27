@@ -1953,8 +1953,9 @@ export const gdCtgr: GuideCategory[] = [
           plate(
             'lb-dial',
             [1568, 617],
-            'Head of Phoebe’s board with the dial on Builds',
+            'Head of Phoebe’s board with the dial on Builds and the Suisui and Zani team hovered',
             ['Team, Weapon', 'Rank the builds by their score with that team or weapon. Click it again to clear.', [1.7, 29.8, 28.1, 38.6]],
+            ['Open rotation', 'Hover a team for its names and a link to its rotation on Phrololab. With a weapon picked, the link uses that weapon.', [13.4, 46.5, 16.1, 4.6]],
             ['Lines', 'Each line is a build, and a longer line is a higher score. Click one to go to that build. Large boards show a sample.', [30.2, 55.7, 40.5, 29.4]],
             ['Builds, Stats', 'Switches what the dial shows.', [43.4, 90.2, 13.3, 7.2]],
           ),
@@ -2006,17 +2007,19 @@ export const gdCtgr: GuideCategory[] = [
       article(
         'leaderboard-build',
         'An Open Build',
-        'Compare a build’s scores across teams and weapons.',
+        'Compare a build across teams, weapons and the reference builds.',
         section(
           'Teams and weapons',
           paragraph('Click a row to open its build.'),
           plate(
             'lb-build',
-            [1568, 323],
-            'An open Phoebe build, its owner’s name blurred',
-            ['Board rank', 'The build’s place on the whole board. The numbers on the tabs below are its place with that team or weapon.', [13, 2.7, 17.1, 20.1]],
-            ['Teams', 'The build’s score with each team. Click one to switch the card and the damage below it.', [1.3, 34.3, 97.6, 32.4]],
-            ['Weapons', 'The same for each weapon.', [5.3, 73.2, 89.5, 21.4]],
+            [1568, 331],
+            'An open Phoebe build, its owner’s name blurred, with the Lethean Elegy chip hovered',
+            ['Board rank', 'The build’s place on the whole board. The numbers on the tabs below are its place with that team or weapon.', [13, 3.3, 17.1, 19.7]],
+            ['Teams', 'The build’s score with each team. Click one to switch the card and the damage below it.', [1.3, 35, 97.4, 30.5]],
+            ['Rotation', 'Opens the team’s rotation on Phrololab. It shows when you hover a tab, and stays on the open team.', [19, 32, 1.8, 8.6]],
+            ['Weapons', 'The same for each weapon.', [5.3, 72.8, 89.5, 21]],
+            ['Benchmarks tag', 'Hover a tab or weapon for this tag. It opens Benchmarks for that team or weapon.', [70.7, 88.2, 1.8, 8.6]],
           ),
         ),
         section(
@@ -2031,8 +2034,22 @@ export const gdCtgr: GuideCategory[] = [
           note('While you hover, damage marked team is the whole team’s. Damage marked dpr is the resonator’s own.'),
         ),
         section(
+          'Benchmarks',
+          paragraph('When the pairing you have open has a score, Benchmarks on the bar under the card sets the build beside its 0%, 100% and 200% builds. The tag on a tab or weapon opens the same table for that team or weapon. The builds are made when you first ask, so the first open can take a moment.'),
+          plate(
+            'lb-compare',
+            [1262, 952],
+            'Benchmarks for a Phoebe build with Rover: Spectro, Lynae and Luminous Hymn',
+            ['Columns', 'The 0% build wears no Echoes, only the kit and weapon. 100% and 200% are the two reference builds. Click a column to measure the others against it.', [23.9, 10, 71.1, 10]],
+            ['Echoes', 'The main Echo sits in the ring. Each arc is one Echo in its set’s colour, with its main stat outside. Below are the sets and the main Echo’s name.', [41.6, 21.4, 17.8, 19.7]],
+            ['Gain or loss', 'How each value compares with the column you measure against, which is the build until you click another. Hover a column to read it as a percent.', [59.4, 42.4, 17.8, 50.7]],
+            ['Back to card', 'Returns to the card. The lit tag on the open weapon does the same.', [33.2, 94.9, 13.1, 4]],
+          ),
+          note('DPR and Team DPR are per rotation loop. Stats that are zero in every column are left out. A reference build with the same Echoes as yours is dimmed.'),
+        ),
+        section(
           'Below the tabs',
-          paragraph('The card can be captured or copied as an image. Damage by attack breaks down the resonator’s own damage for the pairing you have open.'),
+          paragraph('The card can be captured or copied as an image. Damage by attack breaks down the resonator’s own damage for the pairing you have open, and its Rotation link opens that team on Phrololab.'),
         ),
       ),
       article(

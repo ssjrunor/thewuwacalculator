@@ -1,10 +1,11 @@
 /*
   Author: Runor Ewhro
-  description: the card image actions of an opened build: customize (the look editor), capture and copy.
+  description: the card image actions of an opened build: customize (the look editor), capture and copy, after the
+               build comparison's switch when the open scenario has a score.
 */
 
 import { useEffect, useMemo, useRef, useState, type ComponentType, type MutableRefObject } from 'react'
-import { Check, ChevronDown, Clipboard, Image as ImageIcon, SlidersHorizontal } from 'lucide-react'
+import { Check, ChevronDown, Clipboard, Image as ImageIcon, Scale, SlidersHorizontal } from 'lucide-react'
 import { TbCameraDown } from 'react-icons/tb'
 import { useScope } from '../core/scope'
 import { openLooks } from '../viewer/looks'
@@ -25,7 +26,7 @@ async function cardPng(card: HTMLElement): Promise<Blob> {
   return renderBuildCardPng(card)
 }
 
-export function CardActions({ cardRef, ready, name, resonatorId, mine }: {
+export function CardActions({ cardRef, ready, name, resonatorId, mine, compare }: {
   cardRef: MutableRefObject<HTMLElement | null>
   // false while the next card is drawn, when the screen still shows the last pairing's
   ready: boolean
@@ -34,6 +35,8 @@ export function CardActions({ cardRef, ready, name, resonatorId, mine }: {
   resonatorId: string
   // customize is for a signed-in owner, because a look is stored on the account
   mine: boolean
+  // the build comparison's switch, absent for a scenario without a score
+  compare?: { on: boolean; toggle: () => void }
 }) {
   const { me } = useScope()
   const customize = mine && Boolean(me?.account)
@@ -109,6 +112,12 @@ export function CardActions({ cardRef, ready, name, resonatorId, mine }: {
 
   return (
     <div className={`cfd${open ? ' open' : ''}`} onClick={(event) => event.stopPropagation()}>
+      {compare ? (
+        <button type="button" className={`cfd-seg cfd-cmp${compare.on ? ' on' : ''}`} aria-pressed={compare.on} onClick={compare.toggle}>
+          <span className="cfd-a" aria-hidden={compare.on}><Scale className="cfd-i" />Benchmarks</span>
+          <span className="cfd-b" aria-hidden={!compare.on}><ImageIcon className="cfd-i" />Back to card</span>
+        </button>
+      ) : null}
       <button type="button" className="cfd-seg cfd-head" aria-expanded={open} aria-label={open ? 'Close card image actions' : 'Card image actions'} onClick={toggle}>
         <span className="cfd-a"><ImageIcon className="cfd-i" />
           <span ref={label} className="cfd-lbl">Card image<b>992 &times; 720</b></span>

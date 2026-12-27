@@ -180,6 +180,26 @@ export interface CellBenchmark {
   team: number | null
 }
 
+// a benchmark card in the build comparison: the echoes it wears, and its scores, null where it did not score
+export interface CompareCard {
+  echoes: BuildSnapshot['echoes']
+  stats: BuildStats | null
+  dpr: number | null
+  team: number | null
+}
+
+// the build comparison for one scenario: the 100% and 200% cards with their echoes, and the 0% build (no echoes)
+export interface CellCompareResponse {
+  scenarioId: string
+  // team damage per loop for the scored build
+  team: number | null
+  energyRegen: CellBenchmarksResponse['energyRegen']
+  // the scenario with no echoes; null where it does not score
+  baseline: CellBenchmark | null
+  bench: CompareCard | null
+  perfect: CompareCard | null
+}
+
 // 100% and 200% benchmark builds for the scored build's anchor state
 export interface CellBenchmarksResponse {
   scenarioId: string

@@ -32,6 +32,25 @@
 .lbs .xt-dp { display: flex; gap: 8px; font: 11px var(--mono); color: var(--say); white-space: nowrap }
 .lbs .xt-dp em { font-style: normal; color: var(--whisper); overflow: hidden; text-overflow: ellipsis }
 .lbs .xt-st { font-size: 12.5px; color: var(--whisper) }
+.lbs .xt-c { position: relative; display: grid; min-width: 0 }
+.lbs .xt-go { position: absolute; z-index: 3; top: -7px; right: -3px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); color: var(--muted); opacity: 0; pointer-events: none; transform: translateY(3px) scale(.9); transition: opacity .16s, transform .22s var(--ease), color .15s, box-shadow .15s }
+.lbs .xt-go svg { width: 11px; height: 11px }
+.lbs .xt-c:is(:hover, :focus-within, :has(> .xt-tab.on)) .xt-go { opacity: 1; pointer-events: auto; transform: none }
+.lbs .xt-go:hover { color: var(--res-ink); box-shadow: inset 0 0 0 1px var(--res) }
+.lbs .xt-go:focus-visible { outline: 2px solid var(--res); outline-offset: 2px }
+.lbs .xt-tip { position: absolute; right: 0; bottom: calc(100% + 6px); padding: 5px 8px; border-radius: 6px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--hair-2); font: 11px var(--mono); color: var(--say); white-space: nowrap; opacity: 0; pointer-events: none; transform: translateY(2px); transition: opacity .14s, transform .2s var(--ease) }
+.lbs .xt-go:is(:hover, :focus-visible) .xt-tip { opacity: 1; transform: none }
+.lbs .xw-k { position: relative; display: grid; min-width: 0 }
+.lbs .xb-bm { position: absolute; z-index: 3; right: -3px; bottom: -7px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: var(--bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); color: var(--muted); opacity: 0; pointer-events: none; transform: translateY(-3px) scale(.9);
+  transition: opacity .16s, transform .22s var(--ease), color .15s, box-shadow .15s }
+.lbs .xb-bm svg { width: 11px; height: 11px }
+.lbs :is(.xt-c, .xw-k):is(:hover, :focus-within) .xb-bm, .lbs .xb-bm.on { opacity: 1; pointer-events: auto; transform: none }
+.lbs .xb-bm:hover { color: var(--res-ink); box-shadow: inset 0 0 0 1px var(--res) }
+.lbs .xb-bm.on { color: var(--res-ink); background: color-mix(in srgb, var(--res) 16%, var(--bg)); box-shadow: inset 0 0 0 1px var(--res) }
+.lbs .xb-bm:focus-visible { outline: 2px solid var(--res); outline-offset: 2px }
+.lbs .xb-tip { right: calc(100% + 6px); bottom: auto; top: 50%; transform: translate(2px, -50%) }
+.lbs .xb-bm:is(:hover, :focus-visible) .xb-tip { opacity: 1; transform: translateY(-50%) }
 .lbs .xf { display: grid; justify-items: center; gap: 16px; padding: 16px 0 18px; border: 1px solid var(--hair); border-radius: 0 14px 14px 14px; background: var(--head) }
 .lbs .xf.bare { padding: 0; border: 0; background: none }
 .lbs .xw { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; width: 992px }
@@ -113,6 +132,10 @@
 .lbs .xb-hd h3 { margin: 0; font-size: 15px; font-weight: 700 }
 .lbs .xb-hd span { font-size: 12.5px; color: var(--whisper) }
 .lbs .xb-hd .r { margin-left: auto; font: 11px var(--mono) }
+.lbs .xb-hd .xb-rot { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--mono); color: var(--say) }
+.lbs .xb-hd .xb-rot svg { width: 12px; height: 12px }
+.lbs .xb-hd .xb-rot ~ .r { margin-left: 0 }
+.lbs .xb-sep { align-self: center; width: 1px; height: 12px; background: var(--hair-2) }
 .lbs .afl { display: grid; grid-template-columns: 210px minmax(0, 1fr); padding: 0 10px }
 .lbs .afl-g { display: contents }
 .lbs .afl-k { display: grid; align-content: start; gap: 2px; padding: 5px 0 0; border-top: 1px solid var(--line) }
@@ -136,7 +159,7 @@
 .lbs .afl-axis span:first-child { transform: none }
 .lbs .afl-axis span:last-child { transform: translateX(-100%) }
 .lbs .afl-none { margin: 0; padding: 0 10px; color: var(--whisper) }
-:is(.reduce-animation, .no-entrance-anim) .lbs :is(.xt-tab, .xw-c, .fcard > .k-cardbox) { transition: none }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.xt-tab, .xw-c, .fcard > .k-cardbox, .xt-go, .xt-tip, .xb-bm) { transition: none }
 :is(.reduce-animation, .no-entrance-anim) .lbs :is(.row.brow, .tag, .act, .wells .k-well, .k-kit img, .k-sets img) { transform: none !important; transition: none }
 .lbs .k-av img { width: 20px; height: 20px; border-radius: 50%; margin-left: -5px; box-shadow: 0 0 0 2px var(--panel) }
 .lbs .k-av img:first-child { margin-left: 0 }
@@ -179,3 +202,94 @@
 .lrp .rpb button { font: inherit; border: 0; background: none; color: var(--say); cursor: pointer }
 .lrp .rpb .sbm-btn { font-size: 12px; font-weight: 600 }
 .lrp .rpb .sbm-btn.solid { background: var(--text); color: var(--amdl-bg, var(--bg)) }
+
+.lbs .cfd-cmp > span { padding: 0 14px 0 15px }
+.lbs .cfd-cmp .cfd-a .cfd-i { color: var(--res) }
+.lbs .cfd-cmp.on > .cfd-a { transform: translateY(-100%); opacity: 0 }
+.lbs .cfd-cmp.on > .cfd-b { transform: none; opacity: 1 }
+.lbs .cfd-cmp::after { content: ''; position: absolute; right: 0; top: 50%; width: 1px; height: 14px; margin-top: -7px; background: var(--hair-2) }
+.lbs .fcard.cmpo-on > .fcard-wait { display: none }
+.lbs .fcard.cmpo-on > .k-cardbox { filter: blur(26px) brightness(.3) saturate(1.25); transform: scale(1.05); transition: opacity .18s, filter .5s var(--ease), transform .6s var(--ease) }
+.lbs .cmpo { --c-build: var(--res); --c-0: #939393; --c-100: #b9cd2f; --c-200: #ff0033; --tk: color-mix(in srgb, var(--res) 85%, #fff);
+  position: absolute; inset: 0; z-index: 2; padding: 22px 40px 34px; box-sizing: border-box; color: var(--text); animation: cmpo-show .3s .1s both }
+@keyframes cmpo-show { from { opacity: 0 } }
+.lbs .cmpo-ttl { display: flex; align-items: center; gap: 14px; margin: 0 0 4px }
+.lbs .cmpo-ttl i { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 34%, transparent)) }
+.lbs .cmpo-ttl i:last-child { background: linear-gradient(270deg, transparent, color-mix(in srgb, var(--text) 34%, transparent)) }
+.lbs .cmpo-ttl h3 { margin: 0; font-size: 14px; font-weight: 600; white-space: nowrap }
+.lbs .cmpo-sub { margin: 0 0 12px; text-align: center; font-size: 12px; color: var(--muted) }
+.lbs .cmpo-grid { position: relative; display: grid; grid-template-columns: 190px repeat(4, minmax(0, 1fr)); font-size: 13px }
+.lbs .cmpo-row { display: contents }
+.lbs .cmpo-row > * { display: flex; align-items: center; min-height: 28px }
+.lbs .cmpo-row.z > * { background: color-mix(in srgb, var(--text) 4%, transparent) }
+.lbs .cmpo-row.z > :first-child { border-radius: 2px 0 0 2px }
+.lbs .cmpo-row.z > :last-child { border-radius: 0 2px 2px 0 }
+.lbs .cmpo-row:not(.cmpo-hd, .cmpo-gear):hover > * { background: color-mix(in srgb, var(--text) 7%, transparent) }
+.lbs .cmpo-k { gap: 9px; padding-left: 10px; color: color-mix(in srgb, var(--text) 66%, transparent); white-space: nowrap }
+.lbs .cmpo-row:hover .cmpo-k { color: var(--text) }
+.lbs .cmpo-g { display: inline-block; flex: none; width: .7rem; height: .7rem; background: var(--gc, color-mix(in srgb, var(--muted) 55%, var(--text)));
+  -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat }
+.lbs .cmpo-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.lbs .cmpo-tk { position: absolute; left: 0; top: 0; pointer-events: none; --l: 11px;
+  background:
+    linear-gradient(var(--tk), var(--tk)) left top / var(--l) 1.5px no-repeat, linear-gradient(var(--tk), var(--tk)) left top / 1.5px var(--l) no-repeat,
+    linear-gradient(var(--tk), var(--tk)) right top / var(--l) 1.5px no-repeat, linear-gradient(var(--tk), var(--tk)) right top / 1.5px var(--l) no-repeat,
+    linear-gradient(var(--tk), var(--tk)) left bottom / var(--l) 1.5px no-repeat, linear-gradient(var(--tk), var(--tk)) left bottom / 1.5px var(--l) no-repeat,
+    linear-gradient(var(--tk), var(--tk)) right bottom / var(--l) 1.5px no-repeat, linear-gradient(var(--tk), var(--tk)) right bottom / 1.5px var(--l) no-repeat;
+  transition: transform .42s var(--ease), width .42s var(--ease) }
+.lbs .cmpo-me { position: absolute; left: 0; top: 0; pointer-events: none; background: color-mix(in srgb, var(--res) 6%, transparent);
+  transition: transform .42s var(--ease), width .42s var(--ease) }
+.lbs .cmpo-hd > * { min-height: 0; padding: 0 }
+.lbs .cmpo-hd button { appearance: none; margin: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; width: 100%; height: 100%; padding: 10px 0 8px; outline: none }
+.lbs .cmpo-grid [data-k] { cursor: pointer }
+.lbs .cmpo-hd .n { font: 11px var(--mono); color: var(--say) }
+.lbs .cmpo-hd .n::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 1px; background: var(--c); vertical-align: 1px }
+.lbs .cmpo-hd .is-build { --c: var(--c-build) }
+.lbs .cmpo-hd .is-baseline { --c: var(--c-0) }
+.lbs .cmpo-hd .is-bench { --c: var(--c-100) }
+.lbs .cmpo-hd .is-perfect { --c: var(--c-200) }
+.lbs .cmpo-hd .s { font: 21px/1.15 var(--game-font) }
+.lbs .cmpo-hd .p { font: 10.5px var(--mono); color: var(--muted) }
+.lbs .cmpo-hd button:focus-visible .n { text-decoration: underline; text-underline-offset: 3px }
+.lbs .cmpo-gear > * { flex-direction: column; justify-content: flex-start; min-width: 0; height: 172px; min-height: 0; padding: 12px 6px; box-sizing: border-box; text-align: center }
+.lbs .cmpo-gear .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; height: 30px;
+  font-size: 12px; font-weight: 500; line-height: 15px; text-wrap: balance; overflow-wrap: break-word }
+.lbs .cmpo-seal { position: relative; flex: none; width: 112px; height: 96px }
+.lbs .cmpo-seal > svg { position: absolute; inset: 0; fill: none; stroke-width: 2; stroke-linecap: round }
+.lbs .cmpo-seal path.none { stroke: var(--hair-2); stroke-dasharray: 2 3 }
+.lbs .cmpo-por { position: absolute; left: 31px; top: 23px; width: 50px; height: 50px; overflow: hidden; border-radius: 50%;
+  background: radial-gradient(circle at 50% 72%, color-mix(in srgb, var(--k, transparent) 30%, transparent), transparent 70%) }
+.lbs .cmpo-por > img { width: 100%; height: 100%; object-fit: cover }
+.lbs .cmpo-por.none::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 1px; margin-left: -7px; background: var(--hair-2); transform: rotate(-45deg) }
+.lbs .cmpo-sk { position: absolute; display: grid; place-items: center; width: 13px; height: 13px }
+.lbs .cmpo-sk .cmpo-g { width: 12px; height: 12px }
+.lbs .cmpo-sk.lead .cmpo-g { width: 13px; height: 13px }
+.lbs .cmpo-ss { display: flex; align-items: center; justify-content: center; gap: 10px; height: 16px; margin: 2px 0 6px }
+.lbs .cmpo-gear .nm.none { display: flex; flex-direction: column; align-items: center; gap: 1px }
+.lbs .cmpo-gear .nm.none > .cmpo-dim { font-size: 11px; font-weight: 400; line-height: 14px }
+.lbs .cmpo-set { display: inline-flex; align-items: center; gap: 3px; font: 500 10.5px var(--mono); color: var(--say); white-space: nowrap }
+.lbs .cmpo-set > img { width: 14px; height: 14px; object-fit: contain }
+.lbs .cmpo-set > b { font-weight: 500 }
+.lbs .cmpo-same { opacity: .45 }
+.lbs .cmpo-v { display: grid !important; grid-template-columns: minmax(0, 1fr) 74px; column-gap: 8px; padding-right: 4px }
+.lbs .cmpo-v > b { font: 500 12.5px var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap }
+.lbs .cmpo-v.me { grid-template-columns: minmax(0, 1fr); padding-right: 0 }
+.lbs .cmpo-v.me > b { font-weight: 700; text-align: center }
+.lbs .cmpo-v.me > s { display: none }
+.lbs .cmpo-v > s { font: 10.5px var(--mono); font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap }
+.lbs .cmpo-v > s > i { font-style: normal; animation: cmpo-gap .32s var(--ease) both }
+.lbs .cmpo-v > s > .up { color: #6fd08c }
+.lbs .cmpo-v > s > .dn { color: #e8827a }
+.lbs .cmpo-v > s > .eq { color: var(--muted) }
+@keyframes cmpo-gap { from { opacity: 0; transform: translateX(-3px) } }
+.lbs .cmpo-dim { color: var(--muted) }
+.lbs .cmpo-pl { position: relative; display: block; width: 56px; max-width: 100%; height: 1px; margin-left: auto; overflow: hidden; background: color-mix(in srgb, var(--text) 8%, transparent) }
+.lbs .cmpo-gear .cmpo-pl { width: 72px; margin: 0 }
+.lbs .cmpo-pl::after { content: ''; position: absolute; top: 0; left: -40%; width: 40%; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 55%, transparent), transparent);
+  animation: cmpo-sweep 1.15s var(--ease) infinite; animation-delay: calc(var(--i, 0) * 90ms) }
+@keyframes cmpo-sweep { to { left: 100% } }
+.lbs .cmpo-in { animation: cmpo-in .4s var(--ease) both; animation-delay: calc(var(--i, 0) * 60ms) }
+@keyframes cmpo-in { from { opacity: 0; transform: translateY(4px) } }
+.lbs .cmpo-ft { min-height: 15px; margin: 8px 0 0; font-size: 11.5px; color: var(--muted); text-align: right }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.cmpo, .cmpo-in, .cmpo-pl::after, .cmpo-v > s > i) { animation: none }
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.cmpo-tk, .cmpo-me, .fcard.cmpo-on > .k-cardbox) { transition: none }

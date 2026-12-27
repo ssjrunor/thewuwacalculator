@@ -112,8 +112,8 @@ The number sent for Discord linked roles is 2 for a best listed score of 150 or 
 ## Scenarios
 
 A scenario is the scored resonator, a team, a weapon at a fixed rank and the team's rotation. Limited five-star weapons are at R1 and
-the rest at R5 (`weaponRank.ts`). A resonator has up to 5 teams and 4 weapons. There are 58 resonators, 247 member/team selections, 185
-compositions and 908 scenarios, 3 to 20 per resonator.
+the rest at R5 (`weaponRank.ts`). A resonator has up to 5 teams and 4 weapons. There are 58 resonators, 248 member/team selections, 186
+compositions and 912 scenarios, 3 to 20 per resonator.
 
 The teams and rotations began as a copy of Riley's compositions (Riley31415/wuwa_calc) and are edited here since. Each team has one action
 plan with an opener and three loop passes. `src/engine/rotationGen` interprets a plan for a scenario into a rotation program. The same
@@ -122,15 +122,15 @@ snapshot, scenario and ruleset give a byte-identical program, and each score rec
 The scored seat takes the card's echoes and sequence with the scenario's weapon. Every member is level 90 with skills and traces maxed. The
 enemy is the calculator's evaluation enemy with the team's Tune Strain limit.
 
-The rotations were compared with Riley's on matched builds. Every member of all 205 captured teams is within ±1% with equipped Echo attacks
-excluded, for all 908 offered weapon variants. The app does not run equipped Echo attacks. A total can hide opposite errors between attacks, so
+The rotations were compared with Riley's on matched builds. Every member of all 206 captured teams is within ±1% with equipped Echo attacks
+excluded, for all 912 offered weapon variants. The app does not run equipped Echo attacks. A total can hide opposite errors between attacks, so
 connected attack families were compared separately.
 
 <a id="teammate-builds"></a>
 
 ### Teammate builds
 
-Each teammate seat has one fixed, maxed build: 546 seats on 147 stat layouts. They were derived on 2026-11-03 from Prydwen's Build tab for
+There are 549 seats with fixed, maxed builds across 150 stat layouts. They were derived on 2026-11-03 from Prydwen's Build tab for
 each resonator. Seats added later were filled from the pinned s0r1 presets, rounded to legal rolls.
 
 | Part | How it was chosen |

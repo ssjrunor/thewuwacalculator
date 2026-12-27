@@ -11,7 +11,7 @@ import { deleteBuild, ownedBuild, setOwnerHidden, visibleBuild } from './lifecyc
 import { getPlayer, sessionUids } from '../../../platform/db/identity.ts'
 import { ownedOrPublicJson } from '../../../platform/http/cache.ts'
 import { unpackStats } from '../../shared/statsPack.ts'
-import { cellBenchmarks } from './benchmarks.ts'
+import { cellBenchmarks, cellCompare } from './benchmarks.ts'
 import { boardVersion, read } from '../boards/versions.ts'
 import { buildDetail, cellDetail } from './detail.ts'
 import { playerProfile } from '../people/profile.ts'
@@ -61,14 +61,18 @@ async function getCellDetail(context: RouteContext): Promise<Response> {
 }
 
 // one cell's 100% and 200% benchmark builds beside the build, for the board's stat and dpr readout
-async function getCellBenchmarks(context: RouteContext): Promise<Response> {
+// the cell's benchmark pair (`compare`: with echoes and the 0% build), for the build's own energy regen and damage
+async function cellReplyOf(context: RouteContext, of: typeof cellBenchmarks | typeof cellCompare): Promise<Response> {
   const { ref, view, shared } = await visibleBuild(context)
   if (!view.row.rulesetId) throw new HttpError('not_found', 'no boards yet')
   return ownedOrPublicJson(read(context, `board:${ref.resonator}`, boardVersion(context, ref.resonator)), !shared, DETAIL_CACHE_S,
-    () => cellBenchmarks(context.env, ref.resonator, ref.id, view.row.rulesetId!, context.params.scenarioId, view.row.detailId, view.row.seq,
+    () => of(context.env, ref.resonator, ref.id, view.row.rulesetId!, context.params.scenarioId, view.row.detailId, view.row.seq,
       view.row.stats ? unpackStats(view.row.stats).energyRegen : null,
       view.cells.find((cell) => `${view.row.rulesetId}:${cell.key}` === context.params.scenarioId)?.damage ?? null))
 }
+
+const getCellBenchmarks = (context: RouteContext) => cellReplyOf(context, cellBenchmarks)
+const getCellCompare = (context: RouteContext) => cellReplyOf(context, cellCompare)
 
 export const routes: Route[] = [
   ['GET', '/players/me/profile', ownProfile],
@@ -77,4 +81,5 @@ export const routes: Route[] = [
   ['GET', '/builds/:id', getBuildDetail],
   ['GET', '/builds/:id/cells/:scenarioId', getCellDetail],
   ['GET', '/builds/:id/cells/:scenarioId/benchmarks', getCellBenchmarks],
+  ['GET', '/builds/:id/cells/:scenarioId/compare', getCellCompare],
 ]

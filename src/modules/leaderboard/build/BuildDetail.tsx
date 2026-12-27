@@ -4,6 +4,7 @@
 */
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ArrowUpRight, Scale } from 'lucide-react'
 import { useQueries } from '@tanstack/react-query'
 import { teamDamageOf, type BuildDetailResponse, type CellDetailResponse, type ScenarioCell } from '@/domain/leaderboard/api'
 import AppLdrVrly from '@/shared/ui/AppLoaderOverlay'
@@ -25,6 +26,8 @@ import { PlayerRef } from '../core/ui/Ref'
 import { DamageWaterfall } from './DamageWaterfall'
 import { formatTruncCompact } from '@/shared/lib/number'
 import { loadCard, loadCell, loadDetail, useComputed } from './cardLoad'
+import { rotationUrl } from '../core/rotationLink'
+import { CompareBuilds } from './CompareBuilds'
 
 // the row fields an opened build reads: a scored board row, or an upload without a rank
 export type Opened = Pick<Listed, 'buildId' | 'resonatorId' | 'formId' | 'uid' | 'slug' | 'name' | 'anonymous' | 'region' | 'at' | 'total'> & {
@@ -104,9 +107,52 @@ const teamLine = (teamDpr: number | null) => {
 const teamDprFrom = (cell: ScenarioCell, detail: CellDetailResponse | undefined): number | null =>
   teamDamageOf(cell.dpr, cell.scenario.resonatorId, detail?.contribution?.team)
 
+// scrolls just far enough to show a build's open benchmarks: down until the table's foot clears whatever floats over the
+// bottom of the page, and never so far that the table's head goes under what covers its top: fixed or stuck layers
+// found at the card's column, and sticky headers above the build, where they will stick
+function revealBenchmarks(exin: Element) {
+  const card = exin.querySelector('.fcard')
+  if (!card) return
+  let scroller: Element = document.scrollingElement ?? document.documentElement
+  for (let node = card.parentElement; node; node = node.parentElement) {
+    const overflow = getComputedStyle(node).overflowY
+    if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight) { scroller = node; break }
+  }
+  const view = scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect()
+  const box = card.getBoundingClientRect()
+  const x = box.left + box.width / 2
+  // a sticky or fixed layer over the card's column at y
+  const covered = (y: number) => {
+    for (let node = document.elementFromPoint(x, y); node && node !== scroller; node = node.parentElement) {
+      const position = getComputedStyle(node).position
+      if (position === 'sticky' || position === 'fixed') return true
+    }
+    return false
+  }
+  // the lowest layer in the top band and the highest in the bottom band, past any gaps between layers
+  let top = view.top
+  for (let y = view.top + 1; y < view.top + 320; y += 4) if (covered(y)) top = y + 4
+  // a sticky header above the build covers the top only once it sticks: its offset and height then
+  for (let node: Element | null = card; node && node !== scroller; node = node.parentElement) {
+    for (let before = node.previousElementSibling; before; before = before.previousElementSibling) {
+      const style = getComputedStyle(before)
+      if (style.position === 'sticky' && style.top !== 'auto') top = Math.max(top, view.top + parseFloat(style.top) + before.getBoundingClientRect().height)
+    }
+  }
+  let bottom = view.bottom
+  for (let y = view.bottom - 1; y > view.bottom - 240; y -= 4) if (covered(y)) bottom = y - 4
+  // the table ends in the overlay's bottom padding
+  const foot = box.bottom - 34
+  const head = (exin.querySelector('.cmpo-grid')?.getBoundingClientRect().top ?? box.top) - 6
+  const by = Math.min(foot - bottom, head - top)
+  if (by > 0) scroller.scrollBy({ top: by, behavior: document.documentElement.classList.contains('reduce-animation') ? 'auto' : 'smooth' })
+}
+
 export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; children?: ReactNode }) {
   const { me } = useScope()
   const [pick, setPick] = useState<string | null>(null)
+  // the build comparison over the card, which follows the open scenario
+  const [comparing, setComparing] = useState(false)
   const detail = useComputed(x.buildId, () => loadDetail(x.buildId))
   const d = detail.value
   // the player's account, when the row or the detail has one
@@ -163,7 +209,24 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
     <span className="rc-bar" aria-hidden="true" style={{ '--sw': along(score), '--op': picked?.score != null ? along(picked.score) : '-10%', ...scoreInk(score) } as CSSProperties}><i /></span>
   )
   const weapon = picked ? wpnOf(picked.scenario.weaponId) : null
+  const rotation = picked ? rotationUrl(picked.scenario.id) : null
   const level = d?.snapshot.resonator.level ?? 90
+  const compareOn = comparing && !!d && !!picked && !!team
+  // a team tab's or weapon chip's corner tag: opens that scenario's benchmarks (a team's is its tab's scenario) and brings
+  // the card into view; the lit chip tag, on the scenario they show, returns to the card
+  const benchTag = (id: string, label: string, lit: boolean) => (
+    <button type="button" className={`xb-bm${lit ? ' on' : ''}`} aria-pressed={lit} aria-label={lit ? 'Back to card' : `Benchmarks for ${label}`}
+      onClick={(event) => {
+        if (lit) { setComparing(false); return }
+        setPick(id)
+        setComparing(true)
+        // once the benchmarks are drawn over the card
+        const exin = event.currentTarget.closest('.exin')
+        if (exin) requestAnimationFrame(() => requestAnimationFrame(() => revealBenchmarks(exin)))
+      }}>
+      <Scale aria-hidden="true" /><span className="xt-tip xb-tip" aria-hidden="true">{lit ? 'back to card' : 'benchmarks'}</span>
+    </button>
+  )
 
   return (
     <div className="exin" onClick={(event) => event.stopPropagation()}>
@@ -197,10 +260,19 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
               const names = t.mates.map(resName).join(' / ')
               const swap = peekWeapon ? withWeapon(t, peekWeapon) : null
               const head = headOf(t)
+              const url = rotationUrl((head ?? t.cells[0]!).scenario.id)
+              const go = url ? (
+                <a className="xt-go" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${names} rotation on Phrololab`}>
+                  <ArrowUpRight aria-hidden="true" /><span className="xt-tip" aria-hidden="true">rotation on Phrololab</span>
+                </a>
+              ) : null
               if (!head) return (
-                <span key={t.key} className="xt-tab dead" title={`${names}: ${unscoredText(d, t.cells)}`}>
-                  <span className="xt-who"><span className="k-av">{t.mates.map((id) => <img key={id} src={resThumb(id)} alt="" decoding="async" />)}</span><span className="xt-nm">{names}</span></span>
-                  <span className="xt-st">{unscoredText(d, t.cells)}</span>
+                <span key={t.key} className="xt-c" role="presentation">
+                  <span className="xt-tab dead" title={`${names}: ${unscoredText(d, t.cells)}`}>
+                    <span className="xt-who"><span className="k-av">{t.mates.map((id) => <img key={id} src={resThumb(id)} alt="" decoding="async" />)}</span><span className="xt-nm">{names}</span></span>
+                    <span className="xt-st">{unscoredText(d, t.cells)}</span>
+                  </span>
+                  {go}
                 </span>
               )
               const shownTop = swap ?? head
@@ -208,19 +280,23 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
               const teamOn = !!swap || peekTeam === t
               const line = teamLine(teamDpr(shownTop))
               return (
-                <button key={t.key} className={`xt-tab${on ? ' on' : ''}${head.scenario.id === best?.scenario.id ? ' best' : ''}${swap ? ' rc-alt' : ''}${peekTeam === t ? ' rc-src' : ''}${teamOn ? ' rc-team' : ''}`} role="tab" aria-selected={on}
-                  style={teamOn ? { '--fit': line.fit } as CSSProperties : undefined}
-                  title={`${names} with ${wpnOf(head.scenario.weaponId)?.name ?? 'its weapon'}`} onClick={() => { if (!on) setPick(head.scenario.id) }}
-                  onPointerEnter={peekOn({ team: t.key })} onPointerLeave={peekOff} onFocus={peekOn({ team: t.key })} onBlur={peekOff}>
-                  <span className="xt-who"><span className="k-av">{t.mates.map((id) => <img key={id} src={resThumb(id)} alt="" decoding="async" />)}</span><span className="xt-nm">{names}</span></span>
-                  {swap ? <span className="xt-rk"><VsOpen cell={swap} open={picked} /></span>
-                    : head.rank != null ? <span className="xt-rk">#{grp(head.rank)}</span> : null}
-                  <div className="xt-g">
-                    <span className="xt-dp">{teamOn ? <>{line.text} <em>team</em></> : <>{head.dpr != null ? grp(head.dpr) : '-'} <em>dpr</em></>}</span>
-                    <span className="xt-sc" style={scoreInk(shownTop.score!)}><Rolling text={pct1(shownTop.score!)} /></span>
-                  </div>
-                  {bar(shownTop.score!)}
-                </button>
+                <span key={t.key} className="xt-c" role="presentation">
+                  <button className={`xt-tab${on ? ' on' : ''}${head.scenario.id === best?.scenario.id ? ' best' : ''}${swap ? ' rc-alt' : ''}${peekTeam === t ? ' rc-src' : ''}${teamOn ? ' rc-team' : ''}`} role="tab" aria-selected={on}
+                    style={teamOn ? { '--fit': line.fit } as CSSProperties : undefined}
+                    title={`${names} with ${wpnOf(head.scenario.weaponId)?.name ?? 'its weapon'}`} onClick={() => { if (!on) setPick(head.scenario.id) }}
+                    onPointerEnter={peekOn({ team: t.key })} onPointerLeave={peekOff} onFocus={peekOn({ team: t.key })} onBlur={peekOff}>
+                    <span className="xt-who"><span className="k-av">{t.mates.map((id) => <img key={id} src={resThumb(id)} alt="" decoding="async" />)}</span><span className="xt-nm">{names}</span></span>
+                    {swap ? <span className="xt-rk"><VsOpen cell={swap} open={picked} /></span>
+                      : head.rank != null ? <span className="xt-rk">#{grp(head.rank)}</span> : null}
+                    <div className="xt-g">
+                      <span className="xt-dp">{teamOn ? <>{line.text} <em>team</em></> : <>{head.dpr != null ? grp(head.dpr) : '-'} <em>dpr</em></>}</span>
+                      <span className="xt-sc" style={scoreInk(shownTop.score!)}><Rolling text={pct1(shownTop.score!)} /></span>
+                    </div>
+                    {bar(shownTop.score!)}
+                  </button>
+                  {go}
+                  {benchTag(head.scenario.id, names, false)}
+                </span>
               )
             })}
           </div>
@@ -245,7 +321,8 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
                 </span>
               )
               return (
-                <button key={weaponId} className={`xw-c${on ? ' on' : ''}${cell.scenario.id === best?.scenario.id ? ' best' : ''}${swap ? ' rc-alt' : ''}${peekWeapon === weaponId ? ' rc-src' : ''}${teamOn ? ' rc-team' : ''}`} role="tab" aria-selected={on}
+                <span key={weaponId} className="xw-k" role="presentation">
+                <button className={`xw-c${on ? ' on' : ''}${cell.scenario.id === best?.scenario.id ? ' best' : ''}${swap ? ' rc-alt' : ''}${peekWeapon === weaponId ? ' rc-src' : ''}${teamOn ? ' rc-team' : ''}`} role="tab" aria-selected={on}
                   style={teamOn ? { '--fit': line.fit } as CSSProperties : undefined}
                   title={cell.rank != null ? `${w?.name ?? weaponId}: #${grp(cell.rank)}${cell.total ? ` of ${grp(cell.total)}` : ''} with this team and weapon` : undefined}
                   onClick={() => setPick(cell.scenario.id)}
@@ -257,12 +334,14 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
                     : `${ROLE[cell.scenario.weaponRole] ?? cell.scenario.weaponRole}${cell.rank != null ? `, #${grp(cell.rank)}` : ''}`}</em>
                   {bar(shownCell.score!)}
                 </button>
+                {benchTag(cell.scenario.id, `${team.mates.map(resName).join(' / ')} with ${w?.name ?? weaponId}`, compareOn && on)}
+                </span>
               )
             })}
           </div>
         ) : null}
         <ContextTrigger asChild ariaLabel="Card image actions" location="lb.card" context={cardEl}>
-        <div className={`fcard${shown ? '' : ' none'}${drawing ? ' drawing' : ''}`}>
+        <div className={`fcard${shown ? '' : ' none'}${drawing ? ' drawing' : ''}${compareOn ? ' cmpo-on' : ''}`}>
           {detail.error ? <>{detail.error}</>
             : !d ? <AppLdrVrly mode="inline" text="opening the build..." />
             : shown ? <>
@@ -272,14 +351,20 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
             : card.error ? <>{card.error}</>
             : <AppLdrVrly mode="inline" text="drawing the card..." />}
           {card.error && shown ? <span className="fcard-err">{card.error}</span> : null}
+          {compareOn ? <CompareBuilds buildId={x.buildId} cell={picked!} input={split.value?.input ?? null}
+            team={teamDamageOf(picked!.dpr, picked!.scenario.resonatorId, contribution?.team)}
+            title={`${team!.mates.map(resName).join(' / ')} with ${weapon?.name ?? picked!.scenario.weaponId}`} /> : null}
         </div>
         </ContextTrigger>
-        {d && shown ? <CardActions cardRef={cardEl} ready={!drawing} name={`${resName(x.resonatorId)} ${x.buildId}`} resonatorId={x.resonatorId} mine={mine} /> : null}
+        {d && shown ? <CardActions cardRef={cardEl} ready={!drawing} name={`${resName(x.resonatorId)} ${x.buildId}`} resonatorId={x.resonatorId} mine={mine}
+          compare={picked && team ? { on: comparing, toggle: () => setComparing((on) => !on) } : undefined} /> : null}
       </div>
 
       {d && picked && contribution && team ? (
         <section className="xb">
           <div className="xb-hd"><h3>Damage by attack</h3><span>{team.mates.map(resName).join(' / ')} with {weapon?.name ?? picked.scenario.weaponId}</span>
+            {rotation ? <><a className="ref xb-rot" href={rotation} target="_blank" rel="noopener noreferrer" title="open this rotation on Phrololab">Rotation<ArrowUpRight aria-hidden="true" /></a>
+              <i className="xb-sep" aria-hidden="true" /></> : null}
             <span className="r">{grp(contribution.damage)} DPR</span></div>
           <DamageWaterfall resonatorId={d.snapshot.resonator.id} contribution={contribution} />
         </section>

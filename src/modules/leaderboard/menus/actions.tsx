@@ -103,7 +103,7 @@ export function BuildActionsHost() {
       lbApi.deleteBuild(b.buildId).then(() => {
         // close the deleted build and invalidate its queries to prevent redirects between /me and the share URL
         if (params.get('build') === b.buildId) setParams((prev) => { const next = new URLSearchParams(prev); next.delete('build'); return next }, { replace: true })
-        for (const kind of ['build', 'build-social', 'cell', 'cell-benchmarks'] as const) queryClient.removeQueries({ queryKey: [...lbKeys.every(kind), b.buildId] })
+        for (const kind of ['build', 'build-social', 'cell', 'cell-benchmarks', 'cell-compare'] as const) queryClient.removeQueries({ queryKey: [...lbKeys.every(kind), b.buildId] })
         queryClient.removeQueries({ queryKey: lbKeys.player({ uid: null, buildId: b.buildId }) })
         changed(messages.buildDeleted)
       }, failed)
