@@ -109,6 +109,7 @@ export interface SkillDamageTerms {
   critDamage: Scalar
   resIgnore: Scalar
   finalDamage: Scalar
+  finalDamage2: Scalar
   power: Scalar
   flat: Scalar
   level: Scalar
@@ -182,7 +183,7 @@ export function lowerDamage(
     const amplify = ir.add(top('amplify'), layer('amplify')), finalDamage = ir.add(top('finalDmg'), scalar('skillFinalDmg'))
     const total = ir.product([
       isNoEnemy(enemy) ? ir.one : resistance(ir.sub(ir.sub(c(res), resShred), resIgnore)),
-      defense(defIgnore, defShred), percent(vulnerability), percent(bonus), percent(amplify), percent(finalDamage),
+      defense(defIgnore, defShred), percent(vulnerability), percent(bonus), percent(amplify), percent(finalDamage), percent(top('finalDmg2')),
     ])
     const critRate = ir.add(top('critRate'), layer('critRate')), critDamage = ir.add(top('critDmg'), layer('critDmg'))
     const rate = ir.div(critRate, c(100)), crit = ir.div(critDamage, c(100))
@@ -195,7 +196,7 @@ export function lowerDamage(
       ir.div(ir.mul(fixedValue, ir.mul(hit.multiplier, multiplier)), totalScale), fixedValue), ir.one)
     result = ir.select(immune, ir.zero, ir.select(ir.operation(ScalarOp.lt, ir.zero, fixedDamage), fixed, res === 100 ? ir.zero : result))
     return measure?.(team, lane, skill, multiplier, result, { resShred, defIgnore, defShred, vulnerability, bonus, amplify,
-      critRate, critDamage, resIgnore, finalDamage, power: basePower, flat, level, immune, fixedDamage, baseResistance: res }) ?? result
+      critRate, critDamage, resIgnore, finalDamage, finalDamage2: top('finalDmg2'), power: basePower, flat, level, immune, fixedDamage, baseResistance: res }) ?? result
   } else if (definition.archetype === 'tuneRupture' || definition.archetype === 'hack' || definition.archetype === 'tuneConcord') {
     const kind = definition.archetype
     // Tune Concord reads attribute resistance and bypasses defense
@@ -207,7 +208,7 @@ export function lowerDamage(
       concord ? ir.one : defense(ir.add(top('defIgnore'), layer('defIgnore')), ir.add(top('defShred'), layer('defShred')), false),
       percent(ir.add(top('dmgVuln'), layer('dmgVuln'))), c(tuneDamageFactor(enemy.class, definition.ignoresOffTune)),
       concord ? ir.one : percent(type(kind, 'dmgBonus')),
-      percent(top('tuneBreakBoost')), percent(top('finalDmg')),
+      percent(top('tuneBreakBoost')), percent(top('finalDmg')), percent(top('finalDmg2')),
     ])
     // tabulate the level factor when the level is only known at run time
     const tuneLevel = knownLevel === undefined
@@ -254,7 +255,7 @@ export function lowerDamage(
     const res = getEnemyRes(enemy, element)
     if (res === 100) return measure?.(team, lane, skill, multiplier, ir.zero) ?? ir.zero
     const multiplierValue = ir.product([
-      ir.add(negativeBase(stacks), negativeBase(additional)), percent(ir.add(type(kind, 'amplify'), skill.buffs.amplify ?? ir.zero)), percent(types('dmgBonus')), percent(top('finalDmg')),
+      ir.add(negativeBase(stacks), negativeBase(additional)), percent(ir.add(type(kind, 'amplify'), skill.buffs.amplify ?? ir.zero)), percent(types('dmgBonus')), percent(top('finalDmg')), percent(top('finalDmg2')),
       isNoEnemy(enemy) ? ir.one : resistance(ir.sub(ir.sub(ir.sub(c(res), attribute('all', 'resShred')), attribute(element, 'resShred')), types('resShred'))),
       defense(ir.add(types('defIgnore'), skill.buffs.defIgnore ?? ir.zero), ir.sum([top('defShred'), attribute('all', 'defShred'), attribute(element, 'defShred'), types('defShred')])),
       ir.add(ir.one, plane[finalNegativeCell(kind, 'multiplier')]!), percent(ir.sum([top('dmgVuln'), attribute('all', 'dmgVuln'), attribute(element, 'dmgVuln'), types('dmgVuln')])),

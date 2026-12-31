@@ -1,7 +1,7 @@
 /*
   Author: Runor Ewhro
   description: checks the card registry's refusal summary: refusals in a window counted per reason, the newest with
-               the read uid and the evidence key.
+               the read uid and the evidence key, what each refusal recorded, and staff dismissals.
 */
 
 import { describe, expect, it } from 'vitest'
@@ -37,10 +37,28 @@ describe('card registry refusals', () => {
     const { counts, recent } = store.refusals(100, READ_REFUSALS, 2)
     expect(counts).toEqual({ unreadable: 1, uid_unreadable: 1, read_failed: 1 })
     expect(recent).toEqual([
-      { id: old.id, reason: 'unreadable', at: 170, uid: null, evidence: null, imageKept: true },
-      { id: failed.id, reason: 'read_failed', at: 130, uid: null, evidence: null, imageKept: true },
+      { id: old.id, reason: 'unreadable', at: 170, uid: null, evidence: null, imageKept: true, source: 'kuro', detail: {} },
+      { id: failed.id, reason: 'read_failed', at: 130, uid: null, evidence: null, imageKept: true, source: 'kuro', detail: {} },
     ])
     expect(store.refusals(101, READ_REFUSALS, 5).recent.find((row) => row.id === misread.id))
-      .toEqual({ id: misread.id, reason: 'uid_unreadable', at: 101, uid: 500000001, evidence: `reads/${misread.id}/p1.json`, imageKept: true })
+      .toEqual({ id: misread.id, reason: 'uid_unreadable', at: 101, uid: 500000001, evidence: `reads/${misread.id}/p1.json`, imageKept: true,
+        source: 'kuro', detail: {} })
+  })
+
+  it('stores what a refusal recorded, and lists a dismissed card again once it is refused again', () => {
+    const store = new RegistryStore(nodeSql(new DatabaseSync(':memory:')), 3)
+    const failed = card(store, 1, 10)
+    const detail = { error: 'Error: x', attempts: 3, owners: ['500000001'] }
+    store.setStatus(failed.no, 'rejected', 'read_failed', 20, null, detail)
+    expect(store.refusals(0, READ_REFUSALS, 5, true).recent.map((row) => row.detail)).toEqual([detail])
+
+    store.dismiss(failed.no, 'staff', 30)
+    expect(store.refusals(0, READ_REFUSALS, 5, true).recent).toEqual([])
+    // the summary still counts it
+    expect(store.refusals(0, READ_REFUSALS, 5).counts).toEqual({ read_failed: 1 })
+
+    store.setStatus(failed.no, 'pending', null, 40, 'staff')
+    store.setStatus(failed.no, 'rejected', 'read_failed', 50, null, { attempts: 1 })
+    expect(store.refusals(0, READ_REFUSALS, 5, true).recent.map((row) => [row.at, row.detail])).toEqual([[50, { attempts: 1 }]])
   })
 })

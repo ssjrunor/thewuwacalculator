@@ -48,6 +48,7 @@ export function calcFinalStats(
     offTuneBuildupRate: 1 + pool.offTuneBuildupRate,
     tbb: baseStats.tuneBreakBoost + pool.tuneBreakBoost,
     finalDmg: pool.finalDmg,
+    finalDmg2: pool.finalDmg2,
     immunities: pool.immunities,
   }
 }

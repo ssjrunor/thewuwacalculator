@@ -20,7 +20,7 @@ const FEATURES = new Set(['leaderboard'])
 
 // a folder's layer inside its half; folders on one layer may import each other unless they are listed as isolated
 const LAYERS: Record<string, number> = {
-  shared: 0, db: 1, board: 2, submissions: 2, scorer: 2, http: 3, auth: 3, clients: 3, features: 4,
+  shared: 0, db: 1, board: 2, submissions: 2, scorer: 2, http: 3, auth: 3, clients: 3, ai: 3, features: 4,
 }
 // folders on one layer that cannot import each other: each is its own runtime or object
 const ISOLATED = new Set(['board', 'submissions', 'scorer'])

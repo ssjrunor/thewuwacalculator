@@ -66,12 +66,14 @@ export interface DirectSkillCtx {
   dmgBonus: number
   amplify: number
   finalDmg: number
+  finalDmg2: number
   resMult: number
   defMult: number
   dmgVulnMult: number
   dmgBonusMult: number
   ampMult: number
   finalDmgMult: number
+  finalDmg2Mult: number
   scalingAtk: number
   scalingHp: number
   scalingDef: number
@@ -120,6 +122,7 @@ function calcDamageCtx(
     amplifyMultiplier: factors.ampMult,
     dmgVulnMultiplier: factors.dmgVulnMult,
     finalDmgMultiplier: factors.finalDmgMult,
+    finalDmg2Multiplier: factors.finalDmg2Mult,
     critRate: factors.critRate,
     critDmg: factors.critDmg,
   }
@@ -167,12 +170,14 @@ function makeDirectSkill(
     dmgBonus: (shared.damageBonusMultiplier - 1) * 100,
     amplify: (shared.amplifyMultiplier - 1) * 100,
     finalDmg: (shared.finalDmgMultiplier - 1) * 100,
+    finalDmg2: (shared.finalDmg2Multiplier - 1) * 100,
     resMult: shared.resMult,
     defMult: shared.defenseMultiplier,
     dmgVulnMult: shared.dmgVulnMultiplier,
     dmgBonusMult: shared.damageBonusMultiplier,
     ampMult: shared.amplifyMultiplier,
     finalDmgMult: shared.finalDmgMultiplier,
+    finalDmg2Mult: shared.finalDmg2Multiplier,
     scalingAtk: skill.scaling.atk,
     scalingHp: skill.scaling.hp,
     scalingDef: skill.scaling.def,
@@ -235,6 +240,7 @@ export interface NumericEffectiveStats {
   offTuneTrace?: OffTuneTrace | null
   tuneBreakBoost: number | null
   finalDmg: number | null
+  finalDmg2: number | null
   flatDmg: number | null
 }
 
@@ -483,6 +489,7 @@ export function resolveNumericEffectiveStats(
     resistance,
     offTune: null,
     tuneBreakBoost: numericTop(lane, 'tuneBreakBoost'),
+    finalDmg2: numericTop(lane, 'finalDmg2'),
     finalDmg: numericTop(lane, 'finalDmg') + (skill.skillFinalDmg ?? 0),
     flatDmg: numericTop(lane, 'flatDmg') + skill.flat,
   }
@@ -600,7 +607,8 @@ function runLoweredSkillDamage(
     (1 + field(FIELD_DMG_VULN) / 100) *
     (1 + field(FIELD_DMG_BONUS) / 100) *
     (1 + field(FIELD_AMPLIFY) / 100) *
-    (1 + ((finals[base + record.finalDmgCell] ?? 0) + record.skillFinalDmg) / 100)
+    (1 + ((finals[base + record.finalDmgCell] ?? 0) + record.skillFinalDmg) / 100) *
+    (1 + (finals[base + record.finalDmg2Cell] ?? 0) / 100)
 
   const critRate = field(FIELD_CRIT_RATE) / 100
   const critDmg = field(FIELD_CRIT_DMG) / 100
@@ -645,7 +653,7 @@ function runNumericDamageKernel(
       if (lane.reads) {
         for (const cell of record.fieldCells) lane.reads.add(cell)
         for (const cell of record.fieldTopCell) if (cell >= 0) lane.reads.add(cell)
-        for (const cell of [record.finalDmgCell, record.coreAtkCell, record.coreHpCell,
+        for (const cell of [record.finalDmgCell, record.finalDmg2Cell, record.coreAtkCell, record.coreHpCell,
           record.coreDefCell, record.energyRegenCell, record.flatDmgCell]) lane.reads.add(cell)
       }
       runLoweredSkillDamage(target, lane, record, enemy, level, multiplierScale)
@@ -722,6 +730,7 @@ function runNumericDamageKernel(
       (1 + (numericTop(lane, 'dmgVuln') + numericLayer(lane, skill, 'dmgVuln')) / 100) *
       (1 + (numericTop(lane, 'dmgBonus') + numericLayer(lane, skill, 'dmgBonus')) / 100) *
       (1 + (numericTop(lane, 'amplify') + numericLayer(lane, skill, 'amplify')) / 100) *
+      (1 + numericTop(lane, 'finalDmg2') / 100) *
       (1 + (numericTop(lane, 'finalDmg') + (skill.skillFinalDmg ?? 0)) / 100)
     const critRate = (numericTop(lane, 'critRate') + numericLayer(lane, skill, 'critRate')) / 100
     const critDmg = (numericTop(lane, 'critDmg') + numericLayer(lane, skill, 'critDmg')) / 100
@@ -759,7 +768,7 @@ function runNumericDamageKernel(
       tuneDamageFactor(enemy.class, skill.ignoresOffTune) *
       (kind === 'tuneConcord' ? 1 : 1 + numericSkillType(lane, kind, 'dmgBonus') / 100) *
       (1 + numericTop(lane, 'tuneBreakBoost') / 100) *
-      (1 + numericTop(lane, 'finalDmg') / 100)
+      (1 + numericTop(lane, 'finalDmg') / 100) * (1 + numericTop(lane, 'finalDmg2') / 100)
     const critDmg = kind === 'tuneRupture' ? (skill.tuneRuptureCritDmg ?? 1) : 1
     const critRate = kind === 'tuneRupture' ? (skill.tuneRuptureCritRate ?? 0) : 0
     const levelScale = getTuneLevel(level)
@@ -824,7 +833,7 @@ function runNumericDamageKernel(
     (1 + (numericSkillType(lane, archetype, 'amplify')
       + (skill.skillBuffs?.amplify ?? 0)) / 100) *
     (1 + numericSkillTypes(lane, skill.skillType, 'dmgBonus') / 100) *
-    (1 + numericTop(lane, 'finalDmg') / 100) *
+    (1 + numericTop(lane, 'finalDmg') / 100) * (1 + numericTop(lane, 'finalDmg2') / 100) *
     (noEnemy
       ? 1
       : resistMult(

@@ -112,26 +112,39 @@ The number sent for Discord linked roles is 2 for a best listed score of 150 or 
 ## Scenarios
 
 A scenario is the scored resonator, a team, a weapon at a fixed rank and the team's rotation. Limited five-star weapons are at R1 and
-the rest at R5 (`weaponRank.ts`). A resonator has up to 5 teams and 4 weapons. There are 58 resonators, 248 member/team selections, 186
-compositions and 912 scenarios, 3 to 20 per resonator.
+the rest at R5 (`weaponRank.ts`). A resonator has up to 5 teams and 4 weapons. There are 61 resonators, 259 member/team selections, 197
+compositions and 956 scenarios, 3 to 20 per resonator.
 
-The teams and rotations began as a copy of Riley's compositions (Riley31415/wuwa_calc) and are edited here since. Each team has one action
-plan with an opener and three loop passes. `src/engine/rotationGen` interprets a plan for a scenario into a rotation program. The same
-snapshot, scenario and ruleset give a byte-identical program, and each score records its hash.
+The teams and rotations began as a copy of Riley's compositions (Riley31415/wuwa_calc). Chixia, Aalto and Lumi use composed I.R.I.S.
+encounters. Each team has one action plan with an opener and three loop passes. `src/engine/rotationGen` interprets a plan for a scenario
+into a rotation program. The same snapshot, scenario and ruleset give a byte-identical program, and each score records its hash.
 
-The scored seat takes the card's echoes and sequence with the scenario's weapon. Every member is level 90 with skills and traces maxed. The
-enemy is the calculator's evaluation enemy with the team's Tune Strain limit.
+The scored seat takes the card's echoes with the scenario's weapon. 4-star boards use Sequence 6 and other boards use the card's sequence.
+Every member is level 90 with skills and traces maxed. The enemy is the calculator's evaluation enemy with the team's Tune Strain limit.
 
-The rotations were compared with Riley's on matched builds. Every member of all 206 captured teams is within ±1% with equipped Echo attacks
-excluded, for all 912 offered weapon variants. The app does not run equipped Echo attacks. A total can hide opposite errors between attacks, so
-connected attack families were compared separately.
+Scores include the Endstate Matrix's permanent enhancements. Each enhanced resonator deals its listed percent more total DMG, as a
+multiplier of its own. Some also give the team a DMG Bonus for 30s after their Resonance Liberation, timed by the rotation. Every seat of
+a scenario has its enhancement, and the build card has none. The table is game data (`data/matrix/catalog.json`, written by
+`npm run ingest:matrix`), so each ruleset keeps its own copy, and an enhancement is part of its resonator's unit. `GET /rulesets/live`
+serves the live ruleset's table as `matrix`, with the game's text for each enhancement; `matrixSeats` in `src/domain/leaderboard/matrix.ts`
+resolves it onto a scenario's members. A ruleset packaged without the file has an empty table.
+
+The rotations were compared with their sources on matched builds, with equipped Echo attacks excluded because the app does not run them.
+Every member of the 206 Riley teams is within ±1% of Riley's damage for all 912 offered weapon variants. Chixia's five I.R.I.S. teams were
+compared with The Last Dance R1, the one weapon the source uses. Chixia is within 0.06% and the other members within 0.4%, except Anna, who
+deals 2.6% to 3.4% more. Without her weapon's unconditional 12% ATK, which the reference appears to leave out, Anna is within 0.06%. The
+board keeps the full passive. A total can hide opposite errors between attacks, so connected attack families were compared separately.
+
+The Aalto and Lumi reviews cover six verified encounters and four weapons per team. The I.R.I.S. comparisons use the encounter's weapon
+and ordinary combat settings. Separate diagnostics account for source differences in Tune Break, Void Thunder and Cartethyia's
+Wind's Indelible Imprint. The board uses the app's game effects and Matrix enhancements. [SCENARIOS.md](SCENARIOS.md) lists the teams.
 
 <a id="teammate-builds"></a>
 
 ### Teammate builds
 
-There are 549 seats with fixed, maxed builds across 150 stat layouts. They were derived on 2026-11-03 from Prydwen's Build tab for
-each resonator. Seats added later were filled from the pinned s0r1 presets, rounded to legal rolls.
+There are 582 seats with fixed, maxed builds across 175 stat layouts. They were derived on 2026-11-03 from Prydwen's Build tab for
+each resonator. Later additions use the pinned S0R1 presets or I.R.I.S. builds, rounded to legal rolls.
 
 | Part | How it was chosen |
 |---|---|
@@ -182,8 +195,8 @@ A scenario that cannot be generated or evaluated for a build is recorded as `uns
 ## Rulesets
 
 A ruleset freezes everything a score depends on: engine and generator versions, action plans, a snapshot of the game data, scenarios, teammate
-builds and anchors. It is a folder in R2 whose manifest lists each file's SHA-256, plus rows in D1. The code scores with `lb-engine-beta-11`
-and `rotation-gen-beta-9`, and the scorer refuses a ruleset stamped with other versions. App deploys that change `public/data` do not change live
+builds and anchors. It is a folder in R2 whose manifest lists each file's SHA-256, plus rows in D1. The code scores with `lb-engine-beta-13`
+and `rotation-gen-beta-11`, and the scorer refuses a ruleset stamped with other versions. App deploys that change `public/data` do not change live
 scores, since a ruleset has its own copy.
 
 A change to any of it is a new ruleset, which is rolled out over every stored build and goes live on every board at once:

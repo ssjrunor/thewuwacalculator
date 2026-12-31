@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "permanent": [
+    {
+      "resonatorIds": [
+        "1105"
+      ],
+      "description": "Resonators deal 20% more total DMG. Casting Resonance Liberation grants the Resonators in the team 30% Resonance Skill DMG Bonus for 30s.",
+      "passive": {
+        "type": "add_top_stat",
+        "stat": "finalDmg2",
+        "value": {
+          "type": "const",
+          "value": 20
+        }
+      },
+      "afterLiberation": {
+        "durationSeconds": 30,
+        "operation": {
+          "type": "add_skilltype_mod",
+          "skillType": "resonanceSkill",
+          "mod": "dmgBonus",
+          "value": {
+            "type": "const",
+            "value": 30
+          }
+        }
+      }
+    },
+    {
+      "resonatorIds": [
+        "1107",
+        "1205",
+        "1206",
+        "1304",
+        "1305",
+        "1404",
+        "1603",
+        "1607"
+      ],
+      "description": "Resonators deal 25% more total DMG.",
+      "passive": {
+        "type": "add_top_stat",
+        "stat": "finalDmg2",
+        "value": {
+          "type": "const",
+          "value": 25
+        }
+      }
+    },
+    {
+      "resonatorIds": [
+        "1302"
+      ],
+      "description": "Resonators deal 20% more total DMG. Casting Resonance Liberation grants the Resonators in the team 30% Resonance Liberation DMG Bonus for 30s.",
+      "passive": {
+        "type": "add_top_stat",
+        "stat": "finalDmg2",
+        "value": {
+          "type": "const",
+          "value": 20
+        }
+      },
+      "afterLiberation": {
+        "durationSeconds": 30,
+        "operation": {
+          "type": "add_skilltype_mod",
+          "skillType": "resonanceLiberation",
+          "mod": "dmgBonus",
+          "value": {
+            "type": "const",
+            "value": 30
+          }
+        }
+      }
+    },
+    {
+      "resonatorIds": [
+        "1506"
+      ],
+      "description": "Resonator's total DMG dealt is increased by 20%. Upon casting Resonance Liberation, Resonators in the team gain a 20% increase in Spectro DMG Bonus for 30s.",
+      "passive": {
+        "type": "add_top_stat",
+        "stat": "finalDmg2",
+        "value": {
+          "type": "const",
+          "value": 20
+        }
+      },
+      "afterLiberation": {
+        "durationSeconds": 30,
+        "operation": {
+          "type": "add_attribute_mod",
+          "attribute": "spectro",
+          "mod": "dmgBonus",
+          "value": {
+            "type": "const",
+            "value": 20
+          }
+        }
+      }
+    },
+    {
+      "resonatorIds": [
+        "1606"
+      ],
+      "description": "Resonator's total DMG dealt is increased by 20%. Upon casting Resonance Liberation, Resonators in the team gain a 20% increase in Havoc DMG Bonus for 30s.",
+      "passive": {
+        "type": "add_top_stat",
+        "stat": "finalDmg2",
+        "value": {
+          "type": "const",
+          "value": 20
+        }
+      },
+      "afterLiberation": {
+        "durationSeconds": 30,
+        "operation": {
+          "type": "add_attribute_mod",
+          "attribute": "havoc",
+          "mod": "dmgBonus",
+          "value": {
+            "type": "const",
+            "value": 20
+          }
+        }
+      }
+    }
+  ]
+}

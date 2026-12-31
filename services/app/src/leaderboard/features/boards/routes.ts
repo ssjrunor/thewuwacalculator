@@ -55,7 +55,7 @@ async function getBoardSample(context: RouteContext): Promise<Response> {
 }
 
 async function getLiveRuleset(context: RouteContext): Promise<Response> {
-  return publicJson(read(context, 'live', async () => (await liveRulesetId(context.env.DB)) ?? ''), BOARD_CACHE_S, () => liveRuleset(context.env.DB))
+  return publicJson(read(context, 'live', async () => (await liveRulesetId(context.env.DB)) ?? ''), BOARD_CACHE_S, () => liveRuleset(context.env))
 }
 
 async function getBoards(context: RouteContext): Promise<Response> {

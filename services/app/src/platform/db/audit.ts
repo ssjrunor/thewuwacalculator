@@ -11,16 +11,17 @@ type ActorKind = 'uid' | 'account' | 'admin' | 'system'
 
 // the kinds of subject an entry can have
 export type SubjectKind = 'build' | 'card' | 'player' | 'account' | 'report' | 'ruleset' | 'sanction' | 'media' | 'document' | 'score'
-  | 'seed' | 'transfer' | 'service'
+  | 'seed' | 'transfer' | 'service' | 'ai_task'
 
 // every logged action as `subject.verb`
 export type AuditAction =
   | 'build.submit' | 'build.delete' | 'build.hide' | 'build.restore' | 'build.rescore' | 'build.edit'
   | 'build.verify' | 'build.unverify'
   | 'transfer.load'
+  | 'ai.mode'
   | 'service.announce' | 'service.start' | 'service.update' | 'service.end' | 'service.freeze' | 'service.unfreeze' | 'service.restore'
   | 'build.hide_own' | 'build.show_own'
-  | 'card.admin_submit' | 'card.reread' | 'card.uid_set' | 'card.block' | 'card.reject' | 'card.dead_letter' | 'card.retention_erase'
+  | 'card.admin_submit' | 'card.reread' | 'card.uid_set' | 'card.uid_filled' | 'card.block' | 'card.reject' | 'card.dead_letter' | 'card.retention_erase'
   | 'player.hide_uid' | 'player.anonymous'
   // action names of stored entries only (setup uids)
   | 'player.setup' | 'player.setup_end'

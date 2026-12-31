@@ -21,7 +21,7 @@ const holds = () => true
 
 const UNITS = { 'echo:6000001': 'e1', 'set:1': 's1', 'shared:actions.json': 'a', 'enemy:1': 'n', 'def:1108:t1:21020086': 'd1',
   'def:1506:t1:21020086': 'd2', 'plan:t1': 'p', 'selection:1108': 'x', 'selection:1506': 'y', 'selection-team:t1': 'st',
-  'weapon:21020086': 'w', 'resonator:1108': 'r1', 'resonator:1506': 'r2', 'resonator:1205': 'r3', 'teammates:1205': 't' }
+  'weapon:21020086': 'w', 'resonator:1108': 'r1', 'resonator:1506': 'r2', 'resonator:1205': 'r3', 'teammates:t1:1': 't' }
 
 function side(id: string, { units = UNITS as Record<string, string> | null, anchors = { '1108': 'a1', '1506': 'a2' } as Record<string, string>,
   scenarios = [row(id, '1108', 't1', 0), row(id, '1506', 't1', 0)] } = {}): CarrySide {
@@ -47,6 +47,11 @@ describe('carried boards', () => {
   it('excludes a board with a scenario the new code scores differently or did not check', () => {
     expect(carriedResonators(side('old'), side('new'), (key) => key !== '1506:t1:21020086')).toEqual(['1108'])
     expect(carriedResonators(side('old'), side('new'), () => false)).toEqual([])
+  })
+
+  it('reads only its own team slots of the fixed teammate builds', () => {
+    expect(carriedResonators(side('old'), side('new', { units: { ...UNITS, 'teammates:t9:1': 'added' } }), holds)).toEqual(['1108', '1506'])
+    expect(carriedResonators(side('old'), side('new', { units: { ...UNITS, 'teammates:t1:1': 'changed' } }), holds)).toEqual([])
   })
 
   it('excludes a board with a changed fingerprint, anchor, scenario unit or cell, and a new board', () => {

@@ -17,7 +17,7 @@ export const rotationCoreModifiers = (['atk', 'hp', 'def'] as const).map(stat =>
   flat: `${stat}Flat` as const,
 }))
 
-const topModifiers = ['energyRegen', 'healingBonus', 'shieldBonus', 'dmgVuln', 'tuneBreakBoost', 'finalDmg', 'flatDmg'] as const
+const topModifiers = ['energyRegen', 'healingBonus', 'shieldBonus', 'dmgVuln', 'tuneBreakBoost', 'finalDmg', 'finalDmg2', 'flatDmg'] as const
 export const rotationGlobalModifiers: readonly (readonly [number, RotFormulaStatKey])[] = [
   ...topModifiers.map(key => [finalTopCell(key), key] as const),
   [finalTopCell('amplify'), 'dmgAmp'],

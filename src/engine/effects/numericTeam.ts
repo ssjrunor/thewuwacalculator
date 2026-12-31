@@ -416,7 +416,7 @@ function finalCell(path: string): number {
   const allowed = new Set([
     'flatDmg', 'amplify', 'critRate', 'critDmg', 'energyRegen', 'healingBonus',
     'shieldBonus', 'dmgBonus', 'defIgnore', 'defShred', 'dmgVuln',
-    'offTuneBuildupRate', 'finalDmg',
+    'offTuneBuildupRate', 'finalDmg', 'finalDmg2',
   ])
   if (allowed.has(top)) return finalTopCell(top as Parameters<typeof finalTopCell>[0])
   throw new Error(`Unsupported numeric final-stat path: ${path}`)

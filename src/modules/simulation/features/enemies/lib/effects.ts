@@ -16,7 +16,7 @@ import { fmtSkllKey, skllLblMap } from '@/modules/simulation/features/resonator/
 import { evalCond, evalForm } from '@/engine/effects/evaluator'
 import { effectReferencesState, mkEffectScope } from './effectMath'
 
-export type EffectStat = 'dmgVuln' | 'finalDmg'
+export type EffectStat = 'dmgVuln' | 'finalDmg' | 'finalDmg2'
 /** one evaluated operation, including its condition and optional damage scope. */
 export interface EffectReading {
   label?: string
@@ -44,6 +44,7 @@ export interface EffectSummary {
   rows: EffectRow[]
   dmgVuln: number
   finalDmg: number
+  finalDmg2: number
   scoped: Array<{ label: string; scope: string; value: number }>
 }
 
@@ -60,7 +61,7 @@ function readEffect(effect: EffectDef, scope: EffectScope): EffectReading[] {
   const active = evalCond(effect.condition, scope)
   const readings: EffectReading[] = []
   for (const operation of effect.operations) {
-    if (operation.type === 'add_top_stat' && (operation.stat === 'dmgVuln' || operation.stat === 'finalDmg')) {
+    if (operation.type === 'add_top_stat' && (operation.stat === 'dmgVuln' || operation.stat === 'finalDmg' || operation.stat === 'finalDmg2')) {
       readings.push({ stat: operation.stat, scope: null, value: active ? evalForm(operation.value, scope) : 0, active })
     } else if (operation.type === 'add_skilltype_mod' && operation.mod === 'dmgVuln') {
       readings.push({ stat: 'dmgVuln', scope: skillTypeLabel(operation.skillType), value: active ? evalForm(operation.value, scope) : 0, active })
@@ -88,7 +89,7 @@ function readEffect(effect: EffectDef, scope: EffectScope): EffectReading[] {
 /** derives the row's simple value from its operations without dropping scoped readings. */
 function setReadings(row: EffectRow): void {
   const first = row.readings[0]
-  row.stat = first?.stat === 'dmgVuln' || first?.stat === 'finalDmg' ? first.stat : null
+  row.stat = first?.stat === 'dmgVuln' || first?.stat === 'finalDmg' || first?.stat === 'finalDmg2' ? first.stat : null
   row.scope = row.readings.length === 1 ? first.scope : null
   row.value = row.readings.filter((reading) => reading.stat === row.stat && reading.scope === row.scope)
     .reduce((sum, reading) => sum + reading.value, 0)
@@ -151,7 +152,7 @@ export function readEffects(
   rows.push(...sourceRows(runtime, enemy, simulation, states, effects, 'team', readRtState))
   // sequence, weapon, and manual modifiers may lack console controls; show the
   // difference between authored rows and the resolved simulation as one other row.
-  for (const stat of ['dmgVuln', 'finalDmg'] as const) {
+  for (const stat of ['dmgVuln', 'finalDmg', 'finalDmg2'] as const) {
     const resolved = simulation?.finalStats[stat]
     if (resolved === undefined) continue
     const displayed = rows.flatMap((row) => row.readings)
@@ -160,7 +161,7 @@ export function readEffects(
     const remaining = resolved - displayed
     if (Math.abs(remaining) < 1e-9) continue
     rows.push({
-      id: `other:${stat}`, label: stat === 'finalDmg' ? 'Other Final DMG' : 'Other DMG Vulnerability',
+      id: `other:${stat}`, label: stat === 'finalDmg2' ? 'Other Final DMG 2' : stat === 'finalDmg' ? 'Other Final DMG' : 'Other DMG Vulnerability',
       description: 'Other active modifiers from the current build and team.', params: [],
       stat, scope: null, value: remaining,
       readings: [{ stat, scope: null, value: remaining, active: true }],
@@ -172,6 +173,7 @@ export function readEffects(
     rows,
     dmgVuln: readings.filter((reading) => reading.stat === 'dmgVuln' && !reading.scope).reduce((sum, reading) => sum + reading.value, 0),
     finalDmg: readings.filter((reading) => reading.stat === 'finalDmg' && !reading.scope).reduce((sum, reading) => sum + reading.value, 0),
+    finalDmg2: readings.filter((reading) => reading.stat === 'finalDmg2' && !reading.scope).reduce((sum, reading) => sum + reading.value, 0),
     scoped: readings.filter((reading) => reading.stat === 'dmgVuln' && reading.scope)
       .map((reading) => ({ label: reading.label, scope: reading.scope!, value: reading.value })),
   }

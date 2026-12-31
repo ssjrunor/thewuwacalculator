@@ -47,6 +47,7 @@
     "backUp/2",
     "block/3",
     "byLink/2",
+    "dismiss/3",
     "get/2",
     "history/2",
     "loadPart/2",

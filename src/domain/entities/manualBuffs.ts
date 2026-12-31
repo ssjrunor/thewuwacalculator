@@ -24,6 +24,7 @@ export type MnlTopStatKe =
     | 'offTuneBuildupRate'
     | 'tuneBreakBoost'
     | 'finalDmg'
+    | 'finalDmg2'
 
 export type MnlModVlKey = keyof ModBuff
 export type MnlNegFfctModKey = keyof NegEffectBuff

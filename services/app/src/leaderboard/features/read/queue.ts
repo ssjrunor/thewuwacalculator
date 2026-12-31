@@ -46,7 +46,7 @@ export async function consumeReads(batch: MessageBatch<ReadMessage>, env: ApiEnv
       console.error('read failed', message.body.cardId, error)
       try {
         if (!(error instanceof ReaderUnavailable) && await failsForGood(error, message.attempts, () => storageUp(env.DB, env.CARDS))) {
-          await refuseRead(env, message, Date.now())
+          await refuseRead(env, message, Date.now(), error)
           message.ack()
           continue
         }
@@ -71,15 +71,24 @@ export async function requeueStuck(env: Pick<ApiEnv, 'CARD_REGISTRY' | 'READ_QUE
   return requeued
 }
 
-// refuse a pending submission whose read failed for good as `read_failed`; submitting it again can queue its stored
-// image
-async function refuseRead(env: Pick<ApiEnv, 'DB' | 'CARD_REGISTRY'>, message: Message<ReadMessage>, now: number): Promise<void> {
+// the stored text of a read's last error: its name and message, without a stack
+const ERROR_CHARS = 500
+export function errorLine(error: unknown): string {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  return text.length > ERROR_CHARS ? `${text.slice(0, ERROR_CHARS - 1)}…` : text
+}
+
+// refuse a pending submission whose read failed for good as `read_failed`, with its last error and the submitter's
+// uids; submitting it again, or a staff reread, can queue its stored image
+async function refuseRead(env: Pick<ApiEnv, 'DB' | 'CARD_REGISTRY'>, message: Message<ReadMessage>, now: number, error?: unknown): Promise<void> {
   const found = await findSubmission(env, message.body.cardId)
   if (found?.card.status !== 'pending') return
   const { ref, card: submission } = found
-  await ref.stub.setStatus(ref.shard, submission.no, 'rejected', 'read_failed')
+  const detail = { error: error === undefined ? 'every read attempt was used' : errorLine(error), attempts: message.attempts,
+    owners: message.body.ownerUids ?? [] }
+  await ref.stub.setStatus(ref.shard, submission.no, 'rejected', 'read_failed', null, detail)
   await auditStatement(env.DB, { actorKind: 'system', actorId: null, action: 'card.dead_letter', subjectKind: 'card',
-    subjectId: submission.id, data: { attempts: message.attempts } }, now).run()
+    subjectId: submission.id, data: { attempts: message.attempts, error: detail.error } }, now).run()
 }
 
 // lb-read-dlq: refuse the submissions whose messages used every attempt

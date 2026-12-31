@@ -1,25 +1,27 @@
 /*
   Author: Runor Ewhro
   description: staff tools for a submission: its record, reads and card image, submitting builds without a bot check,
-               reading a submission again, placing one refused for its uid alone, and blocking its link.
+               the list of cards whose read placed no build, reading cards again, dismissing a refusal, placing one
+               refused for its uid alone, and blocking its link.
 */
 
-import type { StaffSubmissionResponse } from '@lb/contract/api'
+import type { StaffRead, StaffReadReason, StaffReadsResponse, StaffSubmissionResponse } from '@lb/contract/api'
 import type { BuildReadResult } from '@lb/contract/read'
-import { HttpError, json, readJsonBody } from '../../../platform/http/envelope.ts'
+import { clampedInt, HttpError, json, readJsonBody } from '../../../platform/http/envelope.ts'
 import { formatBuildId, uidToText } from '../../../platform/shared/ids.ts'
 import { unpackSnapshot } from '../../shared/snapshotPack.ts'
-import { attachSubmissionReportsStatement } from '../../db/moderation.ts'
+import { attachSubmissionReportsStatement, openCardCheckReports, reportChecks, resolveReportStatement } from '../../db/moderation.ts'
 import { authorize, type Staff, staffActor, staffAudit as audit } from '../../../platform/auth/staff.ts'
 import { buildRef } from '../builds/lifecycle.ts'
 import { placeRead } from '../read/ingest.ts'
-import { submissionRef, findSubmission } from '../../shared/stubs.ts'
+import { ALL_SHARDS, shardStub, submissionRef, findSubmission } from '../../shared/stubs.ts'
 import type { RouteContext, Route } from '../../../platform/http/router.ts'
 import { cardImageKey, buildReadKey } from '../../shared/r2.ts'
 import { buildDeleted, submissionStatus } from '../submissions/status.ts'
 import type { ReadMessage } from '../../shared/messages.ts'
 import { takeSubmission } from '../submissions/intake.ts'
-import { sendReads } from '../read/queue.ts'
+import { sendReads, STUCK_PENDING_MS } from '../read/queue.ts'
+import { DAY_MS } from '../../../platform/shared/time.ts'
 import { BUILD_STATE } from '../../shared/board.ts'
 
 const GONE = "couldn't find that card"
@@ -80,22 +82,106 @@ async function submissionImage(context: RouteContext): Promise<Response> {
     'cache-control': 'private, no-store' } })
 }
 
+// readies a submission for a staff reread, or says why it can't be read again. a refused submission, or one whose build
+// was deleted, goes back to pending, so its read places a build, and a read that fails again is refused and listed again
+async function readyReread(context: RouteContext, who: Staff, submissionId: string): Promise<string | null> {
+  const found = await findSubmission(context.env, submissionId)
+  if (!found) return GONE
+  const { ref, card: submission } = found
+  if (submission.status === 'blocked') return 'this card is blocked'
+  if (submission.image_erased_at != null) return "the card's image is gone"
+  if (submission.status === 'rejected' || await buildDeleted(context.env, submission)) {
+    await ref.stub.setStatus(ref.shard, ref.no, 'pending', null, staffActor(who))
+  }
+  return null
+}
+
 // POST /admin/cards/:id/reread: queues a read with the current reader; a read that matches another build replaces the
 // submission's build (ingest.ts)
 async function rereadSubmission(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'lb.cards.moderate')
-  const { ref, card: submission } = await submissionOr404(context, context.params.id)
-  if (submission.status === 'blocked') throw new HttpError('bad_request', 'this card is blocked')
-  if (submission.image_erased_at != null) throw new HttpError('bad_request', "the card's image is gone")
-  // set a submission whose build was deleted to pending, so its read places a new build
-  if (await buildDeleted(context.env, submission)) await ref.stub.setStatus(ref.shard, ref.no, 'pending', null)
-  await context.env.READ_QUEUE.send({ cardId: submission.id })
-  await audit(context, who, { action: 'card.reread', subjectKind: 'card', subjectId: submission.id }).run()
+  const refused = await readyReread(context, who, context.params.id)
+  if (refused) throw new HttpError(refused === GONE ? 'not_found' : 'bad_request', refused)
+  await context.env.READ_QUEUE.send({ cardId: context.params.id })
+  await audit(context, who, { action: 'card.reread', subjectKind: 'card', subjectId: context.params.id }).run()
   return json({ ok: true }, { status: 202 })
 }
 
+// the most cards one staff reread sends
+const REREADS_PER_BATCH = 100
+
+// POST /admin/reads/reread { ids }: reads several cards again as one batch, after a reader or storage fix; returns the
+// ones it could not queue with the reason
+async function rereadSubmissions(context: RouteContext): Promise<Response> {
+  const who = await authorize(context, 'lb.cards.moderate')
+  const body = await readJsonBody(context.request)
+  const ids = Array.isArray(body.ids) ? [...new Set(body.ids.filter((id): id is string => typeof id === 'string'))] : []
+  if (!ids.length) throw new HttpError('bad_request', 'send at least one card')
+  if (ids.length > REREADS_PER_BATCH) throw new HttpError('bad_request', `send up to ${REREADS_PER_BATCH} cards at once`)
+  const skipped: Array<{ cardId: string; reason: string }> = []
+  const queued: string[] = []
+  for (const id of ids) {
+    const refused = await readyReread(context, who, id)
+    if (refused) skipped.push({ cardId: id, reason: refused })
+    else queued.push(id)
+  }
+  await sendReads(context.env, queued.map((cardId) => ({ cardId })))
+  if (queued.length) {
+    await context.env.DB.batch(queued.map((id) => audit(context, who, { action: 'card.reread', subjectKind: 'card', subjectId: id,
+      data: { batch: true } })))
+  }
+  return json({ queued: queued.length, skipped }, { status: 202 })
+}
+
+// POST /admin/cards/:id/dismiss: takes a refused card off the reads list until it is refused again
+async function dismissSubmission(context: RouteContext): Promise<Response> {
+  const who = await authorize(context, 'lb.cards.moderate')
+  const { ref } = await submissionOr404(context, context.params.id)
+  await ref.stub.dismiss(ref.shard, ref.no, staffActor(who))
+  return json({ ok: true })
+}
+
+// the reasons a read leaves a card without a build, and the window and size of the reads list
+const READ_REASONS = ['read_failed', 'unreadable', 'uid_unreadable', 'incomplete_build'] as const
+const READS_DAYS = 14
+const READS_LISTED = 200
+
+// GET /admin/reads?days=: the cards whose read did not place a build, for staff to read again, fix or dismiss
+async function listReads(context: RouteContext): Promise<Response> {
+  await authorize(context, 'lb.reports.review')
+  const { env, now } = context
+  const days = clampedInt(context.url.searchParams, 'days', READS_DAYS, 90)
+  const since = now - days * DAY_MS
+  const [refusals, stuck] = await Promise.all([
+    Promise.all(ALL_SHARDS.map((shard) => shardStub(env, shard).refusals(shard, since, READ_REASONS, READS_LISTED, true))),
+    Promise.all(ALL_SHARDS.map((shard) => shardStub(env, shard).stuckPending(shard, now - STUCK_PENDING_MS, READS_LISTED))),
+  ])
+  const counts: StaffReadsResponse['counts'] = {}
+  for (const shard of refusals) for (const [reason, n] of Object.entries(shard.counts)) counts[reason as StaffReadReason] = (counts[reason as StaffReadReason] ?? 0) + n
+  const stuckCards = stuck.flat()
+  if (stuckCards.length) counts.stuck = stuckCards.length
+  const rows = [
+    ...refusals.flatMap((shard) => shard.recent).map((card) => ({ cardId: card.id, reason: card.reason as StaffReadReason, at: card.at,
+      source: card.source, imageKept: card.imageKept, uid: card.uid == null ? null : uidToText(card.uid), error: card.detail.error ?? null,
+      attempts: card.detail.attempts ?? null, owners: card.detail.owners ?? [] })),
+    ...stuckCards.map((card) => ({ cardId: card.id, reason: 'stuck' as const, at: card.fetched_at, source: card.source,
+      imageKept: card.image_erased_at == null, uid: null, error: null, attempts: null, owners: [] as string[] })),
+  ].sort((a, b) => b.at - a.at).slice(0, READS_LISTED)
+  const uids = [...new Set(rows.flatMap((row) => row.owners))]
+  const names = new Map<string, string | null>()
+  for (let start = 0; start < uids.length; start += 90) {
+    const part = uids.slice(start, start + 90)
+    const { results } = await env.DB.prepare(`SELECT uid, last_name FROM players WHERE uid IN (${part.map(() => '?').join(',')})`)
+      .bind(...part).all<{ uid: string; last_name: string | null }>()
+    for (const row of results) names.set(row.uid, row.last_name)
+  }
+  const reads: StaffRead[] = rows.map((row) => ({ ...row, owners: row.owners.map((uid) => ({ uid, name: names.get(uid) ?? null })) }))
+  return json({ windowDays: days, counts, reads } satisfies StaffReadsResponse)
+}
+
 // POST /admin/cards/:id/uid { uid }: places a submission refused for its uid alone under the uid staff entered, as
-// the player's build with the rest of its read; the submission's reports move to the build
+// the player's build with the rest of its read; the submission's reports move to the build, and the report asking for
+// the uid closes
 async function setSubmissionUid(context: RouteContext): Promise<Response> {
   const who = await authorize(context, 'lb.cards.moderate')
   const body = await readJsonBody(context.request)
@@ -113,7 +199,12 @@ async function setSubmissionUid(context: RouteContext): Promise<Response> {
   if (placed.kind !== 'placed') {
     throw new HttpError('bad_request', 'that UID is suspended or banned, so the card was refused')
   }
-  await context.env.DB.batch([attachSubmissionReportsStatement(context.env.DB, submission.id, placed.buildId, uid),
+  const db = context.env.DB
+  const answered = (await openCardCheckReports(db, submission.id, [])).filter((report) => reportChecks(report).includes('uid'))
+  await db.batch([attachSubmissionReportsStatement(db, submission.id, placed.buildId, uid),
+    ...answered.flatMap((report) => [
+      resolveReportStatement(db, report.id, 'resolved', `Automatic: staff entered the UID, and the build was placed as ${placed.buildId}.`, context.now),
+      audit(context, who, { action: 'report.resolved', subjectKind: 'report', subjectId: report.id, data: { automatic: true } })]),
     audit(context, who, { action: 'card.uid_set', subjectKind: 'card', subjectId: submission.id,
       data: { uid, read: read.awaitingUid.uid || null, buildId: placed.buildId } })])
   return json({ ok: true, buildId: placed.buildId })
@@ -195,5 +286,8 @@ export const routes: Route[] = [
   ['GET', '/admin/cards/:id/image', submissionImage],
   ['GET', '/admin/builds/:id/card', inspectBuildSubmission],
   ['POST', '/admin/cards/:id/reread', rereadSubmission],
+  ['POST', '/admin/cards/:id/dismiss', dismissSubmission],
+  ['GET', '/admin/reads', listReads],
+  ['POST', '/admin/reads/reread', rereadSubmissions],
   ['POST', '/admin/cards/:id/uid', setSubmissionUid],
 ]

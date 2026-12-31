@@ -45,7 +45,7 @@ export const NUMERIC_MOD_FIELDS: readonly (keyof ModBuff)[] = [
 export const NUMERIC_TOP_STATS = [
   'flatDmg', 'amplify', 'critRate', 'critDmg', 'energyRegen', 'healingBonus',
   'shieldBonus', 'dmgBonus', 'defIgnore', 'defShred', 'dmgVuln',
-  'offTuneBuildupRate', 'tuneBreakBoost', 'finalDmg',
+  'offTuneBuildupRate', 'tuneBreakBoost', 'finalDmg', 'finalDmg2',
 ] as const
 
 export const NUMERIC_BASE_KEYS: readonly BaseStatKey[] = ['atk', 'hp', 'def']
@@ -224,6 +224,7 @@ export function packFinalStats(finalStats: FinalStats): Float64Array {
     offTuneBuildupRate: finalStats.offTuneBuildupRate,
     tuneBreakBoost: finalStats.tbb,
     finalDmg: finalStats.finalDmg,
+    finalDmg2: finalStats.finalDmg2,
   }
   for (let index = 0; index < NUMERIC_TOP_STATS.length; index += 1) {
     output[FINAL_TOP_OFFSET + index] = topValues[NUMERIC_TOP_STATS[index]!] ?? 0
@@ -342,6 +343,7 @@ export function unpackFinalStats(
     offTuneBuildupRate: cells[finalTopCell('offTuneBuildupRate')] ?? 1,
     tbb: cells[finalTopCell('tuneBreakBoost')] ?? 0,
     finalDmg: cells[finalTopCell('finalDmg')] ?? 0,
+    finalDmg2: cells[finalTopCell('finalDmg2')] ?? 0,
     immunities: pool.immunities,
   }
 }

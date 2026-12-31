@@ -11,7 +11,7 @@ import { resFace, resName, wpnOf } from '../core/game'
 import { matesOf } from '../core/rows'
 import { Rule } from '../core/ui/PageHead'
 import type { Filter } from '../core/boardFilter'
-import { rotationUrl } from '../core/rotationLink'
+import { rotationSource, rotationUrl } from '../core/rotationLink'
 
 // a ruleset has at most 5 teams and 5 weapons per resonator
 export const MAX_OPTIONS = 5
@@ -77,7 +77,7 @@ export function TeamWeaponFilters({ rid, teams, weapons, counts, filter, set }: 
             <div ref={line} className={`h-rot m${shown?.on && url ? ' on' : ''}${shown?.glide ? ' glide' : ''}`} style={{ top: 226 }}
               onPointerEnter={stay} onPointerLeave={hide} aria-hidden={!(shown?.on && url)}>
               {shown ? <b>{teamName(shown.team, rid)}</b> : null}
-              {url ? <a className="ref" href={url} target="_blank" rel="noopener noreferrer" title="open this rotation on Phrololab"
+              {url ? <a className="ref" href={url} target="_blank" rel="noopener noreferrer" title={`open this rotation on ${rotationSource(url)}`}
                 tabIndex={shown?.on ? undefined : -1} onClick={(event) => event.stopPropagation()} onFocus={stay} onBlur={hide}>Open rotation<ArrowUpRight aria-hidden="true" /></a> : null}
             </div>
             {weapons.length ? <div className="h-rule" style={{ top: 258, width: `${Math.max(17, rowRem(weapons.length))}rem` }}><Rule word="Weapon" /></div> : null}

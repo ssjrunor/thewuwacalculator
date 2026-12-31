@@ -1,14 +1,16 @@
 /*
   Author: Runor Ewhro
   description: board responses: pages, the opening read, counts, the score field, the stat sample, pinned players'
-               places, the boards index and the live ruleset. builds and scores come from the boards (leaderboard/board/reads.ts),
-               and players, documents and the catalog from D1.
+               places, the boards index and the live ruleset with its Endstate Matrix table. builds and scores come
+               from the boards (leaderboard/board/reads.ts), and players, documents and the catalog from D1.
 */
 
 import type {
   BoardCountsResponse, BoardPinRow, BoardPinsResponse, BoardResponse, BoardSampleResponse, BoardsResponse,
-  BoardStatSample, BoardStatsResponse, BoardViewResponse, LiveRulesetResponse, SampledStat,
+  BoardStatSample, BoardStatsResponse, BoardViewResponse, LiveRulesetResponse, MatrixSummary, SampledStat,
 } from '@lb/contract/api'
+import { MATRIX_FILE, matrixSummaries, type MatrixFile } from '@lb/contract/matrix'
+import type { RulesetManifest } from '@lb/contract/ruleset'
 import type { ApiEnv } from '../../../env.ts'
 import { HttpError } from '../../../platform/http/envelope.ts'
 import { formatBuildId, parseBuildId, uidToText } from '../../../platform/shared/ids.ts'
@@ -17,6 +19,7 @@ import { maskedSql } from '../../../platform/db/identity.ts'
 import { getRuleset, liveRulesetId } from '../../db/rulesets.ts'
 import { profileCount } from '../people/profiles.ts'
 import { boardOf } from '../../shared/stubs.ts'
+import { rulesetKey, rulesetObject } from '../../shared/r2.ts'
 import { erCursorText } from '../../board/reads.ts'
 import type { ErPage, HeadRow, PageRow, SrFilter } from '../../shared/board.ts'
 import { fromBase64 } from '../../../platform/shared/codec.ts'
@@ -147,9 +150,30 @@ export async function boards(env: Pick<ApiEnv, 'DB'>, rulesetId: string): Promis
   }) }
 }
 
-export async function liveRuleset(db: D1Database): Promise<LiveRulesetResponse> {
-  const id = await requireLiveRuleset(db)
-  const ruleset = (await getRuleset(db, id))!
-  const names = await scenarioNames(db, id)
-  return { rulesetId: id, gameVer: ruleset.game_ver, liveAt: ruleset.live_at, scenarios: [...names.byId.values()] }
+// the live ruleset: its id, game version, go-live time, scenario names and Endstate Matrix table
+export async function liveRuleset(env: Pick<ApiEnv, 'DB' | 'LB_DATA'>): Promise<LiveRulesetResponse> {
+  const id = await requireLiveRuleset(env.DB)
+  const [ruleset, names, matrix] = await Promise.all([getRuleset(env.DB, id), scenarioNames(env.DB, id), rulesetMatrix(env.LB_DATA, id)])
+  return { rulesetId: id, gameVer: ruleset!.game_ver, liveAt: ruleset!.live_at, scenarios: [...names.byId.values()], matrix }
+}
+
+// a ruleset's Endstate Matrix table from its frozen game data, cached per isolate because published rulesets do not
+// change. a ruleset packaged without the file scores without Matrix, and its table is empty
+const matrixTables = new Map<string, Promise<Record<string, MatrixSummary>>>()
+export function rulesetMatrix(bucket: R2Bucket, rulesetId: string): Promise<Record<string, MatrixSummary>> {
+  let found = matrixTables.get(rulesetId)
+  if (!found) {
+    found = (async () => {
+      const manifest = await (await bucket.get(rulesetKey(rulesetId, 'manifest.json')))?.json<RulesetManifest>()
+      if (!manifest) throw new HttpError('not_found', `ruleset ${rulesetId} has no manifest`)
+      const path = `${manifest.files.gameData.replace(/\/?$/, '/')}${MATRIX_FILE}`
+      if (!manifest.hashes[path]) return {}
+      const object = await rulesetObject(bucket, rulesetId, path, manifest)
+      if (!object) throw new HttpError('not_found', `ruleset ${rulesetId} is missing ${path}`)
+      return matrixSummaries(await object.json<MatrixFile>())
+    })()
+    found.catch(() => matrixTables.delete(rulesetId))
+    matrixTables.set(rulesetId, found)
+  }
+  return found
 }

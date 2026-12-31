@@ -10,6 +10,7 @@ import { keepReaderWarm, prsBldFromMg } from '@/engine/echoParser/ocrParsing'
 import { BUILD_PARSER_VER } from '@/engine/echoParser/version'
 import { failedBuildRead, makeBuildRead } from '@/engine/echoParser/buildRead'
 import { GAME_DATA_VER } from '@/shared/lib/appMetadata'
+import { CARD_HEIGHT, CARD_WIDTH, PLAYER_NAME } from '@/engine/echoParser/cardRegions'
 
 export interface BuildReaderInfo {
   parserVer: string
@@ -61,11 +62,31 @@ async function readOnce(imageBase64: string, contentType: string): Promise<Build
   const file = new File([decodeBase64(imageBase64)], 'card', { type: contentType })
   try {
     const parsed = await prsBldFromMg(file)
-    return makeBuildRead(parsed, gameVer, Math.round(performance.now() - started))
+    const read = makeBuildRead(parsed, gameVer, Math.round(performance.now() - started))
+    return (read.confidence.flags ?? []).some((flag) => NAME_EVIDENCE.has(flag)) ? { ...read, evidence: { name: await nameStrip(file) } } : read
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return failedBuildRead(message, Math.round(performance.now() - started))
   }
+}
+
+// name flags whose name line goes with the read for a second read; a card that prints no name has nothing to read
+const NAME_EVIDENCE = new Set(['name_unconfirmed', 'name_edge', 'name_unread', 'name_obscured'])
+// the name line on the 1920 x 1080 card, label included, wide enough for the longest name, drawn at twice its size
+const STRIP = { x: 0, y: PLAYER_NAME.y - 4, width: 640, height: PLAYER_NAME.height + 5, scale: 2 }
+
+// the card's name line as a base64 png, from the card scaled to 1920 x 1080 as the parser reads it
+async function nameStrip(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file)
+  const canvas = new OffscreenCanvas(STRIP.width * STRIP.scale, STRIP.height * STRIP.scale)
+  const sx = bitmap.width / CARD_WIDTH
+  const sy = bitmap.height / CARD_HEIGHT
+  canvas.getContext('2d')!.drawImage(bitmap, STRIP.x * sx, STRIP.y * sy, STRIP.width * sx, STRIP.height * sy, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+  let binary = ''
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index])
+  return btoa(binary)
 }
 
 // queue reads because a warm parse shares one ocr worker per model

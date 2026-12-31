@@ -289,17 +289,31 @@ function nameSpan(canvas: HTMLCanvasElement, x: number = PLAYER_NAME.x): { right
       break
     }
   }
+  return { right: x + end, inked, obscured: artShare(canvas, x, x + end + 1) > PLAYER_NAME.maxArtShare }
+}
+
+// the share of the name line's pixels from `from` to `to` that are bright and not gold: portrait art
+function artShare(canvas: HTMLCanvasElement, from: number, to: number): number {
+  const { y, height } = PLAYER_NAME
+  const width = to - from
+  if (width <= 0) return 0
+  const pixels = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(from, y, width, height).data
   let art = 0
-  for (let col = 0; col <= end; col += 1) {
-    for (let row = 0; row < height; row += 1) {
-      const i = at(col, row)
-      const r = pixels[i]
-      const g = pixels[i + 1]
-      const b = pixels[i + 2]
-      if (Math.max(r, g, b) > PLAYER_NAME.artMinBright && !isGoldInk(r, g, b)) art += 1
-    }
+  for (let i = 0; i < pixels.length; i += 4) {
+    const r = pixels[i]
+    const g = pixels[i + 1]
+    const b = pixels[i + 2]
+    if (Math.max(r, g, b) > PLAYER_NAME.artMinBright && !isGoldInk(r, g, b)) art += 1
   }
-  return { right: x + end, inked, obscured: art / ((end + 1) * height) > PLAYER_NAME.maxArtShare }
+  return art / (width * height)
+}
+
+// whether a read of the whole name line is the read that ended at the name plus stray letters from the art after it
+// ("Rin iy" after "Rin"), rather than more of the name ("Murde rang" after "Murder")
+function endsAtName(whole: string, short: string): boolean {
+  const a = whole.replace(/\s+/g, ' ').trim()
+  const b = short.replace(/\s+/g, ' ').trim()
+  return b.length > 0 && a.startsWith(b) && (a.length === b.length || a[b.length] === ' ')
 }
 
 // read a cropped region with contrast, threshold (dark text on a light badge), plain grayscale (dim cards) or
@@ -937,16 +951,28 @@ async function extractBuildMetadata(
   thrwIfAbrtd(signal)
   readHead(HEAD_AREA.playerId)
   // end the read just past the name's last letter, which includes a long name and excludes the portrait beyond a short
-  // one. a name with art behind it reads as empty, and the leaderboard uses its stored name
+  // one (rebecca's gun starts by x 160, and read as "iy" after "Rin"). a name with art behind it reads as empty, and
+  // the leaderboard uses its stored name
   const nameFrom = script?.lang === 'ja' ? PLAYER_NAME.jaX : PLAYER_NAME.x
   const name = nameSpan(canvas, nameFrom)
   const idRegion = BUILD_REGIONS.playerId
   await worker.setParameters({ tessedit_char_whitelist: PLAYER_NAME_CHARS })
   const nameEnd = Math.min(PLAYER_NAME.maxX, name.right + PLAYER_NAME.tail)
   let nameConfirmed = true
+  let nameObscured = name.obscured
   let playerIdText = name.obscured || script
     ? ''
-    : await safeExtractText(canvas, worker, { ...idRegion, width: Math.max(idRegion.width, nameEnd - idRegion.x) })
+    : await safeExtractText(canvas, worker, { ...idRegion, width: name.inked ? nameEnd - idRegion.x : idRegion.width })
+  // art right after the gold ink may hide the rest of the name ("Man" of "MurderMan" over rebecca's gun, which fails the
+  // gold test). with art before the line's usual end, read on to it and keep the short read only when the long one is it
+  // plus stray letters. 60 of 388 bench cards have art there, 328 none
+  const lineEnd = idRegion.x + idRegion.width
+  if (playerIdText && name.inked && nameEnd < lineEnd && artShare(canvas, nameEnd, lineEnd) > PLAYER_NAME.maxArtShare) {
+    if (!endsAtName(await safeExtractText(canvas, worker, idRegion), playerIdText)) {
+      playerIdText = ''
+      nameObscured = true
+    }
+  }
   // read a chinese or japanese card's name with three models (english, chinese and japanese, dark on light) and combine
   // them (settleZhName), adding the greek model when the latin reads differ widely ("Λæα")
   if (script && !name.obscured && name.inked) {
@@ -1047,7 +1073,7 @@ async function extractBuildMetadata(
     skillLevelText,
     attribute,
     activeSequences,
-    playerNameInk: !name.inked ? 'none' : name.obscured ? 'obscured' : 'clear',
+    playerNameInk: !name.inked ? 'none' : nameObscured ? 'obscured' : 'clear',
     ...(nameConfirmed ? {} : { playerNameUnconfirmed: true }),
   }
 

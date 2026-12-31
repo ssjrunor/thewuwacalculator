@@ -50,8 +50,10 @@ const sameMap = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>)
 function scenarioUnits(row: ScenarioRow): string[] {
   const units = [`def:${scenarioKey(row)}`, `plan:${row.team_id}`, `selection:${row.resonator_id}`, `selection-team:${row.team_id}`,
     `weapon:${row.weapon_id}`]
-  for (const member of JSON.parse(row.members) as string[]) {
-    for (const form of resonatorForms(member)) units.push(`resonator:${form}`, `teammates:${form}`)
+  // members are in seat order (db/rulesets.ts), and each seat's fixed build is its team slot's unit
+  for (const [seat, member] of (JSON.parse(row.members) as string[]).entries()) {
+    for (const form of resonatorForms(member)) units.push(`resonator:${form}`)
+    units.push(`teammates:${row.team_id}:${seat}`)
   }
   return units
 }

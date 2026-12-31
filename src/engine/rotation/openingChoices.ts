@@ -11,6 +11,7 @@ import type { ResRuntime } from '@/domain/entities/runtime'
 import type { SourceState } from '@/domain/gameData/contracts'
 import { UNISON_BOON_TEAM_PATH, unisonBoonMaxForRuntimes, unisonBoonState } from '@/domain/gameData/unisonBoon'
 import { openingConditionChoices, openingConditionValue, type OpeningValue } from '@/domain/gameData/rotationPreambleDefaults'
+import { MATRIX_LIBERATION, matrixLiberationState } from '@/data/gameData/matrix/registry'
 import { listStatesFor } from '@/data/catalog/gameDataService'
 import { canStateBeVisible, isStateVisible } from '@/engine/services/sourceStateService'
 import { listEquippedSourceStates } from '@/engine/services/runtimeSourceService'
@@ -40,11 +41,13 @@ export function rotationTeamIds(runtime: ResRuntime): string[] {
  */
 export function rotationMemberStates(memRt: ResRuntime, actRt: ResRuntime): SourceState[] {
   const seen = new Set<string>()
-  return listEquippedSourceStates(memRt).filter((state) => {
+  const states = listEquippedSourceStates(memRt).filter((state) => {
     if (seen.has(state.controlKey) || !canStateBeVisible(memRt, memRt, state, actRt)) return false
     seen.add(state.controlKey)
     return true
   })
+  if (MATRIX_LIBERATION in memRt.state.controls) states.push(matrixLiberationState(memRt.id))
+  return states
 }
 
 /** whether a member's state is visible as the rotation opens. */

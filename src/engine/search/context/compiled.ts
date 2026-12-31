@@ -60,6 +60,7 @@ export interface CompTargetSkill {
   statAmp: number
   statFlatDmg: number
   statFinalDmg: number
+  statFinalDmg2: number
   resMult: number
   defMult: number
   dmgReduction: number
@@ -518,6 +519,7 @@ export function makeOptContext(options: {
     statAmp: sttcMplf,
     statFlatDmg: finalStats.flatDmg,
     statFinalDmg,
+    statFinalDmg2: finalStats.finalDmg2,
 
     resMult,
     defMult,

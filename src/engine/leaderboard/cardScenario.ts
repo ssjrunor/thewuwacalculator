@@ -15,8 +15,7 @@ import { getTuneStrainMaxForMembers } from '@/engine/gameData/tuneStrain'
 import { scenarioBuildStats } from './buildStats'
 import { snapshotEchoes } from './scenarioInput'
 import { leaderboardWeaponRank } from './weaponRank'
-
-const CARD_SCENARIO_ID = 'card'
+import { CARD_SCENARIO_ID } from './scenario'
 
 // the submitted build as a one-seat scenario input. `fallback` is the weapon for a card that shows none (a
 // scenario's); without one such a build has no card input

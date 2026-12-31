@@ -1,0 +1,39 @@
+.lbs .mxk-i { display: inline-block; flex: none; background: currentColor; -webkit-mask: url(/assets/game/matrix/emblem.webp) center / contain no-repeat; mask: url(/assets/game/matrix/emblem.webp) center / contain no-repeat }
+.lbs .mxk { position: absolute; display: grid; place-items: center; color: color-mix(in srgb, var(--text) 62%, transparent); transition: color .15s }
+.lbs .mxk:hover { color: var(--text) }
+
+.lbs .mxk-row { grid-row: 1; left: -.35rem; top: 50%; translate: 0 -50% }
+.lbs .mxk-row > .mxk-i { width: 17px; height: 17px }
+
+.lbs .mxk-tab { z-index: 3; top: -9px; left: -4px; width: 24px; height: 24px; color: color-mix(in srgb, var(--text) 86%, transparent);
+  background: color-mix(in srgb, var(--text) 30%, transparent); clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px) }
+.lbs .mxk-tab::before { content: ""; position: absolute; inset: 1px; background: color-mix(in srgb, var(--text) 7%, var(--bg));
+  clip-path: polygon(5.6px 0, 100% 0, 100% calc(100% - 5.6px), calc(100% - 5.6px) 100%, 0 100%, 0 5.6px) }
+.lbs .mxk-tab > .mxk-i { position: relative; width: 15px; height: 15px }
+.lbs .mxk-tab:hover { background: color-mix(in srgb, var(--text) 60%, transparent) }
+
+.lbs .mxc { --raise: color-mix(in srgb, var(--text) 5%, var(--bg));
+  position: fixed; left: 0; top: 0; z-index: 60; width: 312px; pointer-events: none; opacity: 0; visibility: hidden; scale: .97;
+  transform-origin: 12px 0; transition: opacity .12s, visibility 0s .12s, scale .12s }
+.lbs .mxc.up { transform-origin: 12px 100% }
+.lbs .mxc.on { opacity: 1; visibility: visible; scale: 1; transition: opacity .16s, visibility 0s, scale .24s var(--ease) }
+.lbs .mxc-card { position: relative; overflow: hidden; border-radius: .75rem; background: var(--raise);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent), 0 18px 44px rgba(var(--shade), .5) }
+.lbs .mxc-im { position: absolute; right: -24px; bottom: -32px; width: 130px; height: 130px; color: color-mix(in srgb, var(--text) 6%, transparent) }
+.lbs .mxc-g { position: relative; padding: 13px 15px }
+.lbs .mxc-g + .mxc-g { border-top: 1px solid var(--hair) }
+.lbs .mxc-h { display: flex; align-items: center; gap: 7px }
+.lbs .mxc-h > .mxk-i { width: 12px; height: 12px; color: var(--text) }
+.lbs .mxc-h > b { font: 800 .84rem/1 var(--display); letter-spacing: -.005em; color: var(--text); white-space: nowrap }
+.lbs .mxc-who { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 600 .6rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); white-space: nowrap }
+.lbs .mxc-who img { width: 14px; height: 14px; border-radius: 50%; flex: none }
+.lbs .mxc-d { display: block; margin-top: 8px; font: 500 .74rem/1.5 var(--display); color: var(--muted) }
+.lbs .mxc-fx { display: grid; gap: 7px; margin-top: 10px; padding-top: 9px; border-top: 1px dashed color-mix(in srgb, var(--text) 12%, transparent) }
+.lbs .mxc-r { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.lbs .mxc-w { display: grid; gap: 2px; font: 700 .66rem/1.2 var(--mono); color: var(--text) }
+.lbs .mxc-w > i { font: 500 .58rem/1.2 var(--mono); font-style: normal; color: var(--dim) }
+.lbs .mxc-to { display: flex; flex: none }
+.lbs .mxc-to img { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; flex: none; background: color-mix(in srgb, var(--text) 8%, var(--bg)); box-shadow: 0 0 0 1.5px var(--raise) }
+.lbs .mxc-to img + img { margin-left: -4px }
+
+:is(.reduce-animation, .no-entrance-anim) .lbs :is(.mxk, .mxc) { transition: none }

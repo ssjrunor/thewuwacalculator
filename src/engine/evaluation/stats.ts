@@ -444,6 +444,7 @@ export function makeEvaluationInvariantStats(finalStats: FinalStats): Evaluation
     invariantLeaf('dmgVuln', 'DMG Vulnerability', finalStats.dmgVuln, fmtInvariantPct(finalStats.dmgVuln)),
     invariantLeaf('shieldBonus', 'Shield Bonus', finalStats.shieldBonus, fmtInvariantPct(finalStats.shieldBonus)),
     invariantLeaf('finalDmg', 'Final DMG', finalStats.finalDmg, fmtInvariantPct(finalStats.finalDmg)),
+    invariantLeaf('finalDmg2', 'Final DMG 2', finalStats.finalDmg2, fmtInvariantPct(finalStats.finalDmg2)),
   ].filter((row): row is EvaluationStatTreeLeaf => row != null)
   if (combatChildren.length > 0) {
     root.push({

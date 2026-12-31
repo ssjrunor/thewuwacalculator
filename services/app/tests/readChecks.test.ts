@@ -34,20 +34,28 @@ describe('read check reports', () => {
   })
 
   it('reports a missing name only for a player without a stored one', () => {
-    expect(readCheckDetails(readWith(null, ['name_blank']), { name: null, nameAt: null }, 0, true)).not.toBeNull()
     expect(readCheckDetails(readWith(null, ['name_obscured']), { name: null, nameAt: null }, 0, true)).not.toBeNull()
-    expect(readCheckDetails(readWith(null, ['name_blank']), { name: 'xuri', nameAt: null }, 0, true)).toBeNull()
+    expect(readCheckDetails(readWith(null, ['name_unread']), { name: null, nameAt: null }, 0, true)).not.toBeNull()
+    expect(readCheckDetails(readWith(null, ['name_obscured']), { name: 'xuri', nameAt: null }, 0, true)).toBeNull()
     // a repeat of a stored build reports no doubts
-    expect(readCheckDetails(readWith(null, ['name_blank']), { name: null, nameAt: null }, 0, false)).toBeNull()
+    expect(readCheckDetails(readWith(null, ['name_obscured']), { name: null, nameAt: null }, 0, false)).toBeNull()
   })
 
-  it('reports a name change, with or without a repeat', () => {
-    expect(readCheckDetails(readWith('Marmalade'), { name: '~Marmalade~', nameAt: null }, 0, false)).not.toBeNull()
-    expect(readCheckDetails(readWith('Marmalade'), { name: '~Marmalade~', nameAt: 100 }, 100, false)).not.toBeNull()
+  it('opens no report for a card that prints no name, and names it in a report filed for another doubt', () => {
+    expect(readCheckDetails(readWith(null, ['name_blank']), { name: null, nameAt: null }, 0, true)).toBeNull()
+    const other = readCheckDetails(readWith(null, ['name_blank', 'level_unread']), { name: null, nameAt: null }, 0, true)
+    expect(other?.checks).toEqual(['level'])
+  })
+
+  it('reports a doubtful name change, with or without a repeat, and no plain one', () => {
+    const edge = readWith('Marmalade-', ['name_edge'])
+    expect(readCheckDetails(edge, { name: '~Marmalade~', nameAt: null }, 0, false)).not.toBeNull()
+    expect(readCheckDetails(edge, { name: '~Marmalade~', nameAt: 100 }, 100, false)).not.toBeNull()
+    expect(readCheckDetails(readWith('Marmalade'), { name: '~Marmalade~', nameAt: null }, 0, true)).toBeNull()
   })
 
   it('ignores the name on a card older than the stored name\'s card', () => {
-    expect(readCheckDetails(readWith('Marmalade'), { name: '~Marmalade~', nameAt: 100 }, 50, false)).toBeNull()
+    expect(readCheckDetails(readWith('Marmalade-', ['name_edge']), { name: '~Marmalade~', nameAt: 100 }, 50, false)).toBeNull()
   })
 
   it('reports edge punctuation only on a new name', () => {
@@ -68,6 +76,12 @@ describe('read check reports', () => {
     const read = readWith('xuri', ['level_unread', 'weapon_disagrees'], [{ slot: 2, key: 'critDmg' }])
     expect(readCheckDetails(read, { name: 'xuri', nameAt: null }, 0, true)).not.toBeNull()
     expect(readCheckDetails(read, { name: 'xuri', nameAt: null }, 0, false)).toBeNull()
+  })
+
+  it('opens no report for value corrections or a missing weapon alone', () => {
+    expect(readCheckDetails(readWith('xuri', [], [{ slot: 2, key: 'critDmg' }]), { name: 'xuri', nameAt: null }, 0, true)).toBeNull()
+    expect(readCheckDetails(readWith('xuri', ['weapon_unread']), { name: 'xuri', nameAt: null }, 0, true)).toBeNull()
+    expect(readCheckDetails(readWith('xuri', ['weapon_unread', 'level_unread']), { name: 'xuri', nameAt: null }, 0, true)?.checks).toEqual(['level'])
   })
 
   it('reports nothing for doubts the reader resolved', () => {

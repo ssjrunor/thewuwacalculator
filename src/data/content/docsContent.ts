@@ -1507,7 +1507,7 @@ const negativeEffectsTopic: DocTopic = {
           text: [
             'Tune Rupture, Hack and Tune Concord use the same level table. The calculator rounds the resonator’s level and limits it to 1 through 90. Tune Rupture and Hack use the skill’s hit multipliers or its fallback scale, which defaults to 16.',
             'The maximum Off-Tune multiplier is 2.8 for Common enemies, 8.4 for Elite enemies and 39.2 for Overlord and Calamity enemies. Lucielle’s extra Quick Draw - Perfect hit at S1 ignores this multiplier. It still uses the target’s DEF, Spectro RES and Tune Rupture vulnerability.',
-            'Tune Concord uses the skill multiplier, level scale, maximum Off-Tune multiplier, vulnerability, Tune Break Boost and Final DMG. It ignores DEF and RES. Only Tune Rupture uses skill-specific crit values in this branch.',
+            'Tune Concord uses the skill multiplier, level scale, maximum Off-Tune multiplier, vulnerability, Tune Break Boost and both Final DMG factors. It ignores DEF and RES. Only Tune Rupture uses skill-specific crit values in this branch.',
           ],
         },
         {
@@ -1521,7 +1521,7 @@ const negativeEffectsTopic: DocTopic = {
             '',
             'bonusMult = (1 + tuneRupture damage bonus)',
             '          * (1 + Tune Break Boost)',
-            '          * (1 + Final DMG)',
+            '          * (1 + Final DMG) * (1 + Final DMG 2)',
             '',
             'normal = hitMultiplier',
             '       * levelScale',
@@ -1667,7 +1667,7 @@ const negativeEffectsTopic: DocTopic = {
         {
           type: 'prose',
           text: [
-            'Tune Break ignores Amplify and reads the dedicated tune damage-bonus bucket plus Tune Break Boost. Negative effects read only their own skill Amplify and explicitly matching effect-type Amplify. They also read the effect-type damage-bonus bucket, the effect-specific multiplier bucket, vulnerability, and Final DMG. Ordinary skills sum all matching Amplify sources before applying one multiplier.',
+            'Tune Break ignores Amplify and reads the dedicated tune damage-bonus bucket plus Tune Break Boost. Negative effects read only their own skill Amplify and explicitly matching effect-type Amplify. They also read the effect-type damage-bonus bucket, the effect-specific multiplier bucket, vulnerability, and both Final DMG factors. Ordinary skills sum all matching Amplify sources before applying one multiplier.',
             'For both branches, element RES shred, defense shred, and vulnerability are still element-aware. The effect element is Spectro for Frazzle, Aero for Erosion, Fusion for Burst, Glacio for Chafe, and Electro for Flare.',
             'Tune Rupture and Hack include general DEF Ignore and matching element, skill-type, and skill-specific DEF Ignore. Negative effects retain their explicitly targeted DEF Ignore rules.',
           ],
@@ -1679,7 +1679,7 @@ const negativeEffectsTopic: DocTopic = {
           lines: [
             'tuneBonusMult = (1 + tuneRupture damage bonus)',
             '              * (1 + Tune Break Boost)',
-            '              * (1 + Final DMG)',
+            '              * (1 + Final DMG) * (1 + Final DMG 2)',
           ],
         },
         {
@@ -1689,7 +1689,7 @@ const negativeEffectsTopic: DocTopic = {
           lines: [
             'effectBonusMult = (1 + own skill amplify + matching effect-type amplify)',
             '                * (1 + effect-type damage bonus)',
-            '                * (1 + finalDmg)',
+            '                * (1 + finalDmg) * (1 + finalDmg2)',
             '',
             'effectMultiplier = 1 + effect-specific multiplier',
           ],

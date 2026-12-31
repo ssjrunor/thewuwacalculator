@@ -17,6 +17,7 @@ import type {
   SourceState,
 } from '@/domain/gameData/contracts'
 import type { SkillDamageEntry, SkillDef } from '@/domain/entities/stats'
+import { withMatrixEffects } from './matrix/registry'
 import { unisonBoonSource } from '@/domain/gameData/unisonBoon'
 
 const NO_OWNERS: SrcOwnDef[] = []
@@ -46,9 +47,10 @@ export function mkGameDataRe(
   sources: SrcPkg[],
   options: { resonatorStatesById?: Record<string, SourceState[]>; base?: GameDataReg } = {},
 ): GameDataReg {
-  const allSources = options.base?.sourcesByKey['teamEffect:unisonBoon']
+  const packages = options.base?.sourcesByKey['teamEffect:unisonBoon']
     || sources.some((source) => source.source.type === 'teamEffect' && source.source.id === 'unisonBoon')
     ? sources : [...sources, unisonBoonSource]
+  const allSources = packages.map(withMatrixEffects)
   const resonatorStatesById = options.resonatorStatesById ?? {}
   const base = options.base
   const sourcesByKey: Record<string, SrcPkg> = { ...base?.sourcesByKey }

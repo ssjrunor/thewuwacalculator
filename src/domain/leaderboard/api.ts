@@ -629,6 +629,24 @@ export interface LiveRulesetResponse {
   gameVer: string
   liveAt: number | null
   scenarios: ScenarioSummary[]
+  // the Endstate Matrix enhancements the ruleset scores with, by resonator id; a resonator absent here has none.
+  // matrixSeats (matrix.ts) resolves them onto a scenario's members
+  matrix: Record<string, MatrixSummary>
+}
+
+// one resonator's Endstate Matrix enhancement. scenarios turn it on for every seat; the build card leaves it out
+export interface MatrixSummary {
+  // the game's own text for the enhancement
+  description: string
+  // the resonator deals this percent more total DMG: its own damage only, as a separate multiplier
+  totalDmg: number
+  // after the resonator casts Resonance Liberation, every team member gains this DMG Bonus for `seconds`
+  liberation: {
+    seconds: number
+    dmgBonus: number
+    // the damage it applies to: one skill type's or one element's; null for a kind this contract does not name
+    scope: { skillType: string } | { element: string } | null
+  } | null
 }
 
 // compare source versions on each poll and refetch queries with changed inputs
@@ -684,6 +702,8 @@ export interface StaffReport {
   // the assigned staff member, by audit name
   assignedTo: string | null
   assignedAt: number | null
+  // an ai check's reading of the report's doubted name, and whether it agrees with the reader's
+  suggestion?: { name: string; agrees: boolean } | null
 }
 
 export interface ReportNote {
@@ -715,6 +735,35 @@ export interface StaffSubmissionResponse {
   read: BuildReadResult | null
   // the requested build as stored (staff edits included); null when requested by submission
   build: { id: string; uid: string; snapshot: BuildSnapshot; verified: boolean; removed: boolean } | null
+}
+
+// cards whose read did not place a build (GET /admin/reads): refused in the window and not dismissed since, and cards
+// waiting too long for their read, newest first
+export interface StaffReadsResponse {
+  windowDays: number
+  // open cards per reason
+  counts: Partial<Record<StaffReadReason, number>>
+  reads: StaffRead[]
+}
+
+// read_failed: every read attempt failed (the reader or storage). stuck: no read finished in time and the upkeep queues it
+// again. the rest are the reader's refusals
+export type StaffReadReason = 'read_failed' | 'unreadable' | 'uid_unreadable' | 'incomplete_build' | 'stuck'
+
+export interface StaffRead {
+  cardId: string
+  reason: StaffReadReason
+  // when it was refused, or when it was fetched for a stuck card
+  at: number
+  source: 'kuro' | 'upload'
+  imageKept: boolean
+  // the uid of its newest read, if any
+  uid: string | null
+  // the last error of a failed read
+  error: string | null
+  attempts: number | null
+  // the uids of the submitter's session, with their player names; empty for a signed-out submitter or a refusal that recorded none
+  owners: Array<{ uid: string; name: string | null }>
 }
 
 // builds waiting for staff verification (GET /admin/builds/unverified), the longest wait first

@@ -10,10 +10,13 @@ import { cloneEchoLoadout } from '@/domain/entities/inventoryStorage'
 import type { CombatScenario, ScenarioTeamMember } from '@/domain/entities/combatScenario'
 import { combatScenarioId, makeScenarioTeam, teamMemberId } from '@/domain/entities/combatScenario'
 import { type ScenarioInput, type ScenarioInputMember, scoredMember } from '@/domain/leaderboard/scenarioInput'
+import { getMatrixEnhancement, MATRIX_PASSIVE, MATRIX_LIBERATION } from '@/data/gameData/matrix/registry'
 import { getResSeedBy } from '@/data/catalog/resonatorSeedService'
 import { MAX_RES_LVL, MAX_WPN_LVL, makeCombatState, makeCustomBuff, makeResProfile, makeScenarioMemberFromProfile } from '@/engine/runtime/defaults'
 import { makeCombatEnvironment, makeMemberManualEffect } from '@/engine/runtime/scenarioEnvironment'
 import { wpnAtkAt } from '@/engine/runtime/weaponState'
+
+export const CARD_SCENARIO_ID = 'card'
 
 // control key for a resonator's resonance mode
 export const modeControlKey = (resonatorId: string): string => `resonator:${resonatorId}:mode:value`
@@ -57,6 +60,12 @@ export function createScenario(input: ScenarioInput): CombatScenario {
   const scored = scoredMember(input)
   if (!scored || scored.role !== 'scored') throw new Error(`${input.scenarioId}: no scored seat at ${input.scoredSlot}`)
   const authored = [...input.members].sort((a, b) => a.slot - b.slot).map(seatMember)
+  for (const member of authored) {
+    const profile = getMatrixEnhancement(member.resonatorId)
+    if (!profile || input.scenarioId === CARD_SCENARIO_ID) continue
+    member.local.controls[MATRIX_PASSIVE] = true
+    if (profile.afterLiberation) member.local.controls[MATRIX_LIBERATION] ??= false
+  }
   const context = authored.find(member => member.id === scenarioMemberId(input.scoredSlot))!
   const members = [context, ...authored.filter(member => member.id !== context.id)]
 

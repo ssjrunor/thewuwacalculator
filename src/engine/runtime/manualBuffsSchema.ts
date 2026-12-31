@@ -61,6 +61,7 @@ const mnlTopStatSchema = z.lazy(() => z.pipe(z.transform((value) => value === 's
     'dmgVuln',
     'tuneBreakBoost',
     'finalDmg',
+    'finalDmg2',
   ])))
 
 // discriminated manual modifier schema

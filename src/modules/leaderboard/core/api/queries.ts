@@ -54,7 +54,7 @@ export const lbKeys = {
   feed: (account: string) => ['lb', 'feed', account] as const,
   presets: () => ['lb', 'presets'] as const,
   staff: () => ['lb', 'staff'] as const,
-  staffList: (queue: 'reports' | 'unverified' | 'appeals' | 'documents' | 'media') => ['lb', 'staff', queue] as const,
+  staffList: (queue: 'reports' | 'unverified' | 'reads' | 'appeals' | 'documents' | 'media') => ['lb', 'staff', queue] as const,
   staffReport: (id: string) => ['lb', 'staff', 'report', id] as const,
   staffBuildSubmission: (buildId: string) => ['lb', 'staff', 'build-card', buildId] as const,
   staffSubmission: (submissionId: string) => ['lb', 'staff', 'card', submissionId] as const,
@@ -158,6 +158,7 @@ export const lbq = {
   // poll staff queues each minute while shown, because other players and staff change them
   staffReports: () => queryOptions({ queryKey: lbKeys.staffList('reports'), queryFn: () => lbApi.staff.reports(), refetchInterval: LIVE_MS }),
   staffUnverified: () => queryOptions({ queryKey: lbKeys.staffList('unverified'), queryFn: () => lbApi.staff.unverified(), refetchInterval: LIVE_MS }),
+  staffReads: () => queryOptions({ queryKey: lbKeys.staffList('reads'), queryFn: () => lbApi.staff.reads(), refetchInterval: LIVE_MS }),
   staffAppeals: () => queryOptions({ queryKey: lbKeys.staffList('appeals'), queryFn: () => appApi.staff.appeals(), refetchInterval: LIVE_MS }),
   staffDocuments: () => queryOptions({ queryKey: lbKeys.staffList('documents'), queryFn: () => appApi.staff.documents(), refetchInterval: LIVE_MS }),
   staffMedia: () => queryOptions({ queryKey: lbKeys.staffList('media'), queryFn: () => appApi.staff.media(), refetchInterval: LIVE_MS }),

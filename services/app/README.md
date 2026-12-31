@@ -168,6 +168,37 @@ When storage fails, a public read is answered with its last cached copy if there
 
 The leaderboard's boards, queues and `twc-lb-data` bucket are in its own notes.
 
+## AI checks
+
+The app asks a model only through `src/platform/ai`. A task (`tasks.ts`) is one fixed question: a model, a prompt, a prompt version and a
+daily budget in Neurons. `run.ts` runs a task for a feature, and the feature decides what the answer does. `workersAi.ts` is the one file
+that knows the Workers AI binding (`AI`).
+
+| Task | Model | What it reads | Who decides |
+|---|---|---|---|
+| `card_name` | Workers AI `@cf/qwen/qwen3.8-27b`, thinking on | the player name line of a Kuro card | `leaderboard/features/read/nameCheck.ts` |
+
+Every check is a row in `ai_checks`: the task, what it looked at (the input's SHA-256), the model, the prompt version, the answer, its cost
+and what the feature did with it (`agreed`, `disagreed`, `filled`, `suggested`). The same input under the same task, model and prompt
+version reuses its answer. A change to a model or a prompt takes a new prompt version.
+
+Each task has a mode in `settings` (`ai_mode:<task>`): `off`, `shadow` or `on`. A task with no stored mode runs in shadow: its answers are
+recorded and shown to staff, and decide nothing. `GET /staff/ai` lists each task with today's checks, failures, Neurons and outcomes.
+`POST /staff/ai/:task { mode }` sets a mode (`service.manage`).
+
+No binding, the off mode, a spent daily budget, an error or a call over 60 seconds answers nothing, and the feature's work goes to staff as
+it would without a model. Checks run in queue consumers and never in a request; `card_name` runs in the read consumer. A feature acts on an
+answer only when another source agrees with it, and otherwise the answer is a suggestion for staff.
+
+### `card_name`
+
+When the reader doubts a name, the reader page returns the name line with the read (`read.evidence.name`, a 1280 x 60 PNG cut from the card
+at 1920 x 1080). A card that prints no name sends none. In `on` mode a name the check reads the same as the reader is confirmed, and a name
+the reader missed is filled when two fresh checks read it the same. In shadow, or when they differ, the report keeps the check's reading in
+`reports.suggestion`, and the report pane offers it to staff as the build's name. On 2026-12-29 it read 35 of 35 doubted names on reported
+cards, then 34 of 35 on a second run (以撒 as 以撤). Without thinking it read 32, Llama 4 Scout read 28 and Mistral Small 3.1 read 21. A check
+costs about 42 Neurons, and Workers AI gives 10,000 a day free.
+
 ## Settings
 
 | Var | Value | Meaning |
@@ -188,7 +219,7 @@ Inside each half a module imports from its own layer or a lower one, which `test
 | 0 | `shared/` | ids, codecs, hashes, R2 keys, queue messages, packed formats |
 | 1 | `db/` | D1 statements, one file per table group |
 | 2 | `leaderboard/{board,submissions,scorer}/` | the boards, the card registry and the scorer, which do not import each other |
-| 3 | `platform/{http,auth}/`, `clients/` | routing, cache, limits, sessions, staff, outside services |
+| 3 | `platform/{http,auth,ai}/`, `clients/` | routing, cache, limits, sessions, staff, ai checks, outside services |
 | 4 | `features/` | one folder per area, each with its route table |
 | 5 | `entries/` | the Worker entries |
 

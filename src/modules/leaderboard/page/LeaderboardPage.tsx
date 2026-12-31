@@ -32,6 +32,7 @@ import { BuildLink } from './BuildLink'
 import { PreviewLayer } from '../previews/Preview'
 import { KitHoverLayer } from '../previews/KitHover'
 import { StatPanelLayer } from '../previews/StatPanel'
+import { MatrixHoverLayer } from '../previews/MatrixHover'
 import { LookEditorLayer } from '../profile/looks/LookEditorLayer'
 import { BuildActionsHost } from '../menus/actions'
 import { Nav, type Tab } from './Nav'
@@ -119,6 +120,7 @@ export function LeaderboardPage() {
         <PreviewLayer />
         <KitHoverLayer />
         <StatPanelLayer />
+        <MatrixHoverLayer />
         <LookEditorLayer />
         <BuildActionsHost />
       </div>

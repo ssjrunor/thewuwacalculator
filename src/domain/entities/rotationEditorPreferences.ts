@@ -25,6 +25,7 @@ export const ROTATION_EDITOR_STAT_KEYS = [
   'dmgVuln',
   'tuneBreakBoost',
   'finalDmg',
+  'finalDmg2',
   'flatDmg',
 ] as const
 export type RotationEditorStatKey = (typeof ROTATION_EDITOR_STAT_KEYS)[number]

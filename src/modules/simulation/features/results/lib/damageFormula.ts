@@ -292,7 +292,9 @@ function mkShrdDmgCtx(
       dmgVulnPct: 0,
       dmgVulnMult: 0,
       finalDmgPct: 0,
+      finalDmg2Pct: 0,
       finalDmgMult: 0,
+      finalDmg2Mult: 0,
       critRatePrcn: 0,
       critRate: 0,
       critDmgPrcn: 0,
@@ -369,6 +371,7 @@ function modParts(finalStats: FinalStats, skill: SkillDef, shared: ShrdDmgCtx) {
     dmgBonus: spread((source) => source.dmgBonus, finalStats.dmgBonus),
     amp: spread((source) => source.amplify, finalStats.amplify),
     vuln: spread((source) => source.dmgVuln, finalStats.dmgVuln),
+    finalDmg2: [{ label: 'Global', value: finalStats.finalDmg2 }],
     finalDmg: [
       { label: 'Global', value: finalStats.finalDmg },
       { label: 'Skill', value: skill.skillFinalDmg ?? 0 },
@@ -386,6 +389,7 @@ function commonLines(finalStats: FinalStats, skill: SkillDef, shared: ShrdDmgCtx
     `mod.amp = ${fmtPct(shared.ampPrcn)} = ${fmtSrcDdnd(parts.amp)}`,
     `mod.vuln = ${fmtPct(shared.dmgVulnPct)} = ${fmtSrcDdnd(parts.vuln)}`,
     `mod.finalDmg = ${fmtPct(shared.finalDmgPct)} = ${fmtSrcDdnd(parts.finalDmg)}`,
+    `mod.finalDmg2 = ${fmtPct(shared.finalDmg2Pct)} = ${fmtSrcDdnd(parts.finalDmg2)}`,
     `crit.rate = ${fmtPct(shared.critRatePrcn)} = ${fmtSrcDdnd(parts.critRate)}`,
     `crit.dmg = ${fmtPct(shared.critDmgPrcn)} = ${fmtSrcDdnd(parts.critDmg)}`,
   ]
@@ -585,6 +589,13 @@ function drctBrkd(
         value: fmtPct(100 + shared.finalDmgPct),
         terms: srcTerms(parts.finalDmg),
       },
+      {
+        key: 'mod.finalDmg2',
+        label: 'Final DMG 2',
+        factor: shared.finalDmg2Mult,
+        value: fmtPct(100 + shared.finalDmg2Pct),
+        terms: srcTerms(parts.finalDmg2),
+      },
     ],
   )
 
@@ -602,7 +613,7 @@ function drctBrkd(
     ].join('\n'),
     equation: shared.zeroed
       ? `out.normal = ${fmtInt(entry.normal)} = 0 (enemy base RES shortcut)`
-      : `out.normal = ${fmtInt(entry.normal)} = ${baseDmgSgmn} x (1 + ${fmtPct(shared.dmgBonusPrcn)}) x (1 + ${fmtPct(shared.ampPrcn)}) x (1 + ${fmtPct(shared.dmgVulnPct)}) x ${pctMul(shared.defMult, 10)} x ${pctMul(shared.resMult, 10)} x (1 + ${fmtPct(shared.finalDmgPct)})`,
+      : `out.normal = ${fmtInt(entry.normal)} = ${baseDmgSgmn} x (1 + ${fmtPct(shared.dmgBonusPrcn)}) x (1 + ${fmtPct(shared.ampPrcn)}) x (1 + ${fmtPct(shared.dmgVulnPct)}) x ${pctMul(shared.defMult, 10)} x ${pctMul(shared.resMult, 10)} x (1 + ${fmtPct(shared.finalDmgPct)}) x (1 + ${fmtPct(shared.finalDmg2Pct)})`,
     sections,
   }
 }
@@ -714,7 +725,7 @@ function tuneConcordBreakdown(
   return {
     title,
     summary: '',
-    equation: `out.normal = ${total} = ${fmtNum(levelBase, 2)} x ${fmtNum(maxOffTune, 2)} x ${fmtPct(hitScale * 100)} x ${pctMul(resFactor)} x ${fmtPct(100 + finalStats.tbb)} x ${fmtPct(100 + finalStats.finalDmg)} x ${fmtPct(100 + dmgVulnPct)}`,
+    equation: `out.normal = ${total} = ${fmtNum(levelBase, 2)} x ${fmtNum(maxOffTune, 2)} x ${fmtPct(hitScale * 100)} x ${pctMul(resFactor)} x ${fmtPct(100 + finalStats.tbb)} x ${fmtPct(100 + finalStats.finalDmg)} x ${fmtPct(100 + finalStats.finalDmg2)} x ${fmtPct(100 + dmgVulnPct)}`,
     sections: [],
     outLabel: title,
     outValue: total,
@@ -726,6 +737,7 @@ function tuneConcordBreakdown(
         { key: 'enemy.res', label: 'Target RES', factor: resFactor, value: pctMul(resFactor) },
         { key: 'mod.tuneBoost', label: 'Tune Break Boost', factor: 1 + finalStats.tbb / 100, value: fmtPct(100 + finalStats.tbb) },
         { key: 'mod.finalDmg', label: 'Final DMG', factor: 1 + finalStats.finalDmg / 100, value: fmtPct(100 + finalStats.finalDmg) },
+        { key: 'mod.finalDmg2', label: 'Final DMG 2', factor: 1 + finalStats.finalDmg2 / 100, value: fmtPct(100 + finalStats.finalDmg2) },
         { key: 'mod.vuln', label: 'Vulnerability', factor: 1 + dmgVulnPct / 100, value: fmtPct(100 + dmgVulnPct) },
       ],
     ),
@@ -825,6 +837,7 @@ function tuneBrkd(
     `mod.dmgBonus = ${fmtPct(formulaSkillType.dmgBonus)} = ${kindLabel} ${fmtPct(formulaSkillType.dmgBonus)}`,
     `mod.amp = 0% = ${kind === 'hack' ? 'Hack' : 'Tune Break'} ignores Amplify`,
     `mod.finalDmg = ${fmtPct(finalStats.finalDmg)} = Global ${fmtPct(finalStats.finalDmg)}`,
+    `mod.finalDmg2 = ${fmtPct(finalStats.finalDmg2)} = Global ${fmtPct(finalStats.finalDmg2)}`,
     `mod.tuneBoost = ${fmtTuneBreakBoost(finalStats.tbb)}`,
     `crit.rate = ${fmtPct(critRatePrcn)}`,
     `crit.dmg = ${fmtPct(critDmgPrcn)}`,
@@ -886,6 +899,13 @@ function tuneBrkd(
           terms: srcTerms([{ label: 'Global', value: finalStats.finalDmg }]),
         },
         {
+          key: 'mod.finalDmg2',
+          label: 'Final DMG 2',
+          factor: 1 + finalStats.finalDmg2 / 100,
+          value: fmtPct(100 + finalStats.finalDmg2),
+          terms: srcTerms([{ label: 'Global', value: finalStats.finalDmg2 }]),
+        },
+        {
           key: 'mod.tuneBoost',
           label: `${kindLabel} Break Boost`,
           factor: 1 + finalStats.tbb / 100,
@@ -908,7 +928,7 @@ function tuneBrkd(
     ].join('\n'),
     equation: !ignoresEnemy && baseRes === 100
       ? `out.normal = ${fmtInt(entry.normal)} = 0 (enemy base RES shortcut)`
-      : `out.normal = ${fmtInt(entry.normal)} = ${fmtNum(levelScale, 2)} x ${fmtPct(ampPrcn)} x ${pctMul(defenseMult, 10)} x ${pctMul(resMult, 10)} x (1 + ${fmtPct(dmgVuln)}) x ${fmtNum(maxOffTune, 2)} x (1 + ${fmtPct(formulaSkillType.dmgBonus)}) x (1 + ${fmtTuneBreakBoost(finalStats.tbb)} / 100) x (1 + ${fmtPct(finalStats.finalDmg)})`,
+      : `out.normal = ${fmtInt(entry.normal)} = ${fmtNum(levelScale, 2)} x ${fmtPct(ampPrcn)} x ${pctMul(defenseMult, 10)} x ${pctMul(resMult, 10)} x (1 + ${fmtPct(dmgVuln)}) x ${fmtNum(maxOffTune, 2)} x (1 + ${fmtPct(formulaSkillType.dmgBonus)}) x (1 + ${fmtTuneBreakBoost(finalStats.tbb)} / 100) x (1 + ${fmtPct(finalStats.finalDmg)}) x (1 + ${fmtPct(finalStats.finalDmg2)})`,
     sections,
   }
 }
@@ -1043,6 +1063,7 @@ function negBreakdown(
     `mod.amp = ${fmtPct(effectAmplify)} = Effect ${fmtPct(finalStats.skillType[effectArch].amplify)} + Skill ${fmtPct(skillBuffs.amplify)}`,
     `mod.vuln = ${fmtPct(dmgVuln)} = Global ${fmtPct(finalStats.dmgVuln)} + Elem All ${fmtPct(attributeAll.dmgVuln)} + ${element} ${fmtPct(attrElement.dmgVuln)} + Effect ${fmtPct(ggrgFfctType.dmgVuln)}`,
     `mod.finalDmg = ${fmtPct(finalStats.finalDmg)}`,
+    `mod.finalDmg2 = ${fmtPct(finalStats.finalDmg2)}`,
     `crit.rate = ${fmtPct(critRatePrcn)}`,
     `crit.dmg = ${fmtPct(critDmgPrcn)}`,
   )
@@ -1118,6 +1139,13 @@ function negBreakdown(
           value: fmtPct(100 + finalStats.finalDmg),
           terms: srcTerms([{ label: 'Global', value: finalStats.finalDmg }]),
         },
+        {
+          key: 'mod.finalDmg2',
+          label: 'Final DMG 2',
+          factor: 1 + finalStats.finalDmg2 / 100,
+          value: fmtPct(100 + finalStats.finalDmg2),
+          terms: srcTerms([{ label: 'Global', value: finalStats.finalDmg2 }]),
+        },
       ],
     ),
     outLabel: 'Normal hit',
@@ -1130,7 +1158,7 @@ function negBreakdown(
         ? `out.avg = ${fmtInt(entry.avg)} = guaranteed crit`
         : `out.avg = ${fmtInt(entry.avg)} = ${fmtInt(entry.normal)} x (1 + ${fmtPct(critRatePrcn)} x (${fmtPct(critDmgPrcn)} - 1))`,
     ].join('\n'),
-    equation: `out.normal = ${fmtInt(entry.normal)} = ${fmtNum(perStackBase, 2)} x ${fmtPct(ttlHitScl * 100)} x ${fmtMulPct(negFfctMltp)} x ${pctMul(defenseMult, 10)} x ${pctMul(resMult, 10)} x (1 + ${fmtPct(effectAmplify)}) x (1 + ${fmtPct(ggrgFfctType.dmgBonus)}) x (1 + ${fmtPct(dmgVuln)}) x (1 + ${fmtPct(finalStats.finalDmg)})`,
+    equation: `out.normal = ${fmtInt(entry.normal)} = ${fmtNum(perStackBase, 2)} x ${fmtPct(ttlHitScl * 100)} x ${fmtMulPct(negFfctMltp)} x ${pctMul(defenseMult, 10)} x ${pctMul(resMult, 10)} x (1 + ${fmtPct(effectAmplify)}) x (1 + ${fmtPct(ggrgFfctType.dmgBonus)}) x (1 + ${fmtPct(dmgVuln)}) x (1 + ${fmtPct(finalStats.finalDmg)}) x (1 + ${fmtPct(finalStats.finalDmg2)})`,
     sections,
   }
 }

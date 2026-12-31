@@ -136,7 +136,7 @@ export function formatStatKeyLabel(key: string, mode: StatKeyLabelMode = 'defaul
 // stat keys rendered as percentages.
 const PRCNSTATKEYS = new Set([
   'critRate', 'critDmg', 'energyRegen', 'healingBonus', 'dmgBonus', 'amplify',
-  'defIgnore', 'defShred', 'resIgnore', 'resShred', 'dmgVuln', 'shieldBonus', 'finalDmg',
+  'defIgnore', 'defShred', 'resIgnore', 'resShred', 'dmgVuln', 'shieldBonus', 'finalDmg', 'finalDmg2',
   'aero', 'glacio', 'spectro', 'fusion', 'electro', 'havoc',
   'basicAtk', 'heavyAtk', 'resonanceSkill', 'resonanceLiberation',
 ])
@@ -461,6 +461,7 @@ export function makeStatsTree(finalStats: FinalStats): StatTreeNode[] {
       { kind: 'leaf', key: 'shieldBonus', label: 'Shield Bonus', value: finalStats.shieldBonus, displayValue: fmtPct(finalStats.shieldBonus) },
       { kind: 'leaf', key: 'tuneBreakBoost', label: 'Tune Break Boost', value: finalStats.tbb, displayValue: fmtNum(finalStats.tbb) },
       { kind: 'leaf', key: 'finalDmg', label: 'Final DMG', value: finalStats.finalDmg, displayValue: fmtPct(finalStats.finalDmg) },
+      { kind: 'leaf', key: 'finalDmg2', label: 'Final DMG 2', value: finalStats.finalDmg2, displayValue: fmtPct(finalStats.finalDmg2) },
     ],
   })
 

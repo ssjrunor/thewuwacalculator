@@ -139,7 +139,9 @@ export interface DamageFactors extends DamagePools {
   dmgVulnPct: number
   dmgVulnMult: number
   finalDmgPct: number
+  finalDmg2Pct: number
   finalDmgMult: number
+  finalDmg2Mult: number
   critRatePrcn: number
   critRate: number
   critDmgPrcn: number
@@ -180,6 +182,7 @@ export function resolveDamageFactors(
   const ampPrcn = finalStats.amplify + layerModifier(pools, (pool) => pool.amplify)
   const dmgVulnPct = finalStats.dmgVuln + layerModifier(pools, (pool) => pool.dmgVuln)
   const finalDmgPct = finalStats.finalDmg + (skill.skillFinalDmg ?? 0)
+  const finalDmg2Pct = finalStats.finalDmg2
   const critRatePrcn = finalStats.critRate + layerModifier(pools, (pool) => pool.critRate)
   const critDmgPrcn = finalStats.critDmg + layerModifier(pools, (pool) => pool.critDmg)
 
@@ -205,7 +208,9 @@ export function resolveDamageFactors(
     dmgVulnPct,
     dmgVulnMult: 1 + dmgVulnPct / 100,
     finalDmgPct,
+    finalDmg2Pct,
     finalDmgMult: 1 + finalDmgPct / 100,
+    finalDmg2Mult: 1 + finalDmg2Pct / 100,
     critRatePrcn,
     critRate: critRatePrcn / 100,
     critDmgPrcn,

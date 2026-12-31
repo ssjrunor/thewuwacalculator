@@ -26,6 +26,7 @@ export type RotFormulaStatKey =
   | 'dmgVuln'
   | 'tuneBreakBoost'
   | 'finalDmg'
+  | 'finalDmg2'
   | 'flatDmg'
   | 'mvAdd'
   | 'mvScale'
@@ -60,6 +61,7 @@ export const ROT_FORMULA_STAT_DEFS: RotFormulaStatDef[] = [
   { key: 'dmgVuln', label: 'DMG Vulnerability', description: 'Adds DMG Vulnerability to later damage formulas.' },
   { key: 'tuneBreakBoost', label: 'Tune Break Boost', description: 'Adds Tune Break Boost to later tune, hack, or tune-related formulas.' },
   { key: 'finalDmg', label: 'Final DMG', description: 'Adds Final DMG to later formulas that use the final damage multiplier.' },
+  { key: 'finalDmg2', label: 'Final DMG 2', description: 'Multiplies damage independently of Final DMG.' },
   { key: 'flatDmg', label: 'Flat DMG', description: 'Adds Flat DMG to later direct damage formulas.' },
   { key: 'mvAdd', label: 'MV Add', description: 'Adds to the MV of later feature formulas where an MV exists.' },
   { key: 'mvScale', label: 'MV Scale', description: 'Scales the MV of later feature formulas where an MV exists.' },

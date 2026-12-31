@@ -118,6 +118,7 @@ export interface UnifiedBuffPool {
   offTuneBuildupRate: number
   tuneBreakBoost: number
   finalDmg: number
+  finalDmg2: number
   immunities: ImmunitySet
 }
 
@@ -154,6 +155,7 @@ export interface FinalStats {
   offTuneBuildupRate: number
   tbb: number
   finalDmg: number
+  finalDmg2: number
   immunities?: ImmunitySet
 }
 

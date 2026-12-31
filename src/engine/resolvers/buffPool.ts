@@ -144,6 +144,7 @@ export function mkNfdBuffPoo(): UnifiedBuffPool {
     offTuneBuildupRate: 0,
     tuneBreakBoost: 0,
     finalDmg: 0,
+    finalDmg2: 0,
     immunities: mkImmunitySet(),
   }
 }

@@ -17,6 +17,7 @@ import { wpnAtkAt } from '@/engine/runtime/weaponState.ts'
 import { applyEnemyRtDataF, applyRtDataF } from '@/engine/effects/dataEffects.ts'
 import { calcFinalStats } from '@/engine/formulas/finalStats.ts'
 import { makeCombatEnv, mkRtBaseBuff } from '@/engine/pipeline/buildCombatContext.ts'
+import { prepareSkill } from '@/engine/pipeline/prepareRuntimeSkill.ts'
 import type { FinalStats } from '@/domain/entities/stats.ts'
 import {
   executeRotationProgram,
@@ -135,6 +136,58 @@ describe('numeric team effect kernel', () => {
       expect([added, critRate]).toEqual([added, expect.closeTo(replayed.critRate, 9)])
       expect([added, critDmg]).toEqual([added, expect.closeTo(replayed.critDmg, 9)])
     }
+  })
+
+  it.each([
+    ['1311', '1311603', 1, 1.35],
+    ['1311', '1311606', 1, 1.35],
+    ['1311', '1311702', 2, 1.6],
+    ['1311', '1311302', 3, 1.7],
+    ['1312', '1312026', 1, 1.6],
+    ['1312', '1312021', 5, 1.4],
+    ['1312', '1312018', 6, 1.5],
+    ['1509', '1509020', 1, 2.2],
+    ['1509', '1509009', 3, 1.9],
+    ['1509', '1509010', 5, 1.7],
+  ] as const)('applies %s skill %s sequence %i scaling exactly once', (id, skillId, sequence, factor) => {
+    const seed = getResSeedBy(id)!
+    const multiplier = (level: number) => {
+      const runtime = makeResRuntime(seed)
+      runtime.base.sequence = level
+      runtime.state.teamEffects = { unisonBoon: 2, unisonBoonMax: 4, unisonBoonPerStack: 3 }
+      if (id === '1311') runtime.state.controls['resonator:1311:mode:value'] = 'unison'
+      const graph = makeCombatGraph({ actRt: runtime, activeSeed: seed })
+      const context = makeCombatEnv({ graph, targetSlotId: 'active', enemy: makeEnemy() })
+      return prepareSkill(runtime, skillId, context)!.multiplier
+    }
+    expect(multiplier(sequence) / multiplier(sequence - 1)).toBeCloseTo(factor, 4)
+  })
+
+  it('applies Hiyuki S6 to off-field Glacio Bite separately from general vulnerability', () => {
+    const hiyuki = getResSeedBy('1108')!
+    const suisui = getResSeedBy('1110')!
+    const damage = (sequence: number, stacks: number) => {
+      const active = makeResRuntime(hiyuki)
+      const other = makeResRuntime(suisui)
+      active.base.sequence = sequence
+      active.state.controls['inherent:1108:lvl50:stacks'] = stacks
+      active.build.team = other.build.team = [hiyuki.id, suisui.id, null]
+      const graph = makeCombatGraph({ actRt: active, activeSeed: hiyuki, partRts: { [suisui.id]: other } })
+      const context = makeCombatEnv({ graph, targetSlotId: 'active', enemy: makeEnemy() })
+      const environment = prepareRunEnv(context, hiyuki)
+      const program = prepareRotationProgram([
+        { id: 'vulnerability', type: 'condition', changes: [
+          { type: 'set', path: 'runtime.rotation.formula.dmgVuln', resonatorId: suisui.id, value: 20 },
+        ] },
+        { id: 'bite', type: 'feature', resonatorId: suisui.id, featureId: 'damage:1110:negative-effect:glacio-chafe', negativeEffectStacks: 3 },
+      ])
+      const detailed = executeRotationProgram(environment, program, { detail: 'summary' })
+      const packed = executeRotationScore(environment, program)
+      expect(detailed.entries[0]?.avg).toBeCloseTo(packed.total.avg)
+      return packed.total.avg
+    }
+    expect(damage(6, 2)).toBeCloseTo(damage(5, 2))
+    expect(damage(6, 3) / damage(5, 3)).toBeCloseTo(1.25)
   })
 
   it('writes Unison Boon as a capped team rotation condition in both executors', () => {

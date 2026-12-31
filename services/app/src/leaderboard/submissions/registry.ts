@@ -61,6 +61,17 @@ export interface RefusedSubmission {
   evidence: string | null
   // whether its image is stored (retention erases it)
   imageKept: boolean
+  source: ImageSource
+  // what its refusal recorded (RefusalDetail); empty for a refusal that recorded none
+  detail: RefusalDetail
+}
+
+// recorded with a refusal: the last error of a read that failed for good, its attempts, and the uids of the submitter's
+// session, so staff can see why and whose
+export interface RefusalDetail {
+  error?: string
+  attempts?: number
+  owners?: string[]
 }
 
 export interface ReadSummary {
@@ -85,6 +96,18 @@ const SCHEMA = [
 ]
 
 type Row = Omit<SubmissionRecord, 'id'>
+
+// the detail fields of a refusal event's data
+function refusalDetail(data: string | null): RefusalDetail {
+  if (!data) return {}
+  try {
+    const { error, attempts, owners } = JSON.parse(data) as RefusalDetail
+    return { ...typeof error === 'string' ? { error } : {}, ...typeof attempts === 'number' ? { attempts } : {},
+      ...Array.isArray(owners) ? { owners: owners.filter((uid) => typeof uid === 'string') } : {} }
+  } catch {
+    return {}
+  }
+}
 
 const SCHEMA_VERSION = 4
 // the oldest schema a stored shard can be migrated from
@@ -158,13 +181,20 @@ export class RegistryStore {
     })
   }
 
-  setStatus(no: number, status: SubmissionStatusCode, reason: string | null, now: number, actor: string | null = null): void {
+  setStatus(no: number, status: SubmissionStatusCode, reason: string | null, now: number, actor: string | null = null,
+    detail: RefusalDetail | null = null): void {
     this.sql.transaction(() => {
       // a block is final: only block() sets the state, and later changes are ignored
       this.sql.run(`UPDATE cards SET status = ?, reject_reason = ? WHERE no = ? AND (status <> 'blocked' OR ? = 'blocked')`,
         status, reason, no, status)
-      this.event(no, status === 'rejected' ? 'card.reject' : `card.${status}`, actor, reason == null ? null : { reason }, now)
+      const data = reason == null && !detail ? null : { ...reason == null ? {} : { reason }, ...detail }
+      this.event(no, status === 'rejected' ? 'card.reject' : `card.${status}`, actor, data, now)
     })
+  }
+
+  // staff saw a refusal and need not act on it; a later refusal opens it again
+  dismiss(no: number, actor: string, now: number): void {
+    this.event(no, 'card.dismiss', actor, null, now)
   }
 
   // store an erased card image again and return the submission to pending for a fresh read
@@ -217,19 +247,24 @@ export class RegistryStore {
       AND reject_reason IN (SELECT value FROM json_each(?)) LIMIT ?`, before, JSON.stringify(reasons), limit).map((row) => this.withId(row)!)
   }
 
-  // submissions refused for one of `reasons` at or after `since`: a count per reason, and the newest `limit`. the query walks
-  // the status index, because refused submissions are few
-  refusals(since: number, reasons: readonly string[], limit: number): { counts: Record<string, number>; recent: RefusedSubmission[] } {
-    const rows = this.sql.all<Row & { refused_at: number }>(`SELECT * FROM (SELECT c.*,
-        (SELECT MAX(e.at) FROM events e WHERE e.card = c.no AND e.kind = 'card.reject') AS refused_at
+  // submissions refused for one of `reasons` at or after `since`: a count per reason, and the newest `limit`. `open` leaves
+  // out the ones staff dismissed since their last refusal. the query walks the status index, because refused submissions
+  // are few
+  refusals(since: number, reasons: readonly string[], limit: number, open = false): { counts: Record<string, number>; recent: RefusedSubmission[] } {
+    const rows = this.sql.all<Row & { refused_at: number; refused_data: string | null }>(`SELECT * FROM (SELECT c.*,
+        (SELECT e.at FROM events e WHERE e.card = c.no AND e.kind = 'card.reject' ORDER BY e.at DESC LIMIT 1) AS refused_at,
+        (SELECT e.data FROM events e WHERE e.card = c.no AND e.kind = 'card.reject' ORDER BY e.at DESC LIMIT 1) AS refused_data,
+        (SELECT MAX(e.at) FROM events e WHERE e.card = c.no AND e.kind = 'card.dismiss') AS dismissed_at
       FROM cards c WHERE c.status = 'rejected' AND c.reject_reason IN (SELECT value FROM json_each(?)))
-      WHERE refused_at >= ? ORDER BY refused_at DESC`, JSON.stringify(reasons), since)
+      WHERE refused_at >= ? AND (? = 0 OR dismissed_at IS NULL OR dismissed_at < refused_at) ORDER BY refused_at DESC`,
+    JSON.stringify(reasons), since, open ? 1 : 0)
     const counts: Record<string, number> = {}
     for (const row of rows) counts[row.reject_reason!] = (counts[row.reject_reason!] ?? 0) + 1
     const recent = rows.slice(0, limit).map((row): RefusedSubmission => {
       const submission = this.withId(row)!
       return { id: submission.id, reason: row.reject_reason!, at: row.refused_at, uid: this.readUid(row.no),
-        evidence: row.read_ver ? buildReadKey(submission.id, row.read_ver) : null, imageKept: row.image_erased_at == null }
+        evidence: row.read_ver ? buildReadKey(submission.id, row.read_ver) : null, imageKept: row.image_erased_at == null,
+        source: row.source, detail: refusalDetail(row.refused_data) }
     })
     return { counts, recent }
   }

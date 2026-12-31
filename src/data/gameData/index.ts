@@ -20,6 +20,8 @@ import { DEF_GAME_DATA_MODE, type GameDataMode } from '@/domain/entities/gameDat
 import { getResCatByI, initResCat, initResDtls, initResKitSeeds } from '@/data/gameData/resonators/resonatorDataStore'
 import { initWpnData } from '@/data/gameData/weapons/weaponDataStore'
 import { decodeCoreWeaponCatalog, type CoreWeaponCatalog } from '@/data/gameData/weapons/coreCatalog'
+import { installMatrixData, MATRIX_DATA_PATH } from '@/data/gameData/matrix/registry'
+import type { MatrixDataFile } from '@/data/gameData/matrix/types'
 
 const GAME_DATA_KEY = '__wuwaGameDataState__'
 
@@ -322,6 +324,7 @@ export class GameDataSession {
           echoSetDefs,
           featureIds,
           sourceManifest,
+          matrix,
         ] =
           await Promise.all([
             resonatorData,
@@ -340,6 +343,7 @@ export class GameDataSession {
             featureIdsRequest,
             core ? Promise.resolve({ sources: core.sourceStubs.map((stub) => stub.source), featureIds: core.featureIds })
               : fetchGameData(dataUrls.sourceManifest).then((r) => r.json() as Promise<SourceManifest>),
+            core ? Promise.resolve(core.matrix) : fetchMatrixData(mode),
           ])
 
         initResCat(resCat)
@@ -350,6 +354,7 @@ export class GameDataSession {
         initEchoStts(echoStats)
         initSntSets(sonataSets)
         initEchoSetD(echoSetDefs)
+        installMatrixData(matrix)
 
         const commonSources: SrcPkg[] = [
           ...echoSources,
@@ -383,6 +388,7 @@ export class GameDataSession {
           sonataSets,
           echoSets: echoSetDefs,
           featureIds: [...state.knownFeatureIds],
+          matrix,
         }
         this.installRegistry(state, mkGameDataRe(resonatorIds ? resonators.sources : [...resonators.sources, ...commonSources], {
           resonatorStatesById: materializeResonatorStatesById(resonators.details),
@@ -419,7 +425,7 @@ export class GameDataSession {
     state.resonatorScope = `core:${ids.sort().join(',')}`
     const urls = makeDataUrls(mode)
     state.initializationPromise = (async () => {
-      const [seeds, scopedBundles, weapons, echoes, echoStats, sonataSets, echoSets, manifest] = await Promise.all([
+      const [seeds, scopedBundles, weapons, echoes, echoStats, sonataSets, echoSets, manifest, matrix] = await Promise.all([
         fetchGameData(urls.resonatorPickerCatalog).then((response) => response.json() as Promise<ResSeed[]>),
         // saved state can name a resonator this data set lacks (another branch or
         // mode); it is left out of the scope, the same as the lazy loader does
@@ -434,6 +440,7 @@ export class GameDataSession {
         fetchGameData(urls.sonataSets).then((response) => response.json() as Promise<SntSetDef[]>),
         fetchGameData(urls.sonataEffects).then((response) => response.json() as Promise<SetDef[]>),
         fetchGameData(urls.sourceManifest).then((response) => response.json() as Promise<SourceManifest>),
+        fetchMatrixData(mode),
       ])
       const bundles = scopedBundles.filter((bundle): bundle is ResonatorWorkerBundle => bundle !== null)
       const details = Object.fromEntries(bundles.flatMap((bundle) => bundle.details ? [[bundle.source.source.id, bundle.details]] : []))
@@ -445,6 +452,7 @@ export class GameDataSession {
       initEchoStts(echoStats)
       initSntSets(sonataSets)
       initEchoSetD(echoSets)
+      installMatrixData(matrix)
       state.knownFeatureIds = new Set(manifest.featureIds)
       state.retainedIds = new Set(ids)
       state.bundles = new Map(bundles.map((bundle) => [bundle.source.source.id, bundle]))
@@ -461,6 +469,7 @@ export class GameDataSession {
         sonataSets,
         echoSets,
         featureIds: manifest.featureIds,
+        matrix,
       }
       state.coreOnly = true
       // source identities are sufficient for persisted-state validation. the
@@ -558,6 +567,13 @@ export function fetchGameData(url: string): Promise<Response> {
   return readGameData(url)
 }
 
+// the Endstate Matrix scoring table; required, because a scorer without its ruleset's copy would score other rules
+async function fetchMatrixData(mode: GameDataMode): Promise<MatrixDataFile> {
+  const response = await fetchGameData(gameDataUrl(mode, MATRIX_DATA_PATH))
+  if (!response.ok || response.headers?.get('content-type')?.includes('html')) throw new Error(`Matrix data unavailable: ${mode}`)
+  return response.json() as Promise<MatrixDataFile>
+}
+
 function normPblcSstP(path: string): string {
   return path.startsWith('/public/') ? path.slice('/public'.length) : path
 }
@@ -586,6 +602,7 @@ interface CoreCatalogs {
   sonataSets: SntSetDef[]
   echoSets: SetDef[]
   featureIds: string[]
+  matrix: MatrixDataFile
 }
 
 interface SourceManifest {

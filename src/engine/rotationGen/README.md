@@ -15,11 +15,11 @@ Loaders receive logical paths without `.json`. Game-data paths are relative to t
 translation paths are relative to `manifest.files.interpreter`. Runtime code imports no Node, filesystem, ingest or bundled
 JSON data.
 
-Authored plan seats and timeline keys are in Riley's order. App scenarios put the context resonator at member zero. The
+Authored plan seats and timeline keys use the source's order. App scenarios put the context resonator at member zero. The
 interpreter matches the two by resonator identity, replays callbacks and timelines in authored seat order, and emits a
 context-first scenario with stable member IDs. The plan or timeline selects the initial on-field member independently of
-member zero. `src/engine/leaderboard/version.ts` versions this boundary (`rotation-gen-beta-9`) and the scoring engine
-(`lb-engine-beta-11`).
+member zero. `src/engine/leaderboard/version.ts` versions this boundary (`rotation-gen-beta-11`) and the scoring engine
+(`lb-engine-beta-13`).
 
 Rotation execution ignores standing calculator routes for Active Other buffs. The first executed active-resonator condition
 sets the opening recipient for buffs already on, and each later activation captures the active recipient at that point.
@@ -29,7 +29,8 @@ is the first other teammate.
 
 The action plan supplies casts, swaps, waits and selected Outro/Intro handoffs. A swap with no `response` is a physical
 switch. A swap with `{outro, intro}` executes those two prescribed responses regardless of Concerto. Assembly copies the
-handoffs and final closing response from the pinned Riley solve. The submitted weapon and build do not affect them.
+handoffs and final closing response from the pinned Riley solve. The I.R.I.S. importer records the casts and swaps
+in the timeline, including the partial last pass. The submitted weapon and build do not affect them.
 
 ## Reference timelines
 
@@ -89,8 +90,9 @@ first run's key (`src/domain/rotationActions/timelines.ts`). Plans without timel
 ## Kit translations
 
 Character schema 2 contains feature bindings, event timing and classifications, condition transitions, status changes, queued
-follow-ups and effect lifetimes. The roster has 58 translations. A refresh preserves five directly reviewed ones. The
-others are projected from Riley's pinned callbacks, including individual hit hooks and lifecycle events.
+follow-ups and effect lifetimes. The roster has 61 translations. A refresh preserves eight directly reviewed ones, including
+the I.R.I.S. kits for Chixia, Aalto and Lumi. The others are projected from Riley's pinned callbacks, including
+individual hit hooks and lifecycle events.
 
 Generated kits contain only counters and markers that can affect output. This includes packed note and rune stores and bounded
 Forte counters when a callback reads them to choose an effect or follow-up. Prescribed casts run whether or not they are

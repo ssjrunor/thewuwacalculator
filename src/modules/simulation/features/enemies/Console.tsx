@@ -266,7 +266,7 @@ export function EnemyConsole({
 
   const vulns = useMemo(() => {
     if (!runtime) {
-      return { rows: [] as EffectRow[], dmgVuln: 0, finalDmg: 0, scoped: [] }
+      return { rows: [] as EffectRow[], dmgVuln: 0, finalDmg: 0, finalDmg2: 0, scoped: [] }
     }
 
     return readEffects(
@@ -329,7 +329,7 @@ export function EnemyConsole({
   )
 
   const defense = enemyDefenseBase(enemyProfile)
-  const boost = (1 + vulns.dmgVuln / 100) * (1 + vulns.finalDmg / 100)
+  const boost = (1 + vulns.dmgVuln / 100) * (1 + vulns.finalDmg / 100) * (1 + vulns.finalDmg2 / 100)
   const readings = getEnemyReys(enemyProfile, ELEMENTS).map((row) => {
     const shred = shredFor(row.attributeKey)
     const effective = row.value - shred
@@ -440,7 +440,7 @@ export function EnemyConsole({
           const favorable = reading.stat === 'resistance' ? -reading.value : reading.value
           const tone = !reading.active ? 'is-idle' : reading.stat === 'immunity' ? 'is-down'
             : favorable > 0 ? 'is-up' : favorable < 0 ? 'is-down' : 'is-idle'
-          const label = reading.scope ?? reading.label ?? (reading.stat === 'finalDmg' ? 'Final DMG' : 'DMG Vulnerability')
+          const label = reading.scope ?? reading.label ?? (reading.stat === 'finalDmg2' ? 'Final DMG 2' : reading.stat === 'finalDmg' ? 'Final DMG' : 'DMG Vulnerability')
           return (
             <span key={index} className="enc-rw__value" title={label}>
               <span className={`enc-rw__w ${tone}`}>
@@ -456,6 +456,7 @@ export function EnemyConsole({
 
   const subLine = (row: EffectRow) => row.readings.length !== 1 ? '' : [
     row.readings[0].scope,
+    row.readings[0].stat === 'finalDmg2' ? 'Final DMG 2' :
     row.readings[0].stat === 'finalDmg' ? 'Final DMG' : null,
   ].filter(Boolean).join(' · ')
 

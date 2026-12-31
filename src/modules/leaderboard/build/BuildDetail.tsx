@@ -26,8 +26,9 @@ import { PlayerRef } from '../core/ui/Ref'
 import { DamageWaterfall } from './DamageWaterfall'
 import { formatTruncCompact } from '@/shared/lib/number'
 import { loadCard, loadCell, loadDetail, useComputed } from './cardLoad'
-import { rotationUrl } from '../core/rotationLink'
+import { rotationSource, rotationUrl } from '../core/rotationLink'
 import { CompareBuilds } from './CompareBuilds'
+import { MatrixMark } from '../core/ui/MatrixMark'
 
 // the row fields an opened build reads: a scored board row, or an upload without a rank
 export type Opened = Pick<Listed, 'buildId' | 'resonatorId' | 'formId' | 'uid' | 'slug' | 'name' | 'anonymous' | 'region' | 'at' | 'total'> & {
@@ -262,8 +263,8 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
               const head = headOf(t)
               const url = rotationUrl((head ?? t.cells[0]!).scenario.id)
               const go = url ? (
-                <a className="xt-go" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${names} rotation on Phrololab`}>
-                  <ArrowUpRight aria-hidden="true" /><span className="xt-tip" aria-hidden="true">rotation on Phrololab</span>
+                <a className="xt-go" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open the ${names} rotation on ${rotationSource(url)}`}>
+                  <ArrowUpRight aria-hidden="true" /><span className="xt-tip" aria-hidden="true">rotation on {rotationSource(url)}</span>
                 </a>
               ) : null
               if (!head) return (
@@ -295,6 +296,7 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
                     {bar(shownTop.score!)}
                   </button>
                   {go}
+                  <MatrixMark scenario={head.scenario} at="tab" />
                   {benchTag(head.scenario.id, names, false)}
                 </span>
               )
@@ -363,7 +365,7 @@ export function BuildDetail({ x, mine, children }: { x: Opened; mine: boolean; c
       {d && picked && contribution && team ? (
         <section className="xb">
           <div className="xb-hd"><h3>Damage by attack</h3><span>{team.mates.map(resName).join(' / ')} with {weapon?.name ?? picked.scenario.weaponId}</span>
-            {rotation ? <><a className="ref xb-rot" href={rotation} target="_blank" rel="noopener noreferrer" title="open this rotation on Phrololab">Rotation<ArrowUpRight aria-hidden="true" /></a>
+            {rotation ? <><a className="ref xb-rot" href={rotation} target="_blank" rel="noopener noreferrer" title={`open this rotation on ${rotationSource(rotation)}`}>Rotation<ArrowUpRight aria-hidden="true" /></a>
               <i className="xb-sep" aria-hidden="true" /></> : null}
             <span className="r">{grp(contribution.damage)} DPR</span></div>
           <DamageWaterfall resonatorId={d.snapshot.resonator.id} contribution={contribution} />

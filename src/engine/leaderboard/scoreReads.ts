@@ -42,7 +42,9 @@ export function scenarioReads(def: ScenarioDef, teammates: ReadonlyMap<string, R
     }
   }
   for (const member of def.members) {
-    for (const form of resonatorForms(member.resonatorId)) { reads.add(`resonator:${form}`); reads.add(`teammates:${form}`) }
+    for (const form of resonatorForms(member.resonatorId)) reads.add(`resonator:${form}`)
+    // the seat's fixed build, the scored seat's too (its template without submitted gear): one unit per team slot
+    reads.add(`teammates:${teamSlotKey(def.teamId, member.slot)}`)
     if (member.isContext && scored) { wear(scored); continue }
     const key = member.isContext ? teamSlotKey(def.teamId, member.slot) : member.teamSlot
     const template = key ? teammates.get(key) : undefined

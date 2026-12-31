@@ -73,6 +73,7 @@ const GROUP_OF: Record<StatKey, RegisterGroup> = {
   amplify: 'modifiers',
   tuneBreakBoost: 'modifiers',
   finalDmg: 'modifiers',
+  finalDmg2: 'modifiers',
   flatDmg: 'modifiers',
   // the target's own factors
   defIgnore: 'enemy',
@@ -267,6 +268,7 @@ export const STAT_HEADS: Record<StatKey, string> = {
   dmgVuln: 'VULN',
   tuneBreakBoost: 'TBB',
   finalDmg: 'F. DMG',
+  finalDmg2: 'F. DMG 2',
   flatDmg: 'FLAT',
 }
 
@@ -293,6 +295,7 @@ export const STAT_NAMES: Record<StatKey, string> = {
   dmgVuln: 'Damage taken',
   tuneBreakBoost: 'Tune break boost',
   finalDmg: 'Final damage',
+  finalDmg2: 'Final damage 2',
   flatDmg: 'Flat damage',
 }
 
@@ -313,6 +316,7 @@ export const EMPTY_STATS: StatLine = {
   resistance: null,
   tuneBreakBoost: null,
   finalDmg: null,
+  finalDmg2: null,
   flatDmg: null,
   offTune: null,
 }
@@ -861,6 +865,7 @@ const PERCENT_STAT_KEYS = new Set<StatKey>([
   'dmgVuln',
   'tuneBreakBoost',
   'finalDmg',
+  'finalDmg2',
 ])
 
 function fmtFixed(value: number, decimals: number): string {

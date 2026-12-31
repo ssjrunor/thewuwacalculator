@@ -252,6 +252,7 @@ export type TopBuffStatK =
     | 'offTuneBuildupRate'
     | 'tuneBreakBoost'
     | 'finalDmg'
+    | 'finalDmg2'
 
 // scope for a damage immunity (see ImmunitySet). `all` zeroes every attack against the enemy;
 // the others zero attacks matching the given element(s), skill type(s), or negative-effect archetype(s).
@@ -644,6 +645,7 @@ export interface FeatureResult {
     offTuneTrace?: OffTuneTrace | null
     tuneBreakBoost: number | null
     finalDmg: number | null
+    finalDmg2: number | null
     flatDmg: number | null
   }
   loopRuns?: Record<string, number>

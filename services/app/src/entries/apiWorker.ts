@@ -55,6 +55,7 @@ import { routes as benchmarkRoutes } from '../leaderboard/features/rulesets/benc
 import { routes as rulesetRoutes } from '../leaderboard/features/rulesets/lifecycle.ts'
 import { routes as checkRoutes } from '../leaderboard/features/rulesets/checks.ts'
 import { routes as serviceRoutes } from '../platform/features/service/routes.ts'
+import { routes as aiRoutes } from '../platform/features/ai/routes.ts'
 import { shareRoutes } from '../platform/features/shares/routes.ts'
 import { googleRoutes } from '../platform/features/google/routes.ts'
 import { accountDriveRoutes } from '../platform/features/google/accountDrive.ts'
@@ -84,6 +85,7 @@ const platformRoutes: Route[] = [
   ...notificationRoutes,
   ...blockRoutes,
   ...serviceRoutes,
+  ...aiRoutes,
   ...shareRoutes,
   ...googleRoutes,
   ...accountDriveRoutes,

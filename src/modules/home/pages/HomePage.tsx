@@ -443,9 +443,10 @@ export function HomePage() {
                 In-game inspection plus{' '}
                 <a href="https://encore.moe/?lang=en" target="_blank" rel="noopener noreferrer">encore.moe</a>
                 ,{' '}
-                <a href="https://nanoka.cc" target="_blank" rel="noopener noreferrer">nanoka.cc</a>
+                <a href="https://nanoka.cc" target="_blank" rel="noopener noreferrer">nanoka.cc</a>,{' '}
+                <a href="https://iriscalcs.moe" target="_blank" rel="noopener noreferrer">iriscalcs.moe</a>
                 {' '}and{' '}
-                <a href="https://phrololab.com/" target="_blank" rel="noopener noreferrer">riley's thingy</a>, following
+                <a href="https://phrololab.com/" target="_blank" rel="noopener noreferrer">riley's really cool thingy</a>, following
                 the community damage model.
               </p>
             </div>

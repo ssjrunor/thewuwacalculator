@@ -22,6 +22,25 @@ export interface ReportRow {
   resolved_at: number | null
   assigned_to: string | null
   assigned_at: number | null
+  // the doubts an automatic read report raised (a JSON list of ReportCheck), null for a report a person filed
+  checks: string | null
+  // what an ai check read for the report's doubt, as JSON ({ name, agrees }), or null
+  suggestion: string | null
+}
+
+// the doubts an automatic read report can raise: a uid the card was refused for, a doubtful name, and levels the reader
+// left blank
+export type ReportCheck = 'uid' | 'name' | 'level' | 'weapon_level' | 'skill'
+
+// a report's stored doubts; empty for a report a person filed or a list that does not parse
+export const reportChecks = (row: Pick<ReportRow, 'checks'>): ReportCheck[] => {
+  if (!row.checks) return []
+  try {
+    const parsed: unknown = JSON.parse(row.checks)
+    return Array.isArray(parsed) ? parsed.filter((kind): kind is ReportCheck => typeof kind === 'string') : []
+  } catch {
+    return []
+  }
 }
 
 export interface ReportNoteRow {
@@ -33,12 +52,47 @@ export interface ReportNoteRow {
 }
 
 export function insertReportStatement(db: D1Database, report: { buildId: string | null; cardId?: string | null
-  subjectUid: string | null; reason: ReportRow['reason']; details: string | null; reporterAccount?: string | null }, now: number) {
+  subjectUid: string | null; reason: ReportRow['reason']; details: string | null; reporterAccount?: string | null
+  checks?: ReportCheck[] | null; suggestion?: object | null }, now: number) {
   const id = uuidv7(now)
   return { id, statement: db.prepare(`INSERT INTO reports (id, build_id, card_id, subject_uid, reason, details, reporter_account,
-      status, resolution, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, NULL)`)
-    .bind(id, report.buildId, report.cardId ?? null, report.subjectUid, report.reason, report.details, report.reporterAccount ?? null, now) }
+      status, resolution, created_at, resolved_at, checks, suggestion) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', NULL, ?, NULL, ?, ?)`)
+    .bind(id, report.buildId, report.cardId ?? null, report.subjectUid, report.reason, report.details, report.reporterAccount ?? null, now,
+      report.checks?.length ? JSON.stringify(report.checks) : null, report.suggestion ? JSON.stringify(report.suggestion) : null) }
 }
+
+// the open automatic reports about a card: filed with its id, or filed without a card id on one of its builds
+export async function openCardCheckReports(db: D1Database, cardId: string, buildIds: Array<string | null>): Promise<ReportRow[]> {
+  const builds = [...new Set(buildIds.filter((id): id is string => id !== null))]
+  const { results } = await db.prepare(`SELECT * FROM reports WHERE status = 'open' AND checks IS NOT NULL
+      AND (card_id = ?${builds.length ? ` OR build_id IN (${builds.map(() => '?').join(',')})` : ''}) ORDER BY created_at`)
+    .bind(cardId, ...builds).all<ReportRow>()
+  return results
+}
+
+// the open automatic reports about a uid's builds
+export async function openUidCheckReports(db: D1Database, uid: string): Promise<ReportRow[]> {
+  const { results } = await db.prepare(`SELECT * FROM reports WHERE subject_uid = ? AND status = 'open' AND checks IS NOT NULL
+      ORDER BY created_at`).bind(uid).all<ReportRow>()
+  return results
+}
+
+// the oldest open automatic reports, for reading their cards again
+export async function openCheckReports(db: D1Database, limit: number): Promise<Array<Pick<ReportRow, 'id' | 'build_id' | 'card_id'>>> {
+  const { results } = await db.prepare(`SELECT id, build_id, card_id FROM reports WHERE status = 'open' AND checks IS NOT NULL
+      ORDER BY created_at LIMIT ?`).bind(limit).all<Pick<ReportRow, 'id' | 'build_id' | 'card_id'>>()
+  return results
+}
+
+// a check's reading on the card's open reports that doubt the name, when a re-read finds a report already open
+export const suggestOnCardReportsStatement = (db: D1Database, cardId: string, buildId: string, suggestion: object) =>
+  db.prepare(`UPDATE reports SET suggestion = ? WHERE status = 'open' AND (card_id = ? OR build_id = ?)
+      AND EXISTS (SELECT 1 FROM json_each(reports.checks) WHERE value = 'name')`).bind(JSON.stringify(suggestion), cardId, buildId)
+
+// the doubts left on an open report, and the build it is about after its card was read again
+export const narrowReportStatement = (db: D1Database, id: string, checks: ReportCheck[], buildId: string | null) =>
+  db.prepare(`UPDATE reports SET checks = ?, build_id = coalesce(?, build_id) WHERE id = ? AND status = 'open'`)
+    .bind(JSON.stringify(checks), buildId, id)
 
 // whether a submission has an open report without a build, which a re-read does not duplicate
 export const openSubmissionReport = (db: D1Database, submissionId: string) =>

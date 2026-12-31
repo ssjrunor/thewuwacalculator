@@ -56,7 +56,8 @@ describe('retries during an outage', () => {
     expect((await attempt(envWith('up'), new Error('page crashed'), 2)).retry).toEqual({ delaySeconds: 60 })
     expect(setStatus).not.toHaveBeenCalled()
     expect((await attempt(envWith('up'), new Error('page crashed'), 3)).acked).toBe(true)
-    expect(setStatus).toHaveBeenCalledWith(10, 1, 'rejected', 'read_failed')
+    expect(setStatus).toHaveBeenCalledWith(10, 1, 'rejected', 'read_failed', null,
+      expect.objectContaining({ error: expect.any(String), attempts: 3, owners: [] }))
   })
 
   it('waits on a board call that failed in transit', async () => {

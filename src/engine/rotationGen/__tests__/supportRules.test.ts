@@ -562,9 +562,19 @@ describe('prescribed-plan translation', () => {
       }
       const cartethyia = kind === 'source' ? sources.find((row: RuntimeRecord) => row.source.id === '1409')
         : (await json(`public/data/${mode}/resonators/${kind}/1409.json`)).source
-      expect(cartethyia.skills.find((skill: RuntimeRecord) => skill.id === '1409006').skillType).toEqual(['basicAtk'])
-      if (kind !== 'source') for (const row of cartethyia.damageEntries.filter((row: RuntimeRecord) => row.skillId === '1409006'))
+      const basicIds = ['1409006', '1409007']
+      for (const id of basicIds)
+        expect(cartethyia.skills.find((skill: RuntimeRecord) => skill.id === id).skillType).toEqual(['basicAtk'])
+      if (kind !== 'source') for (const row of cartethyia.damageEntries.filter((row: RuntimeRecord) => basicIds.includes(row.skillId)))
         expect(row.skillType).toEqual(['basicAtk'])
+
+      const buling = kind === 'source' ? sources.find((row: RuntimeRecord) => row.source.id === '1307')
+        : (await json(`public/data/${mode}/resonators/${kind}/1307.json`)).source
+      const harmony = buling.effects.find((effect: RuntimeRecord) => effect.id === '1307:s1:harmony-crit-rate')
+      expect(harmony.condition).toMatchObject({ type: 'gte', value: 1 })
+      expect(harmony.operations[0]).toMatchObject({
+        mod: 'critRate', match: { skillIds: ['1307023', '1307031'] }, value: { type: 'const', value: 20 },
+      })
     }
   })
 

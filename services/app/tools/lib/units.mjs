@@ -3,8 +3,8 @@
   description: splits a ruleset package into content-hashed units, the data a result can read.
 */
 
-// one unit per entity, from every file with a part of it: resonator:<id>, weapon:<id>, echo:<id>, set:<id>,
-//   plan:<team>, teammates:<resonator>, selection:<resonator>, selection-team:<team>, def:<resonator:team:weapon>;
+// one unit per entity, from every file with a part of it (a resonator's includes its Endstate Matrix entry):
+//   resonator:<id>, weapon:<id>, echo:<id>, set:<id>, plan:<team>, teammates:<team>:<seat>, selection:<resonator>, selection-team:<team>, def:<resonator:team:weapon>;
 //   the rest is shared:<path>, read by every result
 // the ruleset's own id is removed from every text, so equal units of two rulesets hash the same
 // read by anchor generation (each case's units), packages (units.json), rollouts (a score's units) and data
@@ -78,14 +78,28 @@ const SPLIT = {
   'data/echoes/sources.json': (list, take) => list.filter((e) => !take(e, ...bySource(e) ?? [])),
   'data/sonata/sets.json': (list, take) => list.filter((e) => !take(e, 'set', e.id)),
   'data/sonata/effects.json': (list, take) => list.filter((e) => !take(e, 'set', e.id)),
+  // each Endstate Matrix enhancement is part of its resonator: a change moves only the boards with that resonator in a seat
+  'data/matrix/catalog.json': ({ permanent, ...rest }, take) => ({ ...rest,
+    permanent: (permanent ?? []).flatMap(({ resonatorIds, ...enhancement }) => {
+      const left = resonatorIds.filter((id) => !take(enhancement, 'resonator', id))
+      return left.length ? [{ ...enhancement, resonatorIds: left }] : []
+    }) }),
   'interpreter/characters/index.json': ({ rulesets, ...rest }, take) => ({ ...rest,
     rulesets: Object.fromEntries(Object.entries(rulesets ?? {}).filter(([id, e]) => !take(e, 'resonator', id))) }),
   'interpreter/gear/triggers.json': ({ weapons, echoes, sonatas, ...rest }, take) => ({ ...rest,
     weapons: Object.fromEntries(Object.entries(weapons ?? {}).filter(([id, e]) => !take(e, 'weapon', id))),
     echoes: Object.fromEntries(Object.entries(echoes ?? {}).filter(([id, e]) => !take(e, 'echo', id))),
     sonatas: Object.fromEntries(Object.entries(sonatas ?? {}).filter(([id, e]) => !take(e, 'set', id))) }),
-  'teammates.json': ({ resonators, ...rest }, take) => ({ ...rest,
-    resonators: Object.fromEntries(Object.entries(resonators ?? {}).filter(([id, e]) => !take(e, 'teammates', id))) }),
+  // one unit per team slot: the build that seat wears, as indexTeammateBuilds resolves it (its resonator, layout and
+  // outfit), so a build added for one team moves no other team's scenarios. nothing reads the provenance note
+  'teammates.json': ({ resonators, source: _source, ...rest }, take) => {
+    for (const [resonatorId, { builds }] of Object.entries(resonators ?? {})) {
+      for (const { outfits, ...layout } of builds) {
+        for (const { teams, ...outfit } of outfits) for (const slot of teams) take({ resonatorId, ...layout, ...outfit }, 'teammates', slot)
+      }
+    }
+    return rest
+  },
   'scenarios.json': ({ resonators, teams, ...rest }, take) => ({ ...rest,
     resonators: Object.fromEntries(Object.entries(resonators ?? {}).filter(([id, e]) => !take(e, 'selection', id))),
     teams: Object.fromEntries(Object.entries(teams ?? {}).filter(([id, e]) => !take(e, 'selection-team', id))) }),

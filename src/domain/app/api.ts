@@ -350,3 +350,22 @@ export interface StaffDocumentsResponse {
   documents: StaffDocument[]
   next: string | null
 }
+
+// GET /staff/ai: each ai check (services/app/src/platform/ai) with its mode and today's figures; POST /staff/ai/:task
+// { mode } sets a mode
+export interface StaffAiTask {
+  task: string
+  mode: 'off' | 'shadow' | 'on'
+  model: string
+  promptVer: string
+  dailyNeurons: number
+  // since the start of the day (UTC)
+  checks: number
+  failed: number
+  neurons: number
+  outcomes: Partial<Record<'agreed' | 'disagreed' | 'filled' | 'suggested', number>>
+}
+
+export interface StaffAiResponse {
+  tasks: StaffAiTask[]
+}

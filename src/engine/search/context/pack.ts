@@ -420,7 +420,8 @@ export function packTargetCtx(options: {
   let pckdMplf = 1 + (compiled.statAmp / 100)
   let pckdCritRate = normalized.critRate / 100
   let pckdCritDmg = normalized.critDmg / 100
-  let packedAux0 = 1 + (compiled.statFinalDmg / 100)
+  const finalMultiplier = (1 + compiled.statFinalDmg / 100) * (1 + compiled.statFinalDmg2 / 100)
+  let packedAux0 = finalMultiplier
 
   // encode the multipliers and crit terms used by the selected damage formula
   switch (archetype) {
@@ -435,7 +436,7 @@ export function packTargetCtx(options: {
       pckdCritDmg = compiled.statCritDmg / 100
       packedAux0 =
         (1 + (compiled.statTuneBrcq / 100)) *
-        (1 + (compiled.statFinalDmg / 100))
+        finalMultiplier
       break
 
     case ARCH_SPECTRO:
@@ -449,7 +450,7 @@ export function packTargetCtx(options: {
       pckdMplf = 1 + (compiled.statAmp / 100)
       pckdCritRate = compiled.negEfxCritoo
       pckdCritDmg = compiled.negEfxCritsa
-      packedAux0 = 1 + (compiled.statFinalDmg / 100)
+      packedAux0 = finalMultiplier
       break
 
     case ARCH_DAMAGE:

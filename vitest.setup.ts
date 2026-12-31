@@ -30,6 +30,8 @@ vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const text = await readFile(filePath, 'utf8')
 
     return {
+      ok: true,
+      status: 200,
       text: async () => text,
       json: async () => JSON.parse(text),
     } as Response

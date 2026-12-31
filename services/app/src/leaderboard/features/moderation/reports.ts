@@ -55,7 +55,21 @@ async function submitReport(context: RouteContext): Promise<Response> {
 export const staffReport = (row: ReportRow): StaffReport => ({
   id: row.id, buildId: row.build_id, cardId: row.card_id, reason: row.reason, details: row.details, status: row.status,
   resolution: row.resolution, createdAt: row.created_at, resolvedAt: row.resolved_at, assignedTo: row.assigned_to, assignedAt: row.assigned_at,
+  suggestion: suggestionOf(row.suggestion),
 })
+
+// a report's stored suggestion, or null when it has none or it does not parse
+function suggestionOf(text: string | null): StaffReport['suggestion'] {
+  if (!text) return null
+  try {
+    const value: unknown = JSON.parse(text)
+    if (typeof value !== 'object' || value === null) return null
+    const { name, agrees } = value as { name?: unknown; agrees?: unknown }
+    return typeof name === 'string' && name ? { name, agrees: agrees === true } : null
+  } catch {
+    return null
+  }
+}
 
 const reportNote = (row: ReportNoteRow): ReportNote => ({ id: row.id, author: row.author, body: row.body, createdAt: row.created_at })
 

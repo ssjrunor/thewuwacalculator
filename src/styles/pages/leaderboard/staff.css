@@ -12,6 +12,7 @@
 .lbs .stf-n button.on { color: var(--text); background: color-mix(in srgb, var(--res) 10%, transparent) }
 .lbs .stf-n button.on small { color: var(--res-ink) }
 .lbs .stf-l { max-height: 44rem; overflow: auto; border-right: 1px solid var(--line) }
+.lbs .stf-bulk { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .6rem .9rem; border-bottom: 1px solid var(--line); background: var(--item); font: 500 .66rem var(--mono); color: var(--dim) }
 .lbs .stf-empty { margin: 0; padding: 2rem 1rem; text-align: center; font: 500 .7rem var(--mono); color: var(--dim) }
 .lbs .stf-q { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr) auto; gap: .65rem; align-items: start; width: 100%; padding: .75rem .9rem; border-bottom: 1px solid var(--line-soft); text-align: left }
 .lbs .stf-q:hover { background: var(--zebra) }

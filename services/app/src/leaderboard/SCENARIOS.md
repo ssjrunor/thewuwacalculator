@@ -1,10 +1,10 @@
 # Supported teams and weapons
 
-Every team and weapon the leaderboard scores, by resonator. A scenario is one listed team with one listed weapon. A build is ranked by its best score. [README.md](README.md#score) explains how scores work.
+Each scenario pairs one team with one weapon. The leaderboard ranks a build by its best score across verified rotations. [README.md](README.md#score) explains how scores work.
 
 Generated from the scenario and teammate build data.
 
-There are 58 resonators, 248 member/team selections, 186 compositions and 912 scenarios.
+There are 61 resonators, 259 member/team selections, 197 compositions and 956 scenarios.
 
 Each resonator has at most 5 teams and 4 weapons, for at most 20 scenarios. The members of a team share one rotation, and its verification covers all of them.
 
@@ -20,6 +20,7 @@ In the tables:
 
 | Resonator | ID | Teams | Weapons | Scenarios |
 | --- | --- | --- | --- | --- |
+| [Aalto](#aalto-1403) | 1403 | 4 | 4 | 16 |
 | [Aemeath](#aemeath-1210) | 1210 | 5 | 4 | 20 |
 | [Anna](#anna-1213) | 1213 | 3 | 4 | 12 |
 | [Augusta](#augusta-1306) | 1306 | 5 | 4 | 20 |
@@ -33,6 +34,7 @@ In the tables:
 | [Cartethyia](#cartethyia-1409) | 1409 | 5 | 4 | 20 |
 | [Changli](#changli-1205) | 1205 | 1 | 4 | 4 |
 | [Chisa](#chisa-1508) | 1508 | 5 | 4 | 20 |
+| [Chixia](#chixia-1202) | 1202 | 5 | 4 | 20 |
 | [Ciaccona](#ciaccona-1407) | 1407 | 5 | 4 | 20 |
 | [Danjin](#danjin-1602) | 1602 | 2 | 4 | 8 |
 | [Denia](#denia-1211) | 1211 | 4 | 4 | 16 |
@@ -50,6 +52,7 @@ In the tables:
 | [Lucielle](#lucielle-1513) | 1513 | 2 | 2 | 4 |
 | [Lucilla](#lucilla-1109) | 1109 | 5 | 4 | 20 |
 | [Lucy](#lucy-1511) | 1511 | 5 | 4 | 20 |
+| [Lumi](#lumi-1504) | 1504 | 2 | 4 | 8 |
 | [Lupa](#lupa-1207) | 1207 | 5 | 4 | 20 |
 | [Luuk Herssen](#luuk-herssen-1510) | 1510 | 5 | 4 | 20 |
 | [Lynae](#lynae-1509) | 1509 | 4 | 4 | 16 |
@@ -78,6 +81,30 @@ In the tables:
 | [Yinlin](#yinlin-1302) | 1302 | 3 | 4 | 12 |
 | [Zani](#zani-1507) | 1507 | 5 | 4 | 20 |
 | [Zhezhi](#zhezhi-1105) | 1105 | 2 | 4 | 8 |
+
+## Aalto (1403)
+
+4 teams with 4 weapons: 16 scenarios.
+
+Submissions score at Sequence 6.
+
+### Teams
+
+| # | Team ID | Team | Mode | Teammates |
+| --- | --- | --- | --- | --- |
+| 1 | `t1280` | Aalto / Mornye / Qingxiao |  | **Mornye** S0 · Starfield Calibrator R1 · Reactor Husk · Halo of Starry Radiance 5pc<br>**Qingxiao** S0 · Glint of Clouds R1 · Calamity Effigy · Heart of Evil's Purge 5pc |
+| 2 | `t1281` | Aalto / Shorekeeper / Iuno |  | **Shorekeeper** S0 · Stellar Symphony R1 · Fallacy of No Return · Rejuvenating Glow 5pc<br>**Iuno** S0 · Moongazer's Sigil R1 · Lady of the Sea · Crown of Valor 3pc + Sierra Gale 2pc |
+| 3 | `t1282` | Aalto / Suisui / Cartethyia |  | **Suisui** S0 · Firstlight's Herald R1 · Forbidden Bastion · Song of Feathered Trace 5pc<br>**Cartethyia** S0 · Defier's Thorn R1 · Reminiscence: Fleurdelys · Windward Pilgrimage 5pc |
+| 4 | `t1283` | Aalto / Lucielle / Jiyan |  | **Lucielle** S0 · Meow R1 · Reminiscence: Satoris · Vow for Tomorrow 5pc<br>**Jiyan** S0 · Verdant Summit R1 · Nightmare: Kelpie · Windward Pilgrimage 5pc |
+
+### Weapons
+
+| Role | Weapon | ID | Rank | Secondary stat at Lv. 90 |
+| --- | --- | --- | --- | --- |
+| Primary | The Last Dance | 21030016 | R1 | CRIT DMG 72% |
+| Alternative | Spectrum Blaster | 21030046 | R1 | CRIT Rate 24.3% |
+| Standard | Phasic Homogenizer | 21030045 | R5 | CRIT DMG 48.6% |
+| Standard | Static Mist | 21030015 | R5 | CRIT Rate 24.3% |
 
 ## Aemeath (1210)
 
@@ -366,6 +393,31 @@ Submissions score at Sequence 6.
 | Alternative | Wildfire Mark | 21010036 | R1 | CRIT DMG 48.6% |
 | Alternative | Ages of Harvest | 21010026 | R1 | CRIT Rate 24.3% |
 | Standard | Lustrous Razor | 21010015 | R5 | ATK 36.45% |
+
+## Chixia (1202)
+
+5 teams with 4 weapons: 20 scenarios.
+
+Submissions score at Sequence 6.
+
+### Teams
+
+| # | Team ID | Team | Mode | Teammates |
+| --- | --- | --- | --- | --- |
+| 1 | `t1275` | Chixia / Lupa / Anna |  | **Lupa** S0 · Wildfire Mark R1 · Lioness of Glory · Flaming Clawprint 5pc<br>**Anna** S0 · Nightmare's Desire R1 · Polemos · Thorns of Ambition 5pc · Tune Concord |
+| 2 | `t1276` | Chixia / Mornye / Lynae |  | **Mornye** S0 · Starfield Calibrator R1 · Reactor Husk · Halo of Starry Radiance 5pc<br>**Lynae** S0 · Spectrum Blaster R1 · Hyvatia · Pact of Neonlight Leap 5pc · Tune Rupture |
+| 3 | `t1277` | Chixia / Lupa / Brant |  | **Lupa** S0 · Wildfire Mark R1 · Lioness of Glory · Flaming Clawprint 5pc<br>**Brant** S0 · Unflickering Valor R1 · Dragon of Dirge · Tidebreaking Courage 5pc |
+| 4 | `t1278` | Chixia / Lucielle / Anna |  | **Lucielle** S0 · Meow R1 · Reminiscence: Satoris · Vow for Tomorrow 5pc<br>**Anna** S0 · Nightmare's Desire R1 · Polemos · Thorns of Ambition 5pc · Tune Concord |
+| 5 | `t1279` | Chixia / Anna / Brant |  | **Anna** S0 · Nightmare's Desire R1 · Polemos · Thorns of Ambition 5pc · Tune Concord<br>**Brant** S0 · Unflickering Valor R1 · Dragon of Dirge · Tidebreaking Courage 5pc |
+
+### Weapons
+
+| Role | Weapon | ID | Rank | Secondary stat at Lv. 90 |
+| --- | --- | --- | --- | --- |
+| Primary | The Last Dance | 21030016 | R1 | CRIT DMG 72% |
+| Alternative | Spectrum Blaster | 21030046 | R1 | CRIT Rate 24.3% |
+| Standard | Phasic Homogenizer | 21030045 | R5 | CRIT DMG 48.6% |
+| Standard | Static Mist | 21030015 | R5 | CRIT Rate 24.3% |
 
 ## Ciaccona (1407)
 
@@ -744,6 +796,28 @@ Submissions score at Sequence 6.
 | Standard | Phasic Homogenizer | 21030045 | R5 | CRIT DMG 48.6% |
 | Alternative | Spectrum Blaster | 21030046 | R1 | CRIT Rate 24.3% |
 | Standard | Static Mist | 21030015 | R5 | CRIT Rate 24.3% |
+
+## Lumi (1504)
+
+2 teams with 4 weapons: 8 scenarios.
+
+Submissions score at Sequence 6.
+
+### Teams
+
+| # | Team ID | Team | Mode | Teammates |
+| --- | --- | --- | --- | --- |
+| 1 | `t1284` | Lumi / Lucielle / Anna |  | **Lucielle** S0 · Meow R1 · Reminiscence: Satoris · Vow for Tomorrow 5pc<br>**Anna** S0 · Nightmare's Desire R1 · Polemos · Thorns of Ambition 5pc · Tune Concord |
+| 2 | `t1285` | Lumi / Carlotta / Buling |  | **Carlotta** S0 · The Last Dance R1 · Sentry Construct · Frosty Resolve 5pc<br>**Buling** S6 · Stellar Symphony R1 · Fallacy of No Return · Rejuvenating Glow 5pc |
+
+### Weapons
+
+| Role | Weapon | ID | Rank | Secondary stat at Lv. 90 |
+| --- | --- | --- | --- | --- |
+| Primary | Wildfire Mark | 21010036 | R1 | CRIT DMG 48.6% |
+| Alternative | Verdant Summit | 21010016 | R1 | CRIT DMG 48.6% |
+| Standard | Lustrous Razor | 21010015 | R5 | ATK 36.45% |
+| Alternative | Discord | 21010024 | R5 | Energy Regen 51.84% |
 
 ## Lupa (1207)
 

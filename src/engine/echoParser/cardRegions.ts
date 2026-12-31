@@ -42,8 +42,8 @@ export const SLOT_SPACING = 374
 export const BUILD_REGIONS = {
   // the name region includes the level badge on the same line
   resonatorName: { x: 68, y: 18, width: 700, height: 62 },
-  // start below the name glyphs to exclude adjacent letters. this is the shortest read, extended for a longer name
-  // ("TheRealFrank" runs to x 228) to its last letter (PLAYER_NAME)
+  // start below the name glyphs to exclude adjacent letters. a card's read ends at its name's last letter (PLAYER_NAME:
+  // "TheRealFrank" runs to x 228); this width is for a name with no gold ink found
   playerId: { x: 18, y: 88, width: 200, height: 25 },
   uid: { x: 18, y: 113, width: 200, height: 25 },
   weaponName: { x: 1600, y: 444, width: 284, height: 46 },
@@ -60,11 +60,12 @@ export const BUILD_REGIONS = {
 // catalog weapon icon bounds measured from reference cards
 export const WEAPON_ICON = { x: 1468, y: 454, size: 116 } as const
 
-// the bot card's drawings of two echoes, matched as extra forms because they differ from both stored ones:
-// Reminiscence: Kronaclaw (the median of its panels on the local leaderboard's cards) and tempest Mephis (cut from
-// the one card with it)
+// the bot card's drawings of three echoes, matched as extra forms because they differ from both stored ones:
+// Reminiscence: Kronaclaw (the median of its panels on the local leaderboard's cards), tempest Mephis and R8-DIO
+// LDR600: Fractured (each cut from the one card with it). the card frames R8-DIO's lamp in the panel's corner, so its
+// icon agreed on edges but not on light
 export const ECHO_CARD_ART = {
-  ids: ['6000194', '6000039'],
+  ids: ['6000194', '6000039', '6000231'],
   src: (id: string) => `/assets/app/import/echo-card/${id}.png`,
 } as const
 

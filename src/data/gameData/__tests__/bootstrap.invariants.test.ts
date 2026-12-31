@@ -11,6 +11,7 @@ import type { GameDataReg } from '@/domain/gameData/contracts'
 // data requests
 function createJsonResponse<T>(data: T): Response {
   return {
+    ok: true,
     json: async () => data,
   } as Response
 }
@@ -204,6 +205,8 @@ describe('game data bootstrap invariants', () => {
         case '/data/beta/sonata/sets.json':
         case '/data/beta/sonata/effects.json':
           return createJsonResponse([])
+        case '/data/beta/matrix/catalog.json':
+          return createJsonResponse({ schema: 1, permanent: [] })
         case '/data/beta/source-manifest.json':
           return createJsonResponse({ sources: [], featureIds: [] })
         case '/data/beta/weapons/core-catalog.json':
@@ -233,7 +236,7 @@ describe('game data bootstrap invariants', () => {
         initializeGameData(),
       ])
 
-      expect(fetchMock).toHaveBeenCalledTimes(14)
+      expect(fetchMock).toHaveBeenCalledTimes(15)
       expect(() => getGameData()).not.toThrow()
     } finally {
       globalThis.fetch = previousFetch
@@ -265,6 +268,8 @@ describe('game data bootstrap invariants', () => {
         case '/data/beta/sonata/sets.json':
         case '/data/beta/sonata/effects.json':
           return createJsonResponse([])
+        case '/data/beta/matrix/catalog.json':
+          return createJsonResponse({ schema: 1, permanent: [] })
         case '/data/beta/source-manifest.json':
           return createJsonResponse({ sources: [], featureIds: [] })
         case '/data/beta/weapons/core-catalog.json':
@@ -298,7 +303,7 @@ describe('game data bootstrap invariants', () => {
 
       await expect(initGameData()).resolves.toBeUndefined()
 
-      expect(fetchMock).toHaveBeenCalledTimes(28)
+      expect(fetchMock).toHaveBeenCalledTimes(30)
       expect(() => getGameData()).not.toThrow()
     } finally {
       globalThis.fetch = previousFetch
@@ -353,6 +358,8 @@ describe('game data bootstrap invariants', () => {
         case '/data/live/sonata/sets.json':
         case '/data/live/sonata/effects.json':
           return createJsonResponse([])
+        case '/data/live/matrix/catalog.json':
+          return createJsonResponse({ schema: 1, permanent: [] })
         case '/data/live/source-manifest.json':
           return createJsonResponse({ sources: [], featureIds: [] })
         case '/data/live/weapons/core-catalog.json':
@@ -378,7 +385,7 @@ describe('game data bootstrap invariants', () => {
 
       await expect(initGameData({ mode: 'live' })).resolves.toBeUndefined()
 
-      expect(fetchMock).toHaveBeenCalledTimes(14)
+      expect(fetchMock).toHaveBeenCalledTimes(15)
       expect(getGameDataMode()).toBe('live')
     } finally {
       globalThis.fetch = previousFetch
@@ -396,6 +403,7 @@ describe('game data bootstrap invariants', () => {
       const url = resolveRequestUrl(input)
       requested.push(url)
       if (url.endsWith('/resonators/picker-catalog.json')) return createJsonResponse([{ id: '1234' }])
+      if (url.endsWith('/matrix/catalog.json')) return createJsonResponse({ schema: 1, permanent: [] })
       if (url.endsWith('/worker-bundles/1234.json')) {
         return {
           ok: true,

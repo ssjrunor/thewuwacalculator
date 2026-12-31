@@ -10,13 +10,12 @@ import { makeEchoUid } from '@/domain/entities/runtime.ts'
 import { getEchoById } from '@/data/catalog/echoCatalogService.ts'
 import {
   ECHO_MAIN_STATS,
-  ECHO_SIDE_STATS,
   getSbstStepP,
-  snapToNrstSb,
 } from '@/data/gameData/catalog/echoStats.ts'
+import { legalizeEcho, MAX_SUBSTATS } from '@/engine/runtime/echoLegality.ts'
 import { truncTo } from '@/shared/lib/number.ts'
 
-export const MAX_SUBSTATS = 5
+export { MAX_SUBSTATS }
 
 export function fmtStatValue(key: string, value: number): string {
   if (key.endsWith('Flat')) {
@@ -74,7 +73,6 @@ export function useEchoDraft(echo: EchoInstance, echoes: EchoDef[]) {
   const cost = definition?.cost ?? 0
   const primaryOptions = useMemo(() => ECHO_MAIN_STATS[cost] ?? {}, [cost])
   const primaryKeys = useMemo(() => Object.keys(primaryOptions), [primaryOptions])
-  const secondaryStat = ECHO_SIDE_STATS[cost]
   const setOptions = definition?.sets ?? []
   const usedKeys = useMemo(() => new Set(lclSbst.map(([key]) => key)), [lclSbst])
 
@@ -130,26 +128,11 @@ export function useEchoDraft(echo: EchoInstance, echoes: EchoDef[]) {
     return steps.length > 0 && value === steps[steps.length - 1]
   }).length
 
-  // a draft without a legal main stat cannot be committed
+  // the committed echo (echoLegality.ts legalizeEcho), null when the draft is off the catalog or stat tables
   const build = (): EchoInstance | null => {
-    if (!mainStatKey || !definition) return null
-
-    const primaryValue = primaryOptions[mainStatKey] ?? 0
-    const vldtSbst = lclSbst.map(([key, value]) => [key, snapToNrstSb(key, value)] as [string, number])
-
-    return {
-      ...echo,
-      uid: makeEchoUid(),
-      id: definition.id,
-      set: selectedSet,
-      mainStats: {
-        primary: { key: mainStatKey, value: primaryValue },
-        secondary: secondaryStat
-          ? { key: secondaryStat.key, value: secondaryStat.value }
-          : echo.mainStats.secondary,
-      },
-      substats: Object.fromEntries(vldtSbst),
-    }
+    const legal = legalizeEcho({ id: echoId, set: selectedSet, mainEcho: echo.mainEcho, primaryKey: mainStatKey,
+      substats: lclSbst })
+    return legal && { ...echo, ...legal, uid: makeEchoUid() }
   }
 
   return {

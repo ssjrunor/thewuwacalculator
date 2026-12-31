@@ -33,6 +33,9 @@ export function Nav({ tab, staff, today }: { tab: Tab; staff: boolean; today: nu
   // a running mute, suspension or ban shows a warning on the You channel
   const sanctions = useQuery({ ...appq.sanctions(), enabled: Boolean(account), staleTime: 5 * 60_000 }).data?.sanctions
   const trouble = troubleOf(ctx.me, sanctions)
+  // staff see failed and stuck card reads on their channel without opening the queue
+  const reads = useQuery({ ...lbq.staffReads(), enabled: staff }).data?.counts
+  const failedReads = (reads?.read_failed ?? 0) + (reads?.stuck ?? 0)
   const setFeed = (next: FeedResponse) => { if (account) queryClient.setQueryData(lbKeys.feed(account), next) }
 
   const uploads = useMemo(() => uploadsByPin(feed), [feed])
@@ -67,7 +70,8 @@ export function Nav({ tab, staff, today }: { tab: Tab; staff: boolean; today: nu
         ctx.boards?.profiles != null ? plural(ctx.boards.profiles, 'profile') : 'Every profile')}
       {ch('me', trouble ? `${LB}/me/account?s=status` : `${LB}/me`, <CircleUserRound size={14} strokeWidth={2.2} />, 'You',
         trouble ? TROUBLE_WORD[trouble] : ctx.session === 'unknown' ? 'Profile' : ctx.me?.uids.length ? plural(mine, 'build') : 'Sign in', Boolean(trouble))}
-      {staff ? ch('staff', `${LB}/staff`, <ShieldCheck size={14} strokeWidth={2.2} />, 'Staff', 'Queues') : null}
+      {staff ? ch('staff', `${LB}/staff`, <ShieldCheck size={14} strokeWidth={2.2} />, 'Staff',
+        failedReads ? plural(failedReads, 'failed read') : 'Queues', failedReads > 0) : null}
       <span className="sp" />
       <Finder />
       <div className="pinw" ref={box}>

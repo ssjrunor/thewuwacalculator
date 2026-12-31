@@ -89,6 +89,7 @@ DELETE /admin/documents/x/start -> DELETE /admin/documents/:kind/:ownerId
 DELETE /admin/documents/x/x -> DELETE /admin/documents/:kind/:ownerId
 DELETE /blocks/accounts -> DELETE /blocks/:ref
 DELETE /blocks/act -> DELETE /blocks/:ref
+DELETE /blocks/ai -> DELETE /blocks/:ref
 DELETE /blocks/appeals -> DELETE /blocks/:ref
 DELETE /blocks/discord -> DELETE /blocks/:ref
 DELETE /blocks/documents -> DELETE /blocks/:ref
@@ -109,6 +110,7 @@ DELETE /blocks/uids -> DELETE /blocks/:ref
 DELETE /blocks/x -> DELETE /blocks/:ref
 DELETE /media/accounts -> DELETE /media/:id
 DELETE /media/act -> DELETE /media/:id
+DELETE /media/ai -> DELETE /media/:id
 DELETE /media/appeals -> DELETE /media/:id
 DELETE /media/discord -> DELETE /media/:id
 DELETE /media/documents -> DELETE /media/:id
@@ -171,6 +173,7 @@ GET /admin/act/metadata -> GET /admin/act/:intent
 GET /admin/act/sync -> GET /admin/act/:intent
 GET /admin/act/uids -> GET /admin/act/:intent
 GET /admin/act/x -> GET /admin/act/:intent
+GET /admin/ai -> GET /admin/ai
 GET /admin/appeals -> GET /admin/appeals
 GET /admin/discord -> GET /admin/discord
 GET /admin/documents -> GET /admin/documents
@@ -208,6 +211,7 @@ GET /me -> GET /me
 GET /media -> GET /media
 GET /media/accounts -> GET /media/:id
 GET /media/act -> GET /media/:id
+GET /media/ai -> GET /media/:id
 GET /media/appeals -> GET /media/:id
 GET /media/discord -> GET /media/:id
 GET /media/documents -> GET /media/:id
@@ -230,6 +234,7 @@ GET /notifications -> GET /notifications
 GET /readyz -> GET /readyz
 GET /shares/accounts -> GET /shares/:token
 GET /shares/act -> GET /shares/:token
+GET /shares/ai -> GET /shares/:token
 GET /shares/appeals -> GET /shares/:token
 GET /shares/discord -> GET /shares/:token
 GET /shares/documents -> GET /shares/:token
@@ -267,6 +272,17 @@ POST /admin/accounts/sync/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/uids/roles -> POST /admin/accounts/:id/roles
 POST /admin/accounts/x/roles -> POST /admin/accounts/:id/roles
 POST /admin/act -> POST /admin/act
+POST /admin/ai/appeal -> POST /admin/ai/:task
+POST /admin/ai/callback -> POST /admin/ai/:task
+POST /admin/ai/cards -> POST /admin/ai/:task
+POST /admin/ai/connect -> POST /admin/ai/:task
+POST /admin/ai/documents -> POST /admin/ai/:task
+POST /admin/ai/drive -> POST /admin/ai/:task
+POST /admin/ai/end -> POST /admin/ai/:task
+POST /admin/ai/metadata -> POST /admin/ai/:task
+POST /admin/ai/sync -> POST /admin/ai/:task
+POST /admin/ai/uids -> POST /admin/ai/:task
+POST /admin/ai/x -> POST /admin/ai/:task
 POST /admin/appeals/appeal -> POST /admin/appeals/:id
 POST /admin/appeals/callback -> POST /admin/appeals/:id
 POST /admin/appeals/cards -> POST /admin/appeals/:id
@@ -368,6 +384,7 @@ POST /notifications/read -> POST /notifications/read
 POST /refresh-token -> POST /refresh-token
 POST /sanctions/accounts/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/act/appeal -> POST /sanctions/:id/appeal
+POST /sanctions/ai/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/appeals/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/discord/appeal -> POST /sanctions/:id/appeal
 POST /sanctions/documents/appeal -> POST /sanctions/:id/appeal
@@ -401,6 +418,7 @@ PUT /account/documents/x -> PUT /account/documents/:kind
 PUT /admin/discord/metadata -> PUT /admin/discord/metadata
 PUT /blocks/accounts -> PUT /blocks/:ref
 PUT /blocks/act -> PUT /blocks/:ref
+PUT /blocks/ai -> PUT /blocks/:ref
 PUT /blocks/appeals -> PUT /blocks/:ref
 PUT /blocks/discord -> PUT /blocks/:ref
 PUT /blocks/documents -> PUT /blocks/:ref

@@ -4,6 +4,7 @@
                wrangler.scorer.jsonc.
 */
 
+import type { AiBinding } from './platform/ai/workersAi.ts'
 import type { BrowserWorker } from '@cloudflare/puppeteer'
 import type { ReadMessage, ScoreMessage } from './leaderboard/shared/messages.ts'
 import type { ScorePool } from './leaderboard/scorer/pool.ts'
@@ -98,6 +99,9 @@ export interface ApiEnv extends ApiVars, ApiSecrets, ObjectBindings, StatusBindi
   // cells stay lean
   SCORER?: Fetcher
   BROWSER: BrowserWorker
+  // workers ai, for the app's ai checks (platform/ai); without it (tests, local runs) every check answers nothing and
+  // its work goes to people
+  AI?: AiBinding
   SUBMIT_LIMIT: RateLimit
   REPORT_LIMIT: RateLimit
 }

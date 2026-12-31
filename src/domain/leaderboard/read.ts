@@ -78,4 +78,11 @@ export interface BuildReadResult {
   wallMs?: number
   // parser error code such as invalid_image_size
   error?: string
+  // cut-outs of the card where the read was in doubt, for a second read (the server's ai checks): `name` is the player
+  // name line as a base64 png, present when a name flag other than name_blank was raised
+  evidence?: ReadEvidence
+}
+
+export interface ReadEvidence {
+  name?: string
 }

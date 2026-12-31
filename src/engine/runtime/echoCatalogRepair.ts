@@ -8,8 +8,8 @@ import { ECHO_MAIN_STATS, ECHO_SIDE_STATS } from '@/data/gameData/catalog/echoSt
 import type { EchoDef } from '@/domain/entities/catalog'
 import type { EchoInstance } from '@/domain/entities/runtime'
 import { getEchoById, listEchoes } from '@/data/catalog/echoCatalogService'
+import { MAX_LOADOUT_COST } from './echoLegality'
 
-const MAX_LOADOUT_COST = 12
 const COST_ORDER = [1, 3, 4]
 
 interface EchoCandidate {

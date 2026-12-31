@@ -3,7 +3,7 @@
   description: sends typed leaderboard requests through the shared API client.
 */
 
-import type { ActivityResponse, ActivityRowsQuery, ActivityRowsResponse, BoardViewResponse, ProfilesQuery, ProfilesResponse, BoardCountsResponse, BoardPinsResponse, BoardQuery, BoardResponse, BoardSampleResponse, BoardStatsResponse, BoardsResponse, CellBenchmarksResponse, CellCompareResponse, CellDetailResponse, BookmarkImportRequest, BuildDetailResponse, BuildHiddenRequest, FeedResponse, FollowImportRequest, FollowsResponse, CardLoginRequest, LiveRulesetResponse, SubmissionStatusResponse, PulseResponse, BookmarksResponse, BuildSocialResponse, StaffReportsResponse, ReportDetailResponse, ReportNote, StaffReport, StaffSubmissionResponse, StaffBuildDetails, StaffUnverifiedResponse, CardPreset, CardPresetRequest, CardPresetsResponse, PlayerProfileResponse, PlayerSocialResponse, ReportRequest, SubmitBuildRequest, SubmitBuildsRequest, SubmitBuildsResponse, SubmitBuildResponse } from '@/domain/leaderboard/api'
+import type { ActivityResponse, ActivityRowsQuery, ActivityRowsResponse, BoardViewResponse, ProfilesQuery, ProfilesResponse, BoardCountsResponse, BoardPinsResponse, BoardQuery, BoardResponse, BoardSampleResponse, BoardStatsResponse, BoardsResponse, CellBenchmarksResponse, CellCompareResponse, CellDetailResponse, BookmarkImportRequest, BuildDetailResponse, BuildHiddenRequest, FeedResponse, FollowImportRequest, FollowsResponse, CardLoginRequest, LiveRulesetResponse, SubmissionStatusResponse, PulseResponse, BookmarksResponse, BuildSocialResponse, StaffReportsResponse, ReportDetailResponse, ReportNote, StaffReport, StaffSubmissionResponse, StaffBuildDetails, StaffUnverifiedResponse, StaffReadsResponse, CardPreset, CardPresetRequest, CardPresetsResponse, PlayerProfileResponse, PlayerSocialResponse, ReportRequest, SubmitBuildRequest, SubmitBuildsRequest, SubmitBuildsResponse, SubmitBuildResponse } from '@/domain/leaderboard/api'
 import type { MeResponse, PlayerPatchRequest, DocumentResponse } from '@/domain/app/api'
 import type { CardDoc, ViewsDoc } from '@/domain/leaderboard/documents'
 import { call as serverCall, SERVER, query, type CallInit } from '@/application/server/client'
@@ -124,5 +124,11 @@ export const lbApi = {
     verify: (buildId: string, verified: boolean) => call<unknown>(`/staff/builds/${buildId}/verified`, { method: 'POST', json: { verified } }),
     // fills in the fields scoring maxes; a name renames the player too
     fillIn: (buildId: string, details: StaffBuildDetails) => call<unknown>(`/staff/builds/${buildId}/details`, { method: 'POST', json: details }),
+    // cards whose read placed no build, and what staff can do with them
+    reads: () => call<StaffReadsResponse>('/staff/reads'),
+    rereadMany: (ids: string[]) => call<{ queued: number; skipped: Array<{ cardId: string; reason: string }> }>('/staff/reads/reread',
+      { method: 'POST', json: { ids } }),
+    dismissRead: (submissionId: string) => call<unknown>(`/staff/cards/${submissionId}/dismiss`, { method: 'POST' }),
+    blockCard: (submissionId: string) => call<unknown>(`/staff/cards/${submissionId}/block`, { method: 'POST' }),
   },
 }

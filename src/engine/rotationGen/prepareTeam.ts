@@ -7,6 +7,7 @@ import type { RuntimeValue } from './types'
 import { bindResonatorReferences } from '../../domain/entities/roverIdentityBinding'
 import { prepareEquipment } from './gear/index'
 import { initialCharacterState } from './initialState'
+import { getMatrixEnhancement, MATRIX_LIBERATION } from '../../data/gameData/matrix/registry'
 import { unisonBoonMax } from '../../domain/gameData/unisonBoon'
 import { buildupRateEffects, offTuneByAction } from './events/offTune'
 
@@ -24,6 +25,8 @@ export function prepareInterpreterState({ scenario, mode, weaponBundles, resonat
     offTuneByAction: resonatorBundles?.[source.resonatorId]
       ? offTuneByAction(rulesets[source.resonatorId], resonatorBundles[source.resonatorId].source, damageEntries) : {},
     buildupRateEffects: buildupRateEffects(resonatorBundles?.[source.resonatorId]?.source ?? {}),
+    matrixDuration: MATRIX_LIBERATION in source.local.controls
+      ? getMatrixEnhancement(source.resonatorId)?.afterLiberation?.durationSeconds : undefined,
     initialState: initialCharacterState(rulesets[source.resonatorId], source, { allowPartial, omissions }),
     allowPartial, omissions,
     initialControls: { ...Object.fromEntries((resonatorBundles?.[source.resonatorId]?.details.stateGraph?.nodes ?? [])

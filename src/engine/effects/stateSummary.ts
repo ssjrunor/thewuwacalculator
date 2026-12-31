@@ -141,6 +141,7 @@ function fmtTopStatLb(stat: string): string {
     offTuneBuildupRate: 'Off-Tune Buildup Rate',
     tuneBreakBoost: 'Tune Break Boost',
     finalDmg: 'Final DMG',
+    finalDmg2: 'Final DMG 2',
   }
 
   return labels[stat] ?? toTitle(stat)
@@ -284,6 +285,7 @@ function targetUsesBaseStat(target: SkillStateSummaryTarget, stat: string): bool
 }
 
 function targetUsesTopStat(target: SkillStateSummaryTarget, stat: string): boolean {
+  const isFinalDamage = stat === 'finalDmg' || stat === 'finalDmg2'
   if (stat === 'offTuneBuildupRate') {
     return target.skill.tab !== 'tuneBreak' && Boolean(
       target.skill.damageEntries?.some((entry) => (entry.weakness ?? 0) * entry.count !== 0),
@@ -308,12 +310,12 @@ function targetUsesTopStat(target: SkillStateSummaryTarget, stat: string): boole
         stat === 'defIgnore' ||
         stat === 'defShred' ||
         stat === 'dmgVuln' ||
-        stat === 'finalDmg'
+        isFinalDamage
     )
   }
 
   if (target.skill.archetype === 'tuneConcord') {
-    return stat === 'tuneBreakBoost' || stat === 'finalDmg' || stat === 'dmgVuln'
+    return stat === 'tuneBreakBoost' || isFinalDamage || stat === 'dmgVuln'
   }
 
   if (target.skill.archetype === 'healing') {
@@ -330,12 +332,12 @@ function targetUsesTopStat(target: SkillStateSummaryTarget, stat: string): boole
         stat === 'defIgnore' ||
         stat === 'defShred' ||
         stat === 'dmgVuln' ||
-        stat === 'tuneBreakBoost'
+        stat === 'tuneBreakBoost' || isFinalDamage
     )
   }
 
   if (isNgFfctSkll(target)) {
-    return stat === 'amplify' || stat === 'defIgnore' || stat === 'defShred' || stat === 'dmgVuln' || stat === 'finalDmg'
+    return stat === 'amplify' || stat === 'defIgnore' || stat === 'defShred' || stat === 'dmgVuln' || isFinalDamage
   }
 
   return false

@@ -337,6 +337,7 @@ describe('optimizer parity invariants', () => {
       amplify: 75,
       tbb: 40,
       finalDmg: 25,
+      finalDmg2: 20,
     }
     const compiled = makeOptContext({
       resonatorId: seed.id,
@@ -361,7 +362,7 @@ describe('optimizer parity invariants', () => {
     expect(compiled.statFinalDmg).toBe(25)
     expect(compiled.statAmp).toBe(0)
     expect(packed[DMG_AMP]).toBe(1)
-    expect(packed[AUX0]).toBeCloseTo(1.4 * 1.25, 6)
+    expect(packed[AUX0]).toBeCloseTo(1.4 * 1.25 * 1.2, 6)
 
     const negativeSkill: SkillDef = {
       ...tuneSkill,
@@ -404,6 +405,7 @@ describe('optimizer parity invariants', () => {
       lockEchoIdx: -1,
       setRtMask: 0,
     })
+    expect(negativePacked[AUX0]).toBeCloseTo(1.25 * 1.2, 6)
     expect(negativeCompiled.statAmp).toBe(60)
     expect(negativePacked[DMG_AMP]).toBeCloseTo(1.6, 6)
   })

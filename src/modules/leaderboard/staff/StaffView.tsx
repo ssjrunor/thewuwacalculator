@@ -1,11 +1,11 @@
 /*
   Author: Runor Ewhro
-  description: displays moderation queues for builds, reports, appeals and profile content.
+  description: displays moderation queues for builds, reports, failed card reads, appeals and profile content.
 */
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { BuildDetailResponse, ReportDetailResponse, StaffReport, StaffUnverifiedBuild } from '@/domain/leaderboard/api'
+import type { BuildDetailResponse, ReportDetailResponse, StaffRead, StaffReadReason, StaffReport, StaffUnverifiedBuild } from '@/domain/leaderboard/api'
 import type { MediaItem, SanctionKind, StaffAppeal, StaffDocument } from '@/domain/app/api'
 import { can, ROLE_DEFS, topRole } from '@/domain/app/permissions'
 import { actAsPlayer } from '../viewer/session'
@@ -20,12 +20,14 @@ import { ReadCheck } from '../build/ReadCheck'
 import { messages, notify, failed } from '../core/toasts'
 import { appApi } from '@/application/server/api'
 
-type Queue = 'reports' | 'builds' | 'appeals' | 'profiles' | 'media'
-const QUEUES: Array<[Queue, string]> = [['reports', 'Reports'], ['builds', 'Unverified'], ['appeals', 'Appeals'], ['profiles', 'Profiles'], ['media', 'Images']]
+type Queue = 'reports' | 'reads' | 'builds' | 'appeals' | 'profiles' | 'media'
+const QUEUES: Array<[Queue, string]> = [['reports', 'Reports'], ['reads', 'Reads'], ['builds', 'Unverified'], ['appeals', 'Appeals'], ['profiles', 'Profiles'], ['media', 'Images']]
+const READ_REASON: Record<StaffReadReason, string> = { read_failed: 'Read failed', unreadable: 'Unreadable', uid_unreadable: 'UID unreadable',
+  incomplete_build: 'Incomplete build', stuck: 'Waiting for its read' }
 const REASON: Record<StaffReport['reason'], string> = { misread: 'Misread', not_owner: 'Not their build', abuse: 'Abusive', other: 'Other' }
 const SANCTION: Record<SanctionKind, string> = { warn: 'Warn', mute: 'Mute', suspend: 'Suspend', ban: 'Ban' }
 
-interface Lists { reports: StaffReport[]; builds: StaffUnverifiedBuild[]; appeals: StaffAppeal[]; profiles: StaffDocument[]; media: MediaItem[] }
+interface Lists { reports: StaffReport[]; reads: StaffRead[]; builds: StaffUnverifiedBuild[]; appeals: StaffAppeal[]; profiles: StaffDocument[]; media: MediaItem[] }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <div className="stf-f"><span>{label}</span><div>{children}</div></div>
@@ -87,6 +89,10 @@ function ReportPane({ r, onDone }: { r: StaffReport; onDone: (message: string) =
     failed)
   // a build's sanctions apply to its uid
   const subject: Subject | null = build?.uid ? { kind: 'uid', id: build.uid } : null
+  // the name check's reading becomes the build's name, which renames the player on every board, and closes the report
+  const applyName = (name: string) => r.buildId && lbApi.staff.fillIn(r.buildId, { name })
+    .then(() => lbApi.staff.resolve(r.id, { status: 'resolved', resolution: `Checked against the card: the name is "${name}".` }))
+    .then(() => { void invalidateLb(); onDone(messages.nameUsed) }, failed)
 
   return (
     <div className="stf-d">
@@ -100,6 +106,9 @@ function ReportPane({ r, onDone }: { r: StaffReport; onDone: (message: string) =
       </div>
       {/* identify parser reports by the "Automatic:" prefix in ingest.ts */}
       {r.details ? <Field label={r.details.startsWith('Automatic:') ? 'Reader says' : 'Reporter says'}><q>{r.details}</q></Field> : null}
+      {r.suggestion ? <Field label="Name check"><p>reads <b>{r.suggestion.name}</b>{r.suggestion.agrees ? ', the same as the reader' : ''}</p>
+        {r.buildId ? <div className="stf-acts"><button type="button" className="act go" onClick={() => void applyName(r.suggestion!.name)}>
+          {r.suggestion.agrees ? 'Confirm this name' : 'Use this name'}</button></div> : null}</Field> : null}
       <Field label="Reported">{agoText(r.createdAt)}</Field>
       <Field label="Card"><ReadCheck buildId={r.buildId} submissionId={r.cardId} fixes={r.reason === 'misread'} /></Field>
       {detail?.notes.length ? <Field label="Notes">{detail.notes.map((n) => <p key={n.id} className="stf-note"><b>{n.author}</b> {n.body}</p>)}</Field> : null}
@@ -115,6 +124,34 @@ function ReportPane({ r, onDone }: { r: StaffReport; onDone: (message: string) =
       </div>
       {subject ? <Field label={`Sanction UID ${fmtUid(subject.id)}`}>
         <Sanction subject={subject} reportId={r.id} onDone={onDone} /></Field> : null}
+    </div>
+  )
+}
+
+// a card whose read placed no build: why, whose, the card itself with the uid fix, and reading it again or dismissing it
+function ReadPane({ x, onDone }: { x: StaffRead; onDone: (message: string) => void }) {
+  const [busy, setBusy] = useState(false)
+  const run = (act: () => Promise<unknown>, message: string) => {
+    setBusy(true)
+    act().then(() => onDone(message), failed).finally(() => setBusy(false))
+  }
+  return (
+    <div className="stf-d">
+      <header><h4>{READ_REASON[x.reason]}</h4><span className="stf-tag">{x.source === 'upload' ? 'Upload' : 'Kuro card'}</span></header>
+      {x.error ? <Field label="Error"><code>{x.error}</code></Field> : null}
+      {x.attempts != null ? <Field label="Attempts">{x.attempts}</Field> : null}
+      <Field label="Sent by">{x.owners.length
+        ? x.owners.map((o) => <p key={o.uid}>{o.name ?? 'no name yet'}<small>UID {fmtUid(o.uid)}</small></p>)
+        : <span className="quiet">not recorded, signed out or sent before this was kept</span>}</Field>
+      {x.uid ? <Field label="UID read">{fmtUid(x.uid)}</Field> : null}
+      <Field label={x.reason === 'stuck' ? 'Fetched' : 'Refused'}>{agoText(x.at)}</Field>
+      <Field label="Card"><ReadCheck key={x.cardId} buildId={null} submissionId={x.cardId} fixes start /></Field>
+      <div className="stf-acts">
+        {x.reason !== 'stuck' ? <button type="button" className="act" disabled={busy}
+          onClick={() => run(() => lbApi.staff.dismissRead(x.cardId), messages.readDismissed)}>Dismiss</button> : null}
+        <button type="button" className="act go" disabled={busy || !x.imageKept}
+          onClick={() => run(() => lbApi.staff.reread(x.cardId), messages.readQueued)}>Read again</button>
+      </div>
     </div>
   )
 }
@@ -221,6 +258,9 @@ function ActAs() {
   )
 }
 
+// the cards waiting on staff in the reads queue, every reason together
+export const readTotal = (counts: Partial<Record<StaffReadReason, number>>) => Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0)
+
 export function StaffView() {
   const { me } = useScope()
   const roles = me?.account?.roles ?? []
@@ -232,10 +272,11 @@ export function StaffView() {
   // load each queue with a separate query key
   const reports = useQuery({ ...lbq.staffReports(), enabled: allowed }).data?.reports
   const unverified = useQuery({ ...lbq.staffUnverified(), enabled: allowed }).data
+  const reads = useQuery({ ...lbq.staffReads(), enabled: allowed }).data
   const appeals = useQuery({ ...lbq.staffAppeals(), enabled: allowed }).data?.appeals
   const profiles = useQuery({ ...lbq.staffDocuments(), enabled: allowed }).data?.documents
   const media = useQuery({ ...lbq.staffMedia(), enabled: allowed }).data?.media
-  const lists: Partial<Lists> = { reports, builds: unverified?.builds, appeals, profiles, media }
+  const lists: Partial<Lists> = { reports, reads: reads?.reads, builds: unverified?.builds, appeals, profiles, media }
 
   if (!allowed) return <main className="lpage"><div className="empty">staff only, sorry</div></main>
 
@@ -243,12 +284,19 @@ export function StaffView() {
   const keyOf = (x: { id?: string; kind?: string; ownerId?: string }) => x.id ?? `${x.kind}:${x.ownerId}`
   const list: Array<{ key: string; face: string | null; title: string; sub: string; at: number }> =
     queue === 'reports' ? (lists.reports ?? []).map((r) => ({ key: r.id, face: null, title: r.buildId ? 'Build report' : 'Submission report', sub: `${REASON[r.reason]}${r.details ? `: ${r.details}` : ''}`, at: r.createdAt }))
+    : queue === 'reads' ? (lists.reads ?? []).map((x) => ({ key: x.cardId, face: null, title: READ_REASON[x.reason],
+      sub: x.error ?? (x.owners[0] ? `${x.owners[0].name ?? 'no name yet'}, UID ${fmtUid(x.owners[0].uid)}` : x.uid ? `UID ${fmtUid(x.uid)}` : `submission ${x.cardId}`), at: x.at }))
     : queue === 'builds' ? (lists.builds ?? []).map((b) => ({ key: b.buildId, face: resFace(b.formId), title: resName(b.resonatorId), sub: `UID ${fmtUid(b.uid)}, ${b.score != null ? pct1(b.score) : 'scoring'}`, at: b.at }))
     : queue === 'appeals' ? (lists.appeals ?? []).map((a) => ({ key: a.id, face: null, title: `${SANCTION[a.sanction.kind]} appeal`, sub: a.body, at: a.createdAt }))
     : queue === 'profiles' ? (lists.profiles ?? []).map((d) => ({ key: keyOf(d), face: null, title: d.kind === 'profile' ? `Profile, UID ${fmtUid(d.ownerId)}` : 'Card look', sub: 'waiting for review', at: d.updatedAt }))
     : (lists.media ?? []).map((m) => ({ key: m.id, face: appApi.mediaUrl(m.id), title: m.purpose === 'avatar' ? 'Avatar' : m.purpose === 'banner' ? 'Banner' : 'Card image', sub: 'waiting for review', at: m.createdAt }))
   const picked = pick ?? list[0]?.key ?? null
-  const count = (q: Queue) => q === 'builds' ? unverified?.total : (q === 'reports' ? lists.reports : q === 'appeals' ? lists.appeals : q === 'profiles' ? lists.profiles : lists.media)?.length
+  const count = (q: Queue) => q === 'builds' ? unverified?.total : q === 'reads' ? (reads ? readTotal(reads.counts) : undefined)
+    : (q === 'reports' ? lists.reports : q === 'appeals' ? lists.appeals : q === 'profiles' ? lists.profiles : lists.media)?.length
+  // after a reader or storage fix, every failed read shown is sent again in one batch
+  const failedReads = (lists.reads ?? []).filter((x) => x.reason === 'read_failed' && x.imageKept).map((x) => x.cardId).slice(0, 100)
+  const rereadFailed = () => lbApi.staff.rereadMany(failedReads)
+    .then((result) => done(messages.readsQueued(result.queued, result.skipped.length)), failed)
 
   return (
     <main className="lpage stf">
@@ -260,6 +308,9 @@ export function StaffView() {
             {label}<small>{count(k) ?? ''}</small></button>)}
         </nav>
         <div className="stf-l">
+          {queue === 'reads' && failedReads.length > 1 ? <div className="stf-bulk">
+            <span>{failedReads.length} failed reads</span>
+            <button type="button" className="act" onClick={() => void rereadFailed()}>Read them all again</button></div> : null}
           {!list.length ? <p className="stf-empty">{count(queue) == null ? 'loading...' : 'nothing waiting, nice'}</p>
             : list.map((x) => (
               <button key={x.key} type="button" className={`stf-q${x.key === picked ? ' on' : ''}`} onClick={() => setPick(x.key)}>
@@ -271,6 +322,7 @@ export function StaffView() {
         {(() => {
           if (!picked) return <div className="stf-d quiet">nothing picked yet</div>
           if (queue === 'reports') { const r = lists.reports?.find((x) => x.id === picked); return r ? <ReportPane key={r.id} r={r} onDone={done} /> : null }
+          if (queue === 'reads') { const x = lists.reads?.find((y) => y.cardId === picked); return x ? <ReadPane key={x.cardId} x={x} onDone={done} /> : null }
           if (queue === 'builds') { const b = lists.builds?.find((x) => x.buildId === picked); return b ? <UnverifiedPane key={b.buildId} b={b} onDone={() => setPick(null)} /> : null }
           if (queue === 'appeals') { const a = lists.appeals?.find((x) => x.id === picked); return a ? <AppealPane key={a.id} a={a} onDone={done} /> : null }
           if (queue === 'profiles') { const d = lists.profiles?.find((x) => keyOf(x) === picked); return d ? <DocPane key={picked} doc={d} onDone={done} /> : null }

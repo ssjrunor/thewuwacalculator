@@ -489,7 +489,7 @@ export function describeManualModifier(modifier: MnlMod): ManualModifierPreview 
   }
 
   if (modifier.scope === 'topStat') {
-    const suffix = modifier.stat === 'flatDmg' || modifier.stat === 'finalDmg' || modifier.stat === 'tuneBreakBoost'
+    const suffix = modifier.stat === 'flatDmg' || modifier.stat === 'finalDmg' || modifier.stat === 'finalDmg2' || modifier.stat === 'tuneBreakBoost'
       ? ''
       : '%'
     return {

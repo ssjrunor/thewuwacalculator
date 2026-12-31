@@ -5,6 +5,7 @@
 */
 
 import type { RuntimeValue } from '../types.ts'
+import { MATRIX_LIBERATION_PATH } from '../../../data/gameData/matrix/registry'
 import { sourceTuneBreakBoost } from './sourceValues.ts'
 import { SPECTRO_FRAZZLE } from './rules.ts'
 import { emitResponse, eventCause } from './responses.ts'
@@ -1102,6 +1103,11 @@ export function advanceEffectState(fight?: RuntimeValue, targetFrame?: RuntimeVa
       fight.trace.push({ type: 'control', frame: fight.frame, path: 'teamEffects.unisonBoon', value: 0 })
     }
     for (const member of (Object.values(fight.members) as RuntimeValue[])) {
+      if (member.matrixUntil <= fight.frame) {
+        member.matrixUntil = undefined
+        fight.trace.push({ type: 'control', frame: fight.frame, owner: member.source.resonatorId,
+          path: MATRIX_LIBERATION_PATH, value: false })
+      }
       applyClockRules(fight, member, member.ruleset.rules)
       if (member.hasWeaponClock) applyClockRules(fight, member, member.source.weapon.rules)
       if (member.hasEchoClock) applyClockRules(fight, member, member.source.echoes.main.rules)
@@ -1225,7 +1231,12 @@ export function findAction(member: RuntimeValue, reference: string | number, ste
   return [Number(found[0][0]), found[0][1]]
 }
 // input timestamps are shared by prescribed casts and saved-timeline casts
-function recordInputTime(member: RuntimeValue, action: RuntimeValue, frame: number): void {
+function recordInputTime(member: RuntimeValue, action: RuntimeValue, fight: RuntimeValue): void {
+  const frame = fight.frame
+  if (member.source.matrixDuration && action.cast === member.ruleset.codes.cast.liberation) {
+    member.matrixUntil = frame + member.source.matrixDuration * fight.framesPerSecond
+    fight.trace.push({ type: 'control', frame, owner: member.source.resonatorId, path: MATRIX_LIBERATION_PATH, value: true })
+  }
   if (action.cast === member.ruleset.codes.cast.intro) member.lastIntroAt = frame
   if (action.input === 'basic') member.lastBasicAt = frame
   if (action.input === 'heavy') member.lastHeavyAt = frame
@@ -1293,7 +1304,7 @@ export function resolveAction(fight: RuntimeValue, owner: number, reference: str
     .map(index => [index, member.state[`outputCounter${index}`] ?? 0]))
   fight.trace.push({ frame: fight.frame, type: 'cast', owner, action: action.name, actionId: id, instance, stepId: fight.currentStepId,
     ...(options.next == null ? {} : { next: options.next }) })
-  recordInputTime(member, action, fight.frame)
+  recordInputTime(member, action, fight)
   adoptIntroQteEffects(fight, owner, action)
   if (id === member.ruleset.tuneBreakAction) {
     // the break removes the whole bar and starts the Tune Break Cooldown
@@ -1447,7 +1458,7 @@ export function playCast(fight: RuntimeValue, owner: number, actionId: number, l
   const span = Math.max(0, ...(hitFrames ?? action.events.filter((event: RuntimeValue) => event.damage).map((event: RuntimeValue) => event.at ?? 0)))
   member.timelineCast = { owner, actionId, instance, frame: fight.frame, span }
   fight.timelineCast = member.timelineCast
-  recordInputTime(member, action, fight.frame)
+  recordInputTime(member, action, fight)
   adoptIntroQteEffects(fight, owner, action)
   const cast = action.events.find((event: RuntimeValue) => event.kind === member.ruleset.codes.event.cast)
   // a recorded Outro can precede or follow its same-frame swap; equipment reads the actual recipient, so swap-off

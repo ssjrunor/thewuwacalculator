@@ -279,12 +279,17 @@ CREATE TABLE reports (
   resolved_at      INTEGER,
   assigned_to      TEXT,
   assigned_at      INTEGER,
+  -- the doubts an automatic read report raised (a json list of ReportCheck), null for a report a person filed
+  checks           TEXT,
+  -- what an ai check read for the report's doubt, as json ({ name, agrees }), or null
+  suggestion       TEXT,
   CHECK (build_id IS NOT NULL OR card_id IS NOT NULL)
 );
 CREATE INDEX reports_open ON reports (status, created_at);
 CREATE INDEX reports_build ON reports (build_id);
 CREATE INDEX reports_subject ON reports (subject_uid, created_at);
 CREATE INDEX reports_card ON reports (card_id) WHERE card_id IS NOT NULL;
+CREATE INDEX reports_checks ON reports (status, created_at) WHERE checks IS NOT NULL;
 
 CREATE TABLE report_notes (
   id             TEXT PRIMARY KEY,
@@ -344,6 +349,29 @@ CREATE VIEW banned_uids AS SELECT DISTINCT subject_id AS uid FROM sanctions
   WHERE subject_kind = 'uid' AND kind = 'ban' AND lifted_at IS NULL;
 CREATE VIEW listed_players AS SELECT * FROM players
   WHERE uid NOT IN (SELECT uid FROM banned_uids);
+
+-- every ai check (src/platform/ai): the task, what it looked at, the model and prompt version, the answer, its cost
+-- and what the feature did with it. the same input under the same task, model and prompt reuses its answer
+
+CREATE TABLE ai_checks (
+  id            TEXT PRIMARY KEY,
+  task          TEXT NOT NULL,
+  subject_kind  TEXT NOT NULL,
+  subject_id    TEXT NOT NULL,
+  input_sha256  TEXT NOT NULL,
+  model         TEXT NOT NULL,
+  prompt_ver    TEXT NOT NULL,
+  mode          TEXT NOT NULL CHECK (mode IN ('shadow', 'on')),
+  output        TEXT,
+  error         TEXT,
+  outcome       TEXT CHECK (outcome IN ('agreed', 'disagreed', 'filled', 'suggested')),
+  neurons       REAL NOT NULL DEFAULT 0,
+  ms            INTEGER NOT NULL DEFAULT 0,
+  at            INTEGER NOT NULL
+);
+CREATE INDEX ai_checks_input ON ai_checks (task, input_sha256, model, prompt_ver, at);
+CREATE INDEX ai_checks_task ON ai_checks (task, at);
+CREATE INDEX ai_checks_subject ON ai_checks (subject_kind, subject_id, at);
 
 -- rulesets
 

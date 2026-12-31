@@ -1,8 +1,9 @@
 /*
   Author: Runor Ewhro
   description: hourly upkeep: deletes expired sessions, sign-ins, notifications, projections and refused images,
-               requeues lost reads, adds missing address slugs, runs every board's upkeep, advances rollouts and
-               rechecks discord role tiers. each part has a row limit per pass.
+               requeues lost reads, reads reported cards again after a reader update, adds missing address slugs, runs
+               every board's upkeep, advances rollouts and rechecks discord role tiers. each part has a row limit per
+               pass.
 */
 
 import type { ApiEnv } from '../../../env.ts'
@@ -16,6 +17,7 @@ import { eraseRefusedImages } from '../submissions/retention.ts'
 import { hourlyRoleSync, type SyncReport } from '../../../platform/features/discord/roles.ts'
 import { accountSlug } from '../../../platform/features/account/people.ts'
 import { requeueStuck, STUCK_PENDING_MS } from '../read/queue.ts'
+import { rereadReportedCards } from '../read/rereads.ts'
 import { advanceRollouts, type RolloutReport } from '../rulesets/rollouts.ts'
 import { UPLOADS_KEPT_MS } from '../../shared/board.ts'
 import { sweepBoards, type BoardSweep } from './boards.ts'
@@ -38,6 +40,8 @@ export interface MaintenanceReport {
   slugsMade: number
   imagesErased: number
   requeued: number
+  // cards of open automatic reports sent to be read again by a newer reader
+  reportRereads: number
   // null when the step failed
   scoring: BoardSweep | null
   rollouts: RolloutReport | null
@@ -91,6 +95,8 @@ export async function maintain(env: MaintenanceEnv, now: number, options: { stal
 
   const imagesErased = await step('refused images', 0, () => eraseRefusedImages(env, now))
   const requeued = await step('lost reads', 0, () => requeueStuck(env, now, Math.min(STUCK_PENDING_MS, options.stallMs ?? STUCK_PENDING_MS)))
+  // once a newer card reader is live, the cards of open automatic reports are read again with it
+  const reportRereads = await step('report rereads', 0, () => rereadReportedCards(env, now))
 
   // give accounts without an address slug one, a slice each run
   const slugsMade = await step('address slugs', 0, async () => {
@@ -103,5 +109,5 @@ export async function maintain(env: MaintenanceEnv, now: number, options: { stal
   const rollouts = await step('rollouts', null, () => advanceRollouts(env, now))
   // a failed discord pass leaves its rows due for the next one
   const discordRoles = await step('discord roles', null, () => hourlyRoleSync(env, now))
-  return { sessionsDeleted, slugsMade, imagesErased, requeued, scoring, rollouts, discordRoles, failed }
+  return { sessionsDeleted, slugsMade, imagesErased, requeued, reportRereads, scoring, rollouts, discordRoles, failed }
 }

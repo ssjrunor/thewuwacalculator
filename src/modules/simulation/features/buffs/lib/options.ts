@@ -65,6 +65,7 @@ export const DVNCTOPSTATP: Array<BuffOption<MnlTopStatKe>> = [
   { value: 'dmgVuln', label: 'DMG Vulnerability' },
   { value: 'tuneBreakBoost', label: 'Tune Break Boost' },
   { value: 'finalDmg', label: 'Final DMG' },
+  { value: 'finalDmg2', label: 'Final DMG 2' },
 ]
 
 export const DVNCTTRBPTNS: Array<BuffOption> = [

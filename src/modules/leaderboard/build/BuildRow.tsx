@@ -16,6 +16,7 @@ import { bindPanelRow, sdCell } from '../core/ui/hoverMarks'
 import { Grade, Region, Seq, Standing } from '../core/ui/marks'
 import { BoardRef, PlayerRef } from '../core/ui/Ref'
 import { useLbMenu } from '../menus/menus'
+import { MatrixMark } from '../core/ui/MatrixMark'
 import { AngelLight, AngelMark, angelVars, ButtonFace } from '../people/Angel'
 import { tiltRef } from '../people/angelTilt'
 import { lookOf } from '../people/look'
@@ -83,6 +84,7 @@ export const BuildRow = memo(function BuildRow({ x, o = NO_OPTS, i = 0, open, on
         onClick={() => onToggle(x.buildId)} onKeyDown={key}>
         {o.lead ? <span className={`br-ev k-${o.lead.kind}`}><b>{o.lead.text}</b><i>{LEAD_TAG[o.lead.kind]}</i></span> : null}
         <Standing x={x} of={o.res} />
+        {x.scenario && x.score != null ? <MatrixMark scenario={x.scenario} at="row" style={{ gridColumn: o.lead ? 2 : 1 }} /> : null}
         {o.res ? <span className="nm br-res"><img src={resThumb(x.formId)} alt="" decoding="async" /><BoardRef id={x.resonatorId}>{resName(x.resonatorId)}</BoardRef>
           {o.self && x.hidden ? <span className="k-you k-hid" title="only you can see this build">hidden</span> : null}</span> : null}
         {o.self ? null : <>
