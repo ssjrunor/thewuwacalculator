@@ -1,327 +1,367 @@
 # Leaderboard service
 
-The leaderboard for Wuthering Waves builds, a feature on [the app's server](../../README.md). A player submits a Kuro build card, the
-service reads it, scores the build in every team and weapon scenario its resonator has, and ranks it by score. Accounts, documents,
-moderation and service notices are the platform's. [SCENARIOS.md](SCENARIOS.md) is the generated list of scored teams and weapons. Paths
-starting with `src/leaderboard`, `migrations` or `tests` are inside `services/app`.
+Each Wuthering Waves resonator has a separate leaderboard. You can submit a Kuro card without
+signing in and rank several builds under one UID. To hide or delete a build, [claim the UID](#ownership-and-visibility).
 
-## Timeline
+For example, [Aalto](SCENARIOS.md#aalto-1403) has four teams and four weapons. If you submit a card
+with Static Mist, you get 16 scores, one for each team and weapon combination. Your main rank depends
+on your best Static Mist score. Filter by The Last Dance and you'll see your best score with that
+weapon, even if it's higher than the one on the main board.
 
-| Date | What happened |
-|---|---|
-| 2026-11-03 | scenarios and teammate builds derived; how Kuro makes and stores cards was tested |
-| 2026-11-07 | the first production card was read |
-| 2026-12-08 | the boards opened on the beta app, starting from the local leaderboard's builds and accounts |
-| 2026-12-17 | the scoring engine was reduced to one executor |
-
-## How a card becomes a score
-
-```
-player ── link ──► api worker ── fetch ──► Kuro (card image)
-                      │
-                      ├─► CardRegistryDO (16 shards: one row per card)   R2 CARDS (image, read evidence)
-                      │
-                      └─► lb-read ──► browser rendering ──► reader page (card parser)
-                                                               │ BuildSnapshot
-                                         api worker ◄──────────┘
-                                           │ players (D1), place
-                                           ▼
-                                   BoardDO per resonator ── lb-score / lb-score-bulk ──► scorer worker
-                                   builds, scores, ranks   ◄──────── recordScores ───────┘
-                                           │ outbox                    (engine + rotation generator)
-                                           ▼
-                           D1 projections (boards, player_boards, recent_uploads)
-                                           │
-app (modules/leaderboard) ◄── /api/lb    boards, builds, profiles, activity
-```
-
-The API Worker has card intake, the read queue and the Durable Object classes `BoardDO`, `CardRegistryDO` and `RolloutGovernor`. The scorer
-Worker has the engine and the score queues, and cannot reach card images.
-
-1. **Submit.** `POST /cards` passes Turnstile and a rate limit, and the link is reduced to Kuro's address. A keyed hash of the address
-   finds a card seen before, whose status is returned without a fetch. Otherwise the image is fetched, checked, stored and queued.
-   `POST /cards/image` takes an uploaded image and joins at the same point.
-2. **Read.** The queue consumer opens the reader page in Browser Rendering and gets a `BuildSnapshot`. A batch of up to 10 cards shares
-   one page, and a bulk batch leaves its page up for the next.
-3. **Place.** The build is matched to one the player already has, or stored as its own, on its resonator's board. It gets a scoring job
-   on the live ruleset and on any ruleset rolling out.
-4. **Score.** A new build's cells are scored side by side, each on its own object of the scoring pool (`ScorePool`). A cell is one
-   scenario at the build's sequence.
-5. **List.** The result that finishes the job picks the best cell, lists the build and queues the news. The board's alarm writes the
-   detail object to R2 and applies the outbox to D1.
-
-The app runs the same engine, so a leaderboard number matches what the calculator shows for the same build and rotation.
-
-## Cards
-
-The accepted inputs (`src/leaderboard/submissions/link.ts`) are the Kuro link
-(`https://wutheringwaves-dc.kurogames-global.com/back/<2 hex>/<40 hex>.jpeg`), the same link inside Discord's media proxy, and the card's
-file name alone, since the address follows from it. A link and a file name of one card give the same hash. The fetch follows no redirects,
-times out after 8 seconds, and requires a `Last-Modified` date, a JPEG or PNG and at most `CARD_MAX_BYTES`.
-
-An uploaded image named like a Kuro card is handled by that name. Any other makes an unverified build. Uploads are JPEG or PNG, 16:9, and
-1120 to 3840 pixels wide.
-
-In the 2026-11-03 tests, the Discord bot drew cards only for the account bound to the person running the command. It reused the file when
-the build had not changed: running it for an unchanged Augusta build returned a file dated 2026-10-10, changing the build gave a new file
-dated that moment, and reverting it brought the 2026-10-10 file back. Links do not expire. A card therefore proves a build was genuine,
-`Last-Modified` is when that exact build was first drawn, and a recent date proves control of the account. Entries show that date, because a
-card cannot show that the build is still equipped.
-
-The reader (`src/reader/main.ts`, `src/engine/echoParser/buildRead.ts`) is stricter than the app's import and drops a value it is unsure of.
-A read is refused for these reasons:
-
-| Issue | Meaning | Outcome |
-|---|---|---|
-| `not_bot_card` | the card frame does not match the bot's, or the image is the wrong size | `unreadable` |
-| `uid_unverified` | the two UID reads were not both complete and equal | `uid_unreadable` |
-| `resonator_unresolved` | no single resonator matched | `unreadable` |
-| `echo_unresolved` | an echo, its set or its main stat could not be identified | `unreadable` |
-| `substat_not_exact` | a value needed a roll snap | `unreadable` |
-| `substat_unread` | a printed substat gave no reading, or two rows collapsed into one | `unreadable` |
-
-Cards with empty echo slots are accepted and scored with the echoes they have. An accepted read can have flags for staff (`ReadFlag`), such
-as a blank name or an unread weapon. Costs, stat names, rolls and levels are compared with stored pictures
-(`src/engine/echoParser/cardText.ts`), and OCR runs only on what no picture matches. Every read has the parser version
-(`BUILD_PARSER_VER`) and is stored, so a newer parser can read a card again.
-
-## Ownership
-
-Submitting a card claims nothing. A UID is claimed with a card first drawn within the last 15 minutes (`FRESH_CARD_MAX_AGE_S`), which means
-making a change in game and running the command. The newest fresh proof wins, and an account that loses a UID gets a notice. Signed out, a
-claim session lasts 30 days, and signing in links it.
-
-| Action | Needs |
-|---|---|
-| submitting or updating a build | any valid card |
-| claiming a UID | a fresh card for it |
-| deleting or hiding a build, hiding the UID, going anonymous | a session that has the UID |
-| profile, card looks, bookmarks, presets, inbox, uploads, appeals | a signed-in account |
-| pins | nothing: they are in the browser and merge at sign-in |
-
-Every submitted build is ranked as itself, so a player can have several places on one board. Two cards are the same build when the UID,
-resonator, sequence, weapon, first echo and the other four echoes match (`scoredKey` in `store.ts`). Hiding a build takes it off the boards
-and its scores stay stored. A deleted build stays stored as deleted, and only its owner can submit it again.
-
-Unverified builds come from uploaded images. They are scored and visible only to their owner and staff, with the rank they would take, until
-the Kuro card arrives or staff confirm them.
-
-The number sent for Discord linked roles is 2 for a best listed score of 150 or more (SOLON?!), 1 for 140 to 149 (SON?!), else 0
-(`src/leaderboard/features/register.ts`).
-
-## Scenarios
-
-A scenario is the scored resonator, a team, a weapon at a fixed rank and the team's rotation. Limited five-star weapons are at R1 and
-the rest at R5 (`weaponRank.ts`). A resonator has up to 5 teams and 4 weapons. There are 61 resonators, 259 member/team selections, 197
-compositions and 956 scenarios, 3 to 20 per resonator.
-
-The teams and rotations began as a copy of Riley's compositions (Riley31415/wuwa_calc). Chixia, Aalto and Lumi use composed I.R.I.S.
-encounters. Each team has one action plan with an opener and three loop passes. `src/engine/rotationGen` interprets a plan for a scenario
-into a rotation program. The same snapshot, scenario and ruleset give a byte-identical program, and each score records its hash.
-
-The scored seat takes the card's echoes with the scenario's weapon. 4-star boards use Sequence 6 and other boards use the card's sequence.
-Every member is level 90 with skills and traces maxed. The enemy is the calculator's evaluation enemy with the team's Tune Strain limit.
-
-Scores include the Endstate Matrix's permanent enhancements. Each enhanced resonator deals its listed percent more total DMG, as a
-multiplier of its own. Some also give the team a DMG Bonus for 30s after their Resonance Liberation, timed by the rotation. Every seat of
-a scenario has its enhancement, and the build card has none. The table is game data (`data/matrix/catalog.json`, written by
-`npm run ingest:matrix`), so each ruleset keeps its own copy, and an enhancement is part of its resonator's unit. `GET /rulesets/live`
-serves the live ruleset's table as `matrix`, with the game's text for each enhancement; `matrixSeats` in `src/domain/leaderboard/matrix.ts`
-resolves it onto a scenario's members. A ruleset packaged without the file has an empty table.
-
-The rotations were compared with their sources on matched builds, with equipped Echo attacks excluded because the app does not run them.
-Every member of the 206 Riley teams is within ±1% of Riley's damage for all 912 offered weapon variants. Chixia's five I.R.I.S. teams were
-compared with The Last Dance R1, the one weapon the source uses. Chixia is within 0.06% and the other members within 0.4%, except Anna, who
-deals 2.6% to 3.4% more. Without her weapon's unconditional 12% ATK, which the reference appears to leave out, Anna is within 0.06%. The
-board keeps the full passive. A total can hide opposite errors between attacks, so connected attack families were compared separately.
-
-The Aalto and Lumi reviews cover six verified encounters and four weapons per team. The I.R.I.S. comparisons use the encounter's weapon
-and ordinary combat settings. Separate diagnostics account for source differences in Tune Break, Void Thunder and Cartethyia's
-Wind's Indelible Imprint. The board uses the app's game effects and Matrix enhancements. [SCENARIOS.md](SCENARIOS.md) lists the teams.
-
-<a id="teammate-builds"></a>
-
-### Teammate builds
-
-There are 582 seats with fixed, maxed builds across 175 stat layouts. They were derived on 2026-11-03 from Prydwen's Build tab for
-each resonator. Later additions use the pinned S0R1 presets or I.R.I.S. builds, rounded to legal rolls.
-
-| Part | How it was chosen |
-|---|---|
-| sets and main echo | the team's composition |
-| weapon | Prydwen's top pick; limited five-stars R1, standard five-stars and below R5 |
-| sequence | 4★ and Rovers S6, Verina S4, everyone else S0 |
-| main stats | Prydwen per cost. The 4-cost crit main is whichever of CRIT Rate and CRIT DMG gives the higher expected crit. Both 3-costs are the element, except one element and one ATK% for Aemeath, Qingxiao, Camellya and Phoebe in Absolution, and two ATK% for Sigrika |
-| substats | Prydwen's order, the best five per echo, at the second lowest of 8 rolls, or the lowest for flat ATK and DEF. Empty lines take a stat the kit cannot use for damage |
-| Energy Regen | the cap where the kit's buff stops growing (Shorekeeper 250, Suisui, Mornye and Lily 260, Brant 280), else the lowest Prydwen recommends. Lucilla and Phrolova take none, and Sigrika ranks it as an ordinary substat |
-| HP | Jingran to her 50,000 cap |
-| CRIT Rate | Mornye to 20%. Hiyuki below 100% with Wishes of Quiet Snowfall's 25% added (96.8%) |
-| healer sets | at full uptime. A healer who does not need one takes Prydwen's other set when a teammate already wears it |
-| set exceptions | Lily wears Rejuvenating Glow, since she cannot trigger Halo of Starry Radiance. Halo wearers use Reactor Husk. Suoming beside Hsin on Heart of Sworn Vigil uses Soulfrayer |
-| Lily | has no Prydwen guide, so she has Shorekeeper's stats with Heavy Attack DMG for Liberation DMG |
-
-Thresholds were measured with every member maxed and every buff at max. Energy Regen substats were added one echo at a time, using the three
-lowest rolls (6.8, 7.6, 8.4), until the smallest total reached the requirement. Where Prydwen lists it first on a 3-cost, that 3-cost switches
-only when five lines fall short.
+See [SCENARIOS.md](SCENARIOS.md) for the teams and weapons in this branch. To check what's deployed,
+request `GET /api/lb/rulesets/live`. For sign-in, account settings, moderation and deployment, see the
+[app service README](../../README.md).
 
 ## Score
 
-The score rates the team's total damage over the rotation against three reference builds for the same scenario, sequence and energy regen:
+A **scenario** is a resonator, team, weapon and rotation. A **cell** is one build's result for one
+scenario. Select both a team and a weapon to compare builds under the same conditions.
 
-| Reference | Score |
-|---|---|
-| baseline, no echoes | 0% |
-| bench, the best build inside the reference budget | 100% |
-| perfect, the best legal build | 200% |
+For scoring, every character and weapon is level 90. All skills and traces are maxed. Use the
+Echoes from the card and the weapon specified in the scenario.
 
-It is linear between them and uncapped (`scoreFormula.ts`). A score past 200% is flagged, because it means the perfect anchor missed a better
-build. Rotation length does not change the score. The reference builds use the card's sequence, so the score rates echoes only.
+| Setting | Value |
+| --- | --- |
+| Sequence | S6 for four-stars. For other resonators, the card's sequence unless the scenario sets `contextSequence` |
+| Weapon rank | R1 for limited five-stars, R5 for standard five-stars and lower rarities |
+| Rotation | One opener and three loop passes |
 
-The references are computed offline. An extraction stage fits each set plan and main echo with the app engine, a Rust stage optimizes the echo
-stats, and the results are checked through the scorer. There is one anchor state per 0.4% of energy regen.
+The original team plans came from `Riley31415/wuwa_calc`. The Chixia, Aalto and Lumi rotations
+come from I.R.I.S. encounters.
 
-A resonator needs enough energy regen to have each Liberation in time, counting the buffs it gets in the fight. A build that is short is
-scored as repaired inside its own budget (`src/engine/evaluation/erRepair.ts`), or 0 when no repair reaches the minimum. A repaired score is
-at most the submitted build's.
+### Damage and reference builds
 
-A build's place on the main board is its best score among the weapons it ranks on: its own when the board scores it, else the board weapons
-with the same stat, else all of them (`src/leaderboard/board/weaponMatch.ts`). Ties go to higher damage, then the lowest scenario id. Every
-other cell is stored for the team and weapon filters.
+We rank builds by **total team damage** relative to three reference builds for the same scenario
+and scoring sequence. The DPR column shows the submitted resonator's personal damage per rotation,
+averaged over the loop passes. Personal DPR has no effect on rank.
 
-DPR is the scored resonator's loop-averaged damage. It is shown beside the score and does not affect rank.
+The three reference damage values, called *anchors* in the code, are calculated offline.
 
-A scenario that cannot be generated or evaluated for a build is recorded as `unsupported` or `error`, with a reason and no numbers.
+| Reference build | Score at that damage |
+| --- | ---: |
+| No Echoes equipped | 0% |
+| Best build within the benchmark stat budget | 100% |
+| Best legal build found by the optimizer | 200% |
+
+Scores increase linearly between each pair of anchors. Suppose the benchmark team deals 800,000
+damage and the perfect team deals 1,000,000. At 850,000 damage, the score is **125%**.
+
+Damage below the baseline scores 0%. Scores above 200% stay on the board with a flag for review.
+In that case, the submitted build exceeded the best result found during optimization.
+
+See [scoreFormula.ts](../../../../src/engine/leaderboard/scoreFormula.ts) and
+[scorePercent](../../../../src/engine/evaluation/stats.ts).
+
+### Energy Regen
+
+If the resonator can't cast a Liberation on time, even with combat buffs, we recalculate team
+damage with enough ER to meet the requirement. The [repair options](../../../../src/engine/evaluation/erRepair.ts)
+include swapping substat rolls and changing a 3-cost main stat. If no legal repair works, the score is 0%.
+
+The score after repair is based on the adjusted team damage. The personal DPR and skill breakdown
+still reflect the original Echoes. When reproducing the score, use `damage` and the three anchors.
+
+For `need` scenarios, the reference values are spaced 0.4 percentage points apart across the team's
+ER range. Use the highest step at or below the build's ER. Below the range, use the lowest step.
+The `search` and `none` modes each have one reference set per sequence. See
+[offlineAnchors.ts](../../../../src/engine/leaderboard/offlineAnchors.ts).
+
+### Teammate builds
+
+Your teammates have fixed builds for each team. You can check their weapons, sequences, Echo sets
+and main Echoes in [SCENARIOS.md](SCENARIOS.md).
+
+The original presets use Prydwen's five recommended substats per Echo at the second-lowest roll,
+except for flat ATK and DEF at the lowest roll. For ER-dependent buffs, we added ER up to the cap.
+Later presets also use S0R1 and I.R.I.S. builds.
+
+Some scenarios specify a teammate's excess CRIT Rate in `critExcess`. During
+[scenario setup](../../../../src/engine/leaderboard/scenarioInput.ts), we convert each excess percentage
+point from that teammate's Echo substats into two points of CRIT DMG. This adjustment doesn't affect
+the submitted Echoes.
+
+### Endstate Matrix
+
+Each ruleset includes its own Endstate Matrix data. A personal enhancement multiplies that character's
+damage independently of Final DMG. For team bonuses that trigger on Resonance Liberation, the timing
+of the cast determines which attacks get the bonus. Use the `matrix` field from `GET /api/lb/rulesets/live`
+to check the effects for the active ruleset. For older packages without a catalog, `matrix` is `{}`.
+
+### Which score counts
+
+For the main board, take the highest score among the [eligible weapons](board/weaponMatch.ts).
+Stop at the first match in steps 1–3. If none of the matching cells scored successfully, use step 4.
+
+1. If the card's weapon is on the board, use only that weapon.
+2. Otherwise, use the board weapons with the same secondary stat **and** the same value at max level.
+3. If the value doesn't match any weapon, use all weapons with that secondary stat.
+4. For an unknown weapon, no match or no successful match, consider all successful cells.
+
+With a team or weapon filter, take the best successful cell within the filter. With both filters
+set, there's only one cell. For `unsupported` and `error` cells, check `reason`. Their score is `null`.
+
+For tied cells within **one build**, use the higher team damage, then the first scenario ID
+in string order. **Different builds** with equal stored scores share a rank. If two builds
+tie for first, the next build ranks third.
+
+[Score storage](shared/score.ts) uses integer units of 0.0001 percentage points. We truncate after
+scaling by 10,000, with a small tolerance for floating-point error near an integer.
+
+## Cards
+
+Prefix the short routes below with `/api/lb`. Request and response types are in
+[api.ts](../../../../src/domain/leaderboard/api.ts).
+
+### Submit a card
+
+Send a Kuro link, a Discord media proxy URL for that card, or a saved filename to `POST /cards`.
+Replace the sample filename and token with your own.
+
+```json
+{
+  "input": "ab0123456789abcdef0123456789abcdef012345.jpeg",
+  "turnstileToken": "<token>"
+}
+```
+
+A new submission returns HTTP `202` and a `cardId`. For a duplicate, expect HTTP `200`
+with `duplicate: true` and the current status. Poll `GET /cards/:id` with the `cardId`. Once you have
+a `buildId`, use it for build details.
+
+For several cards, send `POST /cards/batch` with `inputs` (an array of up to 10 distinct inputs) and
+one `turnstileToken`. Each input counts toward the limit of 10 cards per minute per IP. After the initial
+checks, each result has its own `ok` flag and either `card` or `error`, in input order.
+
+[Link parsing](submissions/link.ts) accepts Kuro paths of the form
+`https://wutheringwaves-dc.kurogames-global.com/back/<prefix>/<id>.jpeg`. The ID is 40 lowercase hex
+characters. Use the first two as the prefix. Direct URLs also support `.jpg` and `.png`. From a
+saved filename, we reconstruct the Kuro `.jpeg` URL even if Discord saved the file as WebP.
+
+Before downloading an image, the API checks for a stored card using a keyed hash of the normalized
+URL. A missing image can require another download. The [default limits](submissions/fetch.ts)
+are 8 seconds and 4 MiB. Kuro must return HTTP 200, a valid `Last-Modified` date and JPEG or PNG
+data. Redirects fail.
+
+### Image uploads
+
+**Direct uploads are disabled by default.** Set `CARD_UPLOADS_OPEN=1` on the API Worker to enable
+`POST /cards/image?name=<filename>`. Send the image bytes as the body and the Turnstile token in
+`x-turnstile-token`.
+
+For a Kuro filename, the API tries to download the original card first. It uses the uploaded file
+only if the name is unrecognized or the download fails with `fetch_failed`. Use JPEG or PNG,
+1120 to 3840 pixels wide, within 1% of 16:9. The default size limit is 4 MiB.
+
+A build scored from the uploaded file stays unlisted until staff verify it or someone submits a
+matching Kuro card. Verification keeps the original build ID and scores.
+
+### Submission status
+
+| `status` | What to check |
+| --- | --- |
+| `pending`, `reading` | Poll the card ID again. |
+| `scoring` | The response includes a build ID. Some cells may still be missing. |
+| `scored` | Check `verified`, `active` and visibility settings if the build is missing from the board. |
+| `insufficient_data` | Scoring finished without a usable cell. Check the scenario results. |
+| `rejected` | Inspect `rejectReason`. For example, `read_failed` means the read job ran out of retries. |
+
+The [reader](../../../../src/reader/main.ts) compares text on the card with stored images of known
+stat names, costs, rolls and levels. For inconclusive matches it uses OCR. Empty Echo slots are valid.
+For occupied slots, [buildRead.ts](../../../../src/engine/echoParser/buildRead.ts) requires exact
+substat values.
+
+| Read issue | Cause |
+| --- | --- |
+| `not_bot_card` | Wrong size or missing Kuro card frame |
+| `uid_unverified` | The two UID reads were incomplete or disagreed |
+| `resonator_unresolved` | No unique resonator match |
+| `echo_unresolved` | Unknown Echo, set or main stat |
+| `substat_not_exact` | The value would need rounding to a legal roll |
+| `substat_unread` | At least one printed line is missing from the read |
+
+If the UID is the only issue, [ingestion](features/read/ingest.ts) can recover a UID that differs from the
+read by at most one digit. The first check is against UIDs in the submitter's session. If none match and the
+name is clear, the second check is against stored players with that name. Only a unique match qualifies. For an
+ambiguous result, staff can review the Kuro image and enter the UID manually.
+
+A missing name or unreadable weapon can result in a flag on an accepted build. The optional
+[`card_name` check](features/read/nameCheck.ts) uses a crop of the name line. In active mode,
+one matching read confirms a questionable name. Filling a missing name requires two matching reads.
+In shadow mode, staff see the suggestion and the original read stays unchanged. After a parser update, hourly
+maintenance retries reported cards. A clean read can resolve the report automatically.
+
+## Ownership and visibility
+
+Anyone can submit a valid card. To claim its UID, send `POST /auth/card` with `input` and
+`turnstileToken`. The default freshness window is 15 minutes from Kuro's `Last-Modified` time.
+
+Kuro can reuse an older image for an unchanged build. If a card you just requested is already
+too old, change the build in game and request another card. Check the timestamp on the new file.
+The original card may still be valid for scoring. Its date doesn't tell you what's equipped now.
+
+A signed-out claim lasts 30 days in that browser. Signing in links the UID to the account.
+If a new claim moves a UID off an account, the previous account gets a notification.
+
+- **Hide a build** with `PATCH /builds/:id` and `{"hidden": true}`. Set `hidden` to `false` to
+  list it again using the stored scores.
+- **Delete a build** with `DELETE /builds/:id`. This removes its entries and scores. Anyone can
+  submit the same card again as a new build. A retry of the old queue message won't restore it.
+- **Hide a UID** to omit the UID and region from public rows while keeping the player name.
+  **Anonymous mode** omits the UID, name and profile link but keeps the region.
+
+To hide or delete a build, use a session linked to its UID. Public rows normally include the UID.
+The original card image, read evidence, link hash and moderation records are private.
+See [row fields](features/boards/rows.ts) and [build access](features/builds/lifecycle.ts).
+
+Your [Discord role tier](features/register.ts) depends on your highest public score across linked UIDs.
+Tier 2 starts at 150% and tier 1 at 140%. Otherwise the tier is 0.
+
+## Board API
+
+This request lists up to 20 Aalto builds with Static Mist and ER from 120% up to, but excluding, 130%.
+
+```http
+GET /api/lb/boards/1403?weapon=21030015&erMin=120&erMax=130&limit=20
+```
+
+Use `teamKey` from the live scenario data for the `team` parameter. The short team IDs in
+[SCENARIOS.md](SCENARIOS.md) have a different format. Other filters include `sequence` (0–6)
+and `region` (the first UID digit, 5–9). The default page size is 50, with a maximum of 100.
+
+Use a zero-based `offset` for ordinary pages. When filtering by ER, omit `offset` and pass the
+previous page's `next` value as `after`. Both ER bounds must be multiples of five between 0 and
+1000. This interval is independent of the 0.4-point interval used for scoring.
+
+| GET route | Returns |
+| --- | --- |
+| `/boards` | Board index |
+| `/boards/:resonatorId/view` | First page, score distribution, filter counts and stat sample |
+| `/builds/:id` | Build, scores and ranks by scenario |
+| `/builds/:id/cells/:scenarioId` | One scenario's inputs and damage breakdown |
+| `/builds/:id/cells/:scenarioId/benchmarks` | Reference builds for that result |
+| `/players/me/profile` | The current player's builds, including hidden ones |
+| `/activity`, `/activity/rows` | Recent uploads and paginated activity |
+
+A verified upload can appear in activity before scoring finishes. For public activity requests,
+we cache results in 15-second windows and may return a copy up to two minutes old during refresh.
+`GET /activity/rows?mine=1` bypasses that cache.
+
+## Workers and storage
+
+The [API Worker](../../wrangler.jsonc) handles HTTP requests and reads the card images in R2.
+The [scorer Worker](../../wrangler.scorer.jsonc) uses the parsed `BuildSnapshot` and ruleset data.
+Only the API Worker has access to the card bucket.
+
+| Queue | Max batch | Work |
+| --- | ---: | --- |
+| `lb-read` | 10 | Parse cards on a shared browser page |
+| `lb-score` | 1 | Score a new build across scenarios in parallel using `ScorePool` |
+| `lb-score-bulk` | 2 | Reuse results or score groups of builds during rollouts and rescoring |
+| `lb-read-dlq`, `lb-score-dlq` | 10 | Record failed reads or cell errors after retries |
+
+Card records are split across 16 `CardRegistryDO` instances by link hash. Each resonator has one
+[BoardDO](board/BoardDO.ts) with its own SQLite database. Within a UID, we match active builds
+by resonator, sequence, weapon ID, main Echo and the remaining Echoes. Reordering the other Echoes
+doesn't create a new build. See [`scoredKey`](board/model.ts).
+
+Each new build needs a scoring job for the live ruleset and another for any rollout in progress. Queue
+messages can arrive more than once. We count a cell once per job generation, ignore results from
+old generations and accept a late success in place of an earlier failure.
+
+Board updates and pending D1 changes go into SQLite in the same [transaction](board/store.ts).
+On each [board alarm](board/alarm.ts), pending changes in the outbox are applied to `boards`,
+`player_boards` and `recent_uploads` in D1. Detailed results go to R2.
+
+| Storage | Data |
+| --- | --- |
+| [Board SQLite](board/schema.ts) | Builds, jobs, ranked entries, counts and packed scores (23 bytes per cell) |
+| [D1](../../migrations/0001_init.sql) | Rulesets, players, social features, reports and copies of board data |
+| R2 `twc-lb-cards` | Images and read evidence, including parser version |
+| R2 `twc-lb-data` | Ruleset files, stored rotation programs and build details |
 
 ## Rulesets
 
-A ruleset freezes everything a score depends on: engine and generator versions, action plans, a snapshot of the game data, scenarios, teammate
-builds and anchors. It is a folder in R2 whose manifest lists each file's SHA-256, plus rows in D1. The code scores with `lb-engine-beta-13`
-and `rotation-gen-beta-11`, and the scorer refuses a ruleset stamped with other versions. App deploys that change `public/data` do not change live
-scores, since a ruleset has its own copy.
+A ruleset is a versioned set of scoring inputs in R2. It includes game data, team presets, rotation
+plans, scenarios and offline anchors. Each manifest records file hashes and the required engine and
+generator versions. Deploying new data under `public/data` leaves existing leaderboard scores unchanged.
 
-A change to any of it is a new ruleset, which is rolled out over every stored build and goes live on every board at once:
+Before scoring, we check the manifest against [version.ts](../../../../src/engine/leaderboard/version.ts)
+and verify file hashes on load. To investigate a discrepancy with the calculator, start with the live
+ruleset's game version, the scenario weapon and rank, the scoring sequence, and any ER repair.
 
-- A score is reused when nothing it reads changed, and rescaled when only its anchors moved (`src/leaderboard/scorer/reuse.ts`).
-- When the scorer's code changed, stored scores are drawn and scored again with the new code. Each scenario gets a verdict: `same` reuses
-  its scores, `program` reuses those whose generated program is unchanged, and `differs` scores again
-  (`src/leaderboard/features/rulesets/checks.ts`).
-- A board the new ruleset leaves as it is gets carried: it renames its tables at go-live and scores nothing.
-- One Durable Object, `RolloutGovernor`, runs the rollout as a read-only window and sets each board's budget from what saturates. The
-  previous ruleset's tables are deleted in slices afterwards.
+### Rollouts
 
-## Group scoring
+During a scheduled rollout, [RolloutGovernor](features/rulesets/governor/RolloutGovernor.ts) puts
+the leaderboard in read-only mode and limits the work in progress on each board. All boards switch
+to the new ruleset together. The read-only period ends after standings and D1 updates finish.
+Cleanup of the previous tables runs in batches.
 
-Generating the rotation program was 88% of a score's 696 ms, measured over 19,907 local cells. The program depends on only a few things about
-the scored seat: form, sequence, main echo, set pieces and tune break boost (`src/domain/leaderboard/programKey.ts`). Builds that agree on them
-share one, so 4,850 cells of the 267 real builds needed 1,782 programs. Bulk work uses that:
+If a board hasn't changed, the only step at activation is to rename its existing tables.
+For changed boards, compare the recorded inputs for each cell with the new ruleset.
 
-- A board stages bulk cells and cuts them into groups by program key, up to 200 builds or about 60 s of work.
-- The scorer takes the group's program from the R2 store or generates it, and rebases it onto each build.
-- With 8 or more builds on a context, the program is compiled once and measures the rest of the group. The first build is also replayed, and
-  the compiled program is used only when the two agree.
-- 2% of shared programs and 2% of compiled measurements are checked against a full run (`LB_PROGRAM_CHECK`, `LB_DAMAGE_CHECK`). A mismatch
-  falls back to the full run and is logged.
-- Bulk cells are scored lean: score, damage and DPR with no breakdown. The breakdown is filled the first time someone opens the build or page.
+| Change | Calculation |
+| --- | --- |
+| Same inputs | Reuse the score |
+| Only the anchors changed | Recalculate the score from stored damage |
+| Different ER repair required | Recalculate damage and score |
 
-Scoring every real build both ways gave 0 differences over the 4,850 cells.
+After a scoring code change, we also rescore a sample of existing builds. The
+[verdict for each scenario](features/rulesets/checks.ts) adds a further condition for
+[reusing a cell](scorer/reuse.ts).
 
-| Cell, on a laptop (2026-12-02, 150 builds, 2,504 cells) | CPU |
-|---|---|
-| generates its program | about 280 ms |
-| finds a stored program | about 80 ms |
-| bulk, in groups of 200 | 4 to 10 ms |
-| bulk, in groups of 24 | 13 to 30 ms |
+| Verdict | Eligible cells |
+| --- | --- |
+| `same` | Any that pass the input checks |
+| `program` | Only those that also reproduce the original rotation program hash |
+| `differs` | None, including scenarios with no samples |
 
-The estimate for 100k builds filled over six months was the $5 Workers plan plus $0.10 to $2.70 a month. Production scoring speed has not been
-measured.
+### Group scoring
 
-## Storage
+During bulk scoring, builds that differ only in CRIT DMG can often share a rotation program.
+If generating the rotation requires the full Echo stats, those stats are part of the cache key.
 
-Each resonator has a `BoardDO` with its own SQLite: builds, packed scores, jobs, ranked entries and an outbox to D1. Every live or rolling
-ruleset has its own tables, so ending one is a drop:
+[Rotation storage](../../../../src/engine/leaderboard/rotationStore.ts) uses the generator code hash
+and scenario inputs to look up programs in R2. The [Echo key](../../../../src/domain/leaderboard/programKey.ts)
+includes the main Echo, distinct pieces per set, Tune Break Boost and any paired transformation.
 
-| Table | Contents |
-|---|---|
-| `s<rs>` | a build's scores, one blob with 23 bytes per cell |
-| `x<rs>` | failed cells and scores past perfect, for the health report |
-| `w<rs>` | the scored seat's stats per weapon |
-| `j<rs>` | a build's job and best cell |
-| `d<rs>` | detail waiting to be written to R2 |
-| `n<rs>` | bulk cells waiting for a group |
-| `e<rs>` | entries: one per listed build for all, each team, each weapon and each cell |
-| `c<rs>` | entry counts per facet, sequence and region, and score bucket |
-| `k<rs>` | entry counts per energy regen band, for that filter |
+- Group limits are 200 builds or an estimated 60 seconds of work. The default wait for a partial
+  group is 5 seconds (`GROUP_WAIT_MS`).
+- With at least eight builds left in the same context, we compare the compiled result for the
+  first build with a replay. If the results match, we use compiled evaluation for the rest.
+- The default verification rates are 2% for regenerating shared programs (`LB_PROGRAM_CHECK`)
+  and 2% for replaying compiled measurements (`LB_DAMAGE_CHECK`). On mismatch, log the discrepancy
+  and use the full calculation.
+- Bulk results can omit the skill breakdown until someone requests it. Set `LB_LEAN_BULK=0` for
+  full detail during bulk scoring.
 
-Ranks and totals come from the counts plus a count inside one bucket, so a deep page costs the same as the first. Scores are integers
-(`round(score * 1e4)`), so builds tie exactly when their shown scores do. A listed build takes about 2.2 KB, which puts 1.4M builds near a third
-of the 10 GB limit of an object.
+## Configuration
 
-Cards are in 16 `CardRegistryDO` shards, picked by the link hash.
+The checked-in [API Worker configuration](../../wrangler.jsonc) has these defaults. Check deployment
+overrides before comparing environments.
 
-D1 (`migrations/0001_init.sql`) has the ruleset catalog, players, follows, bookmarks, reports, and projections written only from the boards'
-outboxes.
+| Variable | Default | Use |
+| --- | --- | --- |
+| `READER_URL` | `https://beta.thewuwacalculator.com/reader` | Page for browser-based card reads |
+| `READ_MODE` | `beta` | Game data for the reader |
+| `CARD_MAX_BYTES` | `4194304` | Maximum image size |
+| `FRESH_CARD_MAX_AGE_S` | `900` | Maximum card age for a UID claim |
+| `REFUSED_IMAGE_KEEP_DAYS` | `30` | Retention period for rejected images |
 
-R2 has two buckets:
-
-| Bucket | Contents |
-|---|---|
-| `twc-lb-cards` | card images and read evidence; private, API Worker only |
-| `twc-lb-data` | rulesets, files shared between them by hash, stored programs, each build's detail |
-
-The queues deliver at least once, and a board counts a cell once per job generation:
-
-| Queue | Work | Batch |
-|---|---|---|
-| `lb-read` | cards to read | 10 |
-| `lb-score` | new builds: one job message each | 1 |
-| `lb-score-bulk` | rollouts and rescores: groups and reuse messages | 2 |
-| `lb-read-dlq`, `lb-score-dlq` | what failed for good; recorded as a refused card or an `error` cell | 10 |
-
-## API
-
-The routes are at `/api/lb`, with their types in `src/domain/leaderboard/api.ts`. Activity answers the last copy, up to 2 minutes old, while a
-new one is made. Submitting is limited to 10 a minute per IP and reports to 5, both with Turnstile.
-
-Card images, UIDs, link hashes, reports and the audit log are private. Kuro links are not stored. The code, schema, scenarios and limits are
-public.
-
-## Settings
-
-| Var | Value | Meaning |
-|---|---|---|
-| `READER_URL` | `https://beta.thewuwacalculator.com/reader` | the page Browser Rendering opens |
-| `READ_MODE` | `beta` | the game data the reader uses |
-| `KURO_CARD_HOST`, `KURO_CARD_PATH_PREFIX` | `wutheringwaves-dc.kurogames-global.com`, `/back/` | where cards come from |
-| `CARD_MAX_BYTES` | `4194304` | largest card |
-| `FRESH_CARD_MAX_AGE_S` | `900` | how recent a claim's card is |
-| `REFUSED_IMAGE_KEEP_DAYS` | `30` | how long a refused card's image is stored |
-
-`GROUP_WAIT_MS`, `LB_PROGRAM_CHECK`, `LB_DAMAGE_CHECK` and `LB_LEAN_BULK` tune bulk scoring. `TRANSFER_OPEN` and `SEED_OPEN` open the transfer
-and seed routes and are unset in production.
-
-## Code
-
-A board is a store (`leaderboard/board/store.ts`, one transaction per write) with a class per subject: `catalog`, `builds`, `jobs`, `groups`,
-`scoring`, `details`, `entries`, `rebuild`, `walks`, `standings` and `seeds`. `BoardDO.ts` is its rpc surface and `alarm.ts` its background work.
-
-The engine side is `src/engine/leaderboard`, which the server imports as `@lb/scoring`:
-
-| Engine file | Subject |
-|---|---|
-| `ruleset.ts`, `scoringSession.ts` | opening a ruleset and pointing game data at its snapshot |
-| `scenarioDefs.ts`, `scenarioInput.ts`, `scenario.ts` | the scenario list, and a build placed in one |
-| `programSource.ts`, `rotationStore.ts`, `program.ts` | where a program comes from, and its hash |
-| `run.ts`, `measure.ts`, `contribution.ts` | running a program, replayed or compiled, and the shown breakdown |
-| `offlineExecutor.ts`, `offlineAnchors.ts`, `scoreFormula.ts` | damage against the anchors |
-| `scoreScenario.ts`, `scoreBuild.ts`, `scoreReads.ts` | scoring a group or a build, and what a score read |
-
-The stored-program key, the program hash and the detail object are fixed formats, because rollouts compare them with stored values. Code hashes
-ignore comments and types.
+`KURO_CARD_HOST` and `KURO_CARD_PATH_PREFIX` restrict card fetches to the configured Kuro host and path.
+Each IP can submit up to 10 cards and file up to 5 reports per minute. Use `POST /reports` to
+report a card. Staff with `lb.cards.moderate` can skip Turnstile on card submissions. The same
+submission limit applies.
 
 ## Tests
 
-The board tests compare ranks and pages with `RANK()` under random work and check every query plan.
+Run these from the repository root with the project dependencies installed.
 
-## Still open
+```sh
+npx vitest run services/app/tests
+npx vitest run src/engine/leaderboard/__tests__ src/domain/leaderboard/__tests__
+npm --prefix services/app run typecheck
+```
 
-- Production's D1 has two columns nothing reads, `rulesets.generator_fp` and `evaluation_fp`.
+For API changes, check the [contract tests](../../tests/contract.test.ts). For changes to Endstate
+Matrix effects, the [engine tests](../../../../src/engine/leaderboard/__tests__/matrix.test.ts)
+cover personal multipliers and the timing of team bonuses in replay and compiled scoring.
